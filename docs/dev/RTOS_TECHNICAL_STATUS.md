@@ -432,16 +432,18 @@ Cortex-M RTOS 的核心切换机制通常基于：
 
 #### 当前实现
 
-- `uart`：区分 `BootConsole` 与 `AppUart` 角色
+- `uart`：当前已区分 `BootConsole`、`AppUart` 与 `CncUart` 角色
 - `controls`：统一 LED / PWM 能力
 - `diagnostics`：统一 I/O 健康快照
 - `watchdog`：统一看门狗启动与喂狗入口
+- 阶段 1 起，`platform` 层整体纳入 `#![forbid(unsafe_code)]`
 
 #### 完成度
 
 - **完成度：高**
 - 当前是工程中最关键的边界层之一
 - 已经足以支撑双板默认 APP
+- 阶段 2 第一批实现已在该层引入 `CncUart` role，为后续 CNC sender 留出通用双 UART 扩展点
 - 后续阶段 1 的重点之一就是继续冻结这层基础接口
 
 ---
@@ -455,10 +457,12 @@ Cortex-M RTOS 的核心切换机制通常基于：
 #### 当前组件
 
 - `uart.rs`
+- `cnc_uart.rs`
 - `gpio.rs`
 - `pwm.rs`
 - `adc.rs`（当前 F411）
 - `timer.rs`（当前偏 F411）
+- 阶段 1 起，`device` 层当前已纳入 `#![forbid(unsafe_code)]`
 
 #### 原理
 
@@ -469,7 +473,8 @@ Cortex-M RTOS 的核心切换机制通常基于：
 
 #### 当前实现
 
-- `uart`：直接委托到 `platform::uart`，用于 APP/日志访问
+- `uart`：直接委托到 `platform::uart`，用于 `AppUart` 访问
+- `cnc_uart`：委托到 `platform::uart`，用于 `CncUart` 访问
 - `gpio`：输出/输入包装
 - `pwm`：占空比控制包装
 - `adc`：F411 的 ADC 简单包装
@@ -477,7 +482,7 @@ Cortex-M RTOS 的核心切换机制通常基于：
 
 #### 完成度
 
-- UART / GPIO / PWM：**高**
+- UART / CNC UART / GPIO / PWM：**高**
 - ADC：**中**（已存在，但不是当前主线功能）
 - Timer device：**中**（主要服务已有实现和 bench，不是全面通用设备层）
 
@@ -511,6 +516,7 @@ BSP 负责：
 - 使用 `stm32f4xx-hal`
 - 已完成 APP / bench / soak 主线验证
 - 系统时钟配置为 `84MHz`
+- `AppUart=USART2`、`CncUart=USART1`
 - UART、LED、PWM、IWDG、bench 相关资源已经齐全
 
 ##### F103 路径
@@ -521,6 +527,7 @@ BSP 负责：
 - 以保守配置为主，当前主频固定 `8MHz`
 - 已完成 APP / smoke / soak 主线验证
 - bench 不支持
+- `AppUart=USART1`、`CncUart=USART3`
 - 部分硬件接管使用了更直接的寄存器级实现，反映出其仍偏“可用优先”
 
 #### 完成度
@@ -563,6 +570,15 @@ BSP 负责：
 - `LED ON|OFF|TOGGLE`
 - `PWM <0-100>`
 - `STAT`
+- `CNC CLEAR`
+- `CNC LOAD BEGIN`
+- `CNC LOAD LINE <raw gcode line>`
+- `CNC LOAD END`
+- `CNC START`
+- `CNC PAUSE`
+- `CNC RESUME`
+- `CNC ABORT`
+- `CNC STAT`
 
 已具备：
 
@@ -570,12 +586,17 @@ BSP 负责：
 - 超长行丢弃
 - F103 UART 错误时整行丢弃的快速抗干扰修复
 - 状态与健康回传
+- 稳定的 boot-facing 注册入口：`register_default_app(DefaultAppStacks)`
+- 阶段 2 第一批基础能力：
+  - `src/cnc_gcode.rs`：G-code 行预处理
+  - `src/cnc_sender.rs`：GRBL sender 基础状态机
+  - 默认 APP 已能承载 CNC job 上传与 sender 控制入口
 
 #### 完成度
 
 - **完成度：高（作为默认样板）**
 - 已具备很好的工程演示价值
-- 但它仍然只是“基础控制 APP 模板”，不是下一阶段雕刻机桥接业务的最终形态
+- 但它仍然只是“基础控制 APP 模板”，CNC sender 当前只完成基础实现，尚未完成真实控制板闭环
 
 后续演进方向：
 

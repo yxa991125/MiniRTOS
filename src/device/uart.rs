@@ -1,4 +1,6 @@
-﻿use crate::platform::uart;
+#![forbid(unsafe_code)]
+
+use crate::platform::uart;
 pub use crate::platform::uart::UartStats;
 use crate::sync::event::EventError;
 

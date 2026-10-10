@@ -5,10 +5,21 @@ use std::{
 
 fn main() {
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
-    let board_memory = select_memory_script();
+    let board = select_board();
+    let board_memory = format!("memory/{board}.x");
+    if !Path::new(&board_memory).exists() {
+        panic!(
+            "missing memory script for board feature '{board}': expected {}",
+            board_memory
+        );
+    }
 
     fs::copy(&board_memory, out.join("memory.x")).unwrap();
 
+    println!("cargo:rustc-check-cfg=cfg(board_f103)");
+    if board.starts_with("f103") {
+        println!("cargo:rustc-cfg=board_f103");
+    }
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rerun-if-changed={}", board_memory);
     println!("cargo:rerun-if-changed=build.rs");
@@ -21,7 +32,7 @@ fn main() {
         .compile("cortexos_asm");
 }
 
-fn select_memory_script() -> String {
+fn select_board() -> String {
     let mut boards: Vec<String> = env::vars_os()
         .filter_map(|(key, _)| {
             let key = key.to_string_lossy();
@@ -33,19 +44,9 @@ fn select_memory_script() -> String {
     boards.sort();
     boards.dedup();
 
-    let board = match boards.as_slice() {
+    match boards.as_slice() {
         [] => panic!("no board feature enabled"),
-        [single] => single,
+        [single] => single.clone(),
         many => panic!("multiple board features enabled: {}", many.join(", ")),
-    };
-
-    let memory_script = format!("memory/{board}.x");
-    if !Path::new(&memory_script).exists() {
-        panic!(
-            "missing memory script for board feature '{board}': expected {}",
-            memory_script
-        );
     }
-
-    memory_script
 }

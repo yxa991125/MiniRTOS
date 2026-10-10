@@ -1,0 +1,9 @@
+/* STM32F103RCT6 generic board */
+MEMORY
+{
+  FLASH : ORIGIN = 0x08000000, LENGTH = 256K
+  RAM   : ORIGIN = 0x20000000, LENGTH = 48K
+}
+
+_stack_start = ORIGIN(RAM) + LENGTH(RAM);
+__STACK_START = _stack_start;

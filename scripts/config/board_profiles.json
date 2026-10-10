@@ -21,6 +21,53 @@
       }
     },
     {
+      "name": "f407vet6-c63a",
+      "aliases": [
+        "board-f407vet6-c63a",
+        "f407-c63a",
+        "c63a"
+      ],
+      "feature": "board-f407vet6-c63a",
+      "target": "thumbv7em-none-eabihf",
+      "chip": "STM32F407VETx",
+      "baud": 115200,
+      "probe_protocol": "swd",
+      "smoke_read_timeout_ms": 5000,
+      "smoke_startup_window_ms": 3000,
+      "soak_read_slice_ms": 2000,
+      "soak_pause_ms": 100,
+      "soak_stat_every": 5,
+      "supports": {
+        "bench": false,
+        "uart_probe": true
+      }
+    },
+    {
+      "name": "f303vct6-generic",
+      "aliases": [
+        "board-f303vct6-generic",
+        "f303vct6",
+        "f303vc",
+        "f303"
+      ],
+      "feature": "board-f303vct6-generic",
+      "target": "thumbv7em-none-eabihf",
+      "chip": "STM32F303VC",
+      "baud": 115200,
+      "probe_protocol": "swd",
+      "serial_dtr_enable": true,
+      "serial_rts_enable": true,
+      "smoke_read_timeout_ms": 5000,
+      "smoke_startup_window_ms": 3000,
+      "soak_read_slice_ms": 2000,
+      "soak_pause_ms": 100,
+      "soak_stat_every": 0,
+      "supports": {
+        "bench": false,
+        "uart_probe": true
+      }
+    },
+    {
       "name": "f103c8-bluepill",
       "aliases": [
         "board-f103c8-bluepill"
@@ -45,7 +92,7 @@
       "aliases": [
         "board-f103rct6-generic"
       ],
-      "feature": "board-f103c8-bluepill",
+      "feature": "board-f103rct6-generic",
       "target": "thumbv7m-none-eabi",
       "chip": "STM32F103RC",
       "baud": 19200,

@@ -8,10 +8,10 @@
 本文件属于开发版文档，不承担发布版说明职责。发布版信息以 `README.md` 和 `TESTING.md` 为准。
 
 ## 2. 项目一句话概括
-`CortexOS` 是一个面向低端 `Cortex-M` 开发板的 `Rust + no_std` RTOS 工程，当前正在从 `F411` 单板实现向多板可扩展框架封装，首阶段已落地 `board-f411-nucleo` 的 `platform + bsp` 分层。
+`CortexOS` 是一个面向低端 `Cortex-M` 开发板的 `Rust + no_std` RTOS 工程，当前处于“阶段 1 已完成正式收尾 + 阶段 2 已推进到接入真实控制板前”状态：RTOS 底座已冻结，CNC sender 样板的 host 侧控制面和双 UART 架构已打通。
 
 ## 3. 当前目标与阶段
-当前处于“多板扩展封装第一阶段”的状态，主线是先收敛边界与构建体系，并推进第二块板板级验收。
+当前处于“阶段 1 已完成正式收尾、阶段 2 进入 CNC sender bring-up”的状态，主线是基于 `CANDLE2_PROTOCOL_ANALYSIS` 和 `Phase2_plan.md`，把系统推进到可以接入真实控制板之前。
 
 已基本完成：
 - RTOS 核心能力。
@@ -21,32 +21,54 @@
 - soak 测试脚本与 host 纯逻辑测试。
 
 当前阶段目标：
-- 将板级能力下沉到 `src/bsp/*`，核心层通过 `src/platform/*` 门面访问板级服务。
-- 统一按板构建入口，避免继续依赖单板硬编码 target/runner 假设。
-- 保持 `board-f411-nucleo` 的默认 APP 和 bench 可持续构建。
-- 推进 `board-f103c8-bluepill` 运行时 BSP 的板级验收（当前已接入串口/LED/PWM/watchdog 基础路径）。
+- 保持阶段 1 已冻结的基础接口不回退：
+  - `app::register_default_app(DefaultAppStacks)`
+  - `platform::{uart, controls, diagnostics, watchdog}`
+  - `board profile + build/test scripts`
+- 在不破坏 RTOS 通用化边界的前提下，引入 CNC sender 样板：
+  - `BootConsole / AppUart / CncUart`
+  - G-code 轻量预处理
+  - 静态 job 装载
+  - host 文本控制面
+- 先完成无控制板 smoke，再进入真实控制板联调。
 
-当前收尾事项：
-- `LED/PWM` 物理输出复核。
-- 长稳 soak 最终验收（当前策略为封装后执行正式长时样本）。
+当前状态：
+- `F411 bench` current-head 复验已重新打通；双板 `LED/PWM` 物理复核也已关闭。
+- `F103` current-head smoke 已通过，`rx > cmd > tx` 优先级调整后，`900s` 与 `1h soak` 已消除任务失活、`stale` 与 overflow 退化；进一步通过显式 `ERR line_drop` + 受控重试闭合了 `1h soak` 命令失配。
+- 阶段 2 基础实现已落地：
+  - `src/cnc_gcode.rs`
+  - `src/cnc_sender.rs`
+  - `src/device/cnc_uart.rs`
+- `F103` 当前已完成无控制板 smoke：
+  - `CNC CLEAR`
+  - `CNC LOAD BEGIN`
+  - `CNC LOAD LINE`
+  - `CNC LOAD END`
+  - `CNC STAT`
+  - `CNC START/PAUSE/RESUME/ABORT`（离线模式下返回 `ERR sender_offline`）
+- `24h soak` 只保留为后续非阻塞长稳样本，不再作为当前阶段门。
 
 后续阶段方向：
-- `board-f103c8-bluepill` 串口链路与资源映射板级验收（当前代码已接入，实板链路仍在确认）。
-- 多板封装稳定后，再转入 Rust `safe/unsafe` 安全性重构。
+- 先完成 `F103 + 真实控制板` 的 sender 联调。
+- 再把同一 sender 路径接到 `F411`。
+- 更后面才进入控制样板扩展和系统性的 Rust `safe/unsafe` 安全性重构。
 
 ## 4. 目标平台与环境
 目标硬件（当前已接入）：
 - `board-f411-nucleo`：`STM32F411RETx` / `Cortex-M4F`
 
-目标硬件（当前已接入运行时 BSP，板级验收进行中）：
-- `board-f103c8-bluepill`：`STM32F103C8` / `Cortex-M3`（内存固定按保守值 `64K/20K`）
+目标硬件（当前已接入运行时 BSP，最近一次样本可用）：
+- `board-f103c8-bluepill`：`STM32F103C8` / `Cortex-M3`（内存固定按保守值 `64K/20K`；用于低资源默认 APP 验证，不承诺完整 CNC sender runtime）
+- `board-f103rct6-generic`：`STM32F103RCT6` / `Cortex-M3`（`256K/48K`；当前 Phase 2 CNC bridge 实验板）
 
 主机环境：
 - Windows + PowerShell
 - Rust target（当前已接入）: `thumbv7em-none-eabihf`
 - Rust target（已接入）: `thumbv7m-none-eabi`
 - 烧录/调试: `probe-rs`
-- 串口: `USART2 @ 115200 8N1`
+- 串口：
+  - F411：`USART2 @ 115200 8N1`
+  - F103：`USART1 @ 19200 8N1`
 
 关键约束：
 - `no_std`
@@ -74,17 +96,22 @@
 - `STAT`
 
 关键硬件映射：
-- UART: `USART2`
-- LED: `PA5`
-- PWM: `TIM1 CH1 / PA8`
+- F411：
+  - UART: `USART2`
+  - LED: `PA5`
+  - PWM: `TIM1 CH1 / PA8`
+- F103：
+  - UART: `USART1`
+  - LED: `PC13`
+  - PWM: `TIM1 CH1 / PA8`
 
 ### 5.2 bench 固件
 用途：
 - 调度、同步、IPC、定时器的性能采样与长期基线复验
 
 构建方式：
-- `cargo build --features bench`
-- `cargo build --release --features bench`
+- `scripts/build/build_board.ps1 -Board f411-nucleo -Profile debug -Mode bench`
+- `scripts/build/build_board.ps1 -Board f411-nucleo -Profile release -Mode bench`
 
 说明：
 - bench 固件与默认 APP 固件分离维护。
@@ -231,7 +258,7 @@
 - `build_board.ps1`
 - `flash_board.ps1`
 - `run_app_smoke.ps1`
-- 已新增 `f103rct6-generic` 脚本别名，用于 `STM32F103RC*` 实板验证并复用 `board-f103c8-bluepill` feature。
+- 已新增 `f103rct6-generic` 独立 board profile，用于 `STM32F103RC*` 实板验证；其链接脚本按 `256K Flash / 48K RAM` 配置，不再复用 `board-f103c8-bluepill` 的 `20K RAM` 保守 profile。
 
 ### 7.5 bench 能力
 已具备的主要指标：
@@ -252,18 +279,18 @@
 
 ## 8. 当前验证状态
 已完成：
-- `cargo build`
-- `cargo build --release`
-- `cargo build --features bench`
-- `cargo build --release --features bench`
+- `scripts/build/build_board.ps1 -Board f411-nucleo -Profile release -Mode app`
+- `scripts/build/build_board.ps1 -Board f411-nucleo -Profile release -Mode bench`
+- `scripts/build/build_board.ps1 -Board f103c8-bluepill -Profile release -Mode app`
 - host 纯逻辑测试 `5/5 PASS`
 - 长周期 `release bench` 复验：`30/30` 完整通过，`scheduler_o1_check=likely_o1`
-- 默认 APP `60s` soak 通过
-- 默认 APP `600s` soak 通过
+- `2026-04-20` compile-only regression：`runs/regression/20260420_113629/`
+- `2026-04-20` F411 smoke：`runs/smoke/20260420_113043_f411-nucleo/`
+- `2026-04-20` F411 `1h soak`：`runs/soak/20260420_113744/`
+- `2026-04-20` F103 smoke：`runs/smoke/20260420_130421_f103rct6-generic/`
 
 尚未最终关闭：
-- `LED/PWM` 物理输出人工复核
-- 完整 `24h` soak
+- `24h soak` 仅作为后续非阻塞长稳样本
 
 ## 9. 二次开发的推荐入口
 如果要做功能开发，优先从以下位置入手：
@@ -319,29 +346,40 @@
 - `docs/dev/DEVELOPMENT_PLAN.md`
 
 ## 12. 当前最重要的事实
-- 当前项目已经不是“从零造 RTOS”的阶段，而是“完成发布收尾后，进入安全性研究与重构”的阶段。
+- 当前项目已经不是“从零造 RTOS”的阶段；当前状态是“阶段 1 已完成正式收尾，阶段 2 基础实现已启动”。
 - 对低端 Cortex-M 来说，核心问题不是 `MMU` 或大而全系统功能，而是：
   - 稳定性
   - 诊断能力
   - 代码边界
   - `unsafe` 收敛
   - API 安全性
-- 项目下一阶段的主线已经明确：
-  - 先完成收尾
-  - 再做模块封装
-  - 再做 TCB/共享状态边界定义
-  - 最后做系统性的 `safe/unsafe` 重构
+- 阶段 2 当前已经可以直接依赖的输入是：
+  - `app::register_default_app(DefaultAppStacks)`
+  - `platform::{uart, controls, diagnostics, watchdog}`
+  - `board profile + build/test scripts` 参数模型
+- 阶段 2 第一批代码已经落地：
+  - `src/cnc_gcode.rs`
+  - `src/cnc_sender.rs`
+  - `src/device/cnc_uart.rs`
+  - `app` 层 `CNC ...` 控制命令
+  - 双板 `CncUart` role 接入
+- 当前阶段 2 仍未完成实板闭环；后续核心任务是：
+  - 对接真实控制板
+  - 跑通 `F200Test.nc`
+  - 验证 `START/PAUSE/RESUME/ABORT/STAT`
 
 ## 13. 可直接交给新 agent 的 Prompt 模板
 下面这段文字可以直接作为新 agent 的起始上下文：
 
 ```text
 项目名：CortexOS。
-目标平台：STM32F411RETx / Cortex-M4F / Rust no_std。
+目标平台：STM32F411RETx / Cortex-M4F 与 STM32F103C8/RC / Cortex-M3，Rust no_std。
 当前项目已具备 RTOS 核心能力、bench 基准、诊断与看门狗链路，以及默认 UART 控制 APP。
-默认 APP 支持 PING、ECHO、LED、PWM、STAT；UART 为 USART2 115200 8N1；PWM 输出为 TIM1 CH1 / PA8。
-当前收尾事项只剩 LED/PWM 物理复核和完整 24h soak。
-完成收尾后，项目主线切换为“无 MPU/MMU 低端 Cortex-M 上，基于 Rust safe/unsafe 边界和模块封装的 RTOS 安全性改造”。
+默认 APP 支持 PING、ECHO、LED、PWM、STAT，并已新增 `CNC CLEAR/LOAD/START/PAUSE/RESUME/ABORT/STAT` 命令入口；F411 `AppUart=USART2 115200 8N1`、`CncUart=USART1 115200 8N1`，F103 `AppUart=USART1 19200 8N1`、`CncUart=USART3 115200 8N1`；PWM 输出为 TIM1 CH1 / PA8。
+当前处于阶段 1 已完成正式收尾、阶段 2 基础实现已启动阶段。
+阶段 1 已冻结的基础接口包括 `app::register_default_app(DefaultAppStacks)`、`platform::{uart, controls, diagnostics, watchdog}` 以及 `board profile + build/test scripts`。
+当前已确认 F411 current-head smoke、`1h soak` 与 bench 复验通过；F103 current-head smoke 已通过，`1h soak` 已通过显式 `ERR line_drop` + 受控重试闭环；双板 LED/PWM 物理复核已通过；`24h soak` 非阻塞。
+阶段 2 当前已落地双 UART role、静态 job 预处理与 GRBL sender 基础状态机，但尚未完成真实控制板闭环；更后面才进入系统性的 safe/unsafe 与 TCB 重构。
 工程规则：优先通过 kernel 门面访问内核；静态分配与固定容量优先；ISR 保持短小；未执行测试不能宣称 PASS；修改调度器、TCB、PendSV 前先给出验证方案。
 接手后先读 README.md、TESTING.md、docs/release/DEVELOPER_GUIDE.md、docs/release/USER_GUIDE.md、docs/dev/PROJECT_CONTEXT.md，再进入相关源码。
 ```
@@ -351,5 +389,3 @@
 - 本文档不是详细源码手册，不替代 `docs/release/DEVELOPER_GUIDE.md`。
 - 本文档不是测试矩阵，不替代 `TESTING.md`。
 - 本文档的作用是：让开发者或新 agent 在最短时间内拿到“项目现状 + 代码地图 + 工作规则 + 下一阶段方向”。
-
-

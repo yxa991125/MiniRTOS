@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use embedded_hal::digital::{InputPin, OutputPin, StatefulOutputPin};
 
 pub struct GpioOutput<P> {

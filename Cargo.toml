@@ -5,8 +5,15 @@ edition = "2024"
 
 [features]
 default = ["board-f411-nucleo"]
-board-f411-nucleo = ["dep:stm32f4xx-hal"]
+board-f411-nucleo = ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f411"]
+board-f407vet6-c63a = ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f407"]
 board-f103c8-bluepill = ["dep:stm32f1"]
+board-f103rct6-generic = ["dep:stm32f1"]
+board-f303vct6-generic = [
+    "dep:stm32f3xx-hal",
+    "stm32f3xx-hal/stm32f303xc",
+    "stm32f3xx-hal/rt",
+]
 bench = []
 uart-probe = []
 
@@ -19,7 +26,11 @@ embedded-hal = "1.0.0"
 
 [dependencies.stm32f4xx-hal]
 version = "0.23.0"
-features = ["stm32f411"]
+optional = true
+
+[dependencies.stm32f3xx-hal]
+version = "0.10.0"
+default-features = false
 optional = true
 
 [dependencies.stm32f1]

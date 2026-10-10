@@ -4,6 +4,7 @@
     [int]$Baud = 115200,
     [int]$Runs = 10,
     [int]$Speed = 100,
+    [string]$Probe,
     [string]$Binary = "target/thumbv7em-none-eabihf/release/CortexOS",
     [string]$OutputRoot = "",
     [int]$ReadTimeoutMs = 120000,
@@ -60,7 +61,18 @@ try {
     for ($run = 1; $run -le $Runs; $run++) {
         if (-not $NoFlash) {
             Write-Host "[$run/$Runs] flashing $Binary"
-            & probe-rs download --chip $Chip --protocol swd --speed $Speed --verify $Binary
+            $downloadArgs = @(
+                'download',
+                '--chip', $Chip,
+                '--protocol', 'swd',
+                '--speed', $Speed,
+                '--verify',
+                $Binary
+            )
+            if ($Probe) {
+                $downloadArgs += @('--probe', $Probe)
+            }
+            & probe-rs $downloadArgs
             if ($LASTEXITCODE -ne 0) {
                 throw "probe-rs download failed on run $run"
             }
@@ -83,7 +95,16 @@ try {
             $serial.DiscardOutBuffer()
 
             Write-Host "[$run/$Runs] resetting target"
-            & probe-rs reset --chip $Chip --protocol swd --speed $Speed
+            $resetArgs = @(
+                'reset',
+                '--chip', $Chip,
+                '--protocol', 'swd',
+                '--speed', $Speed
+            )
+            if ($Probe) {
+                $resetArgs += @('--probe', $Probe)
+            }
+            & probe-rs $resetArgs
             if ($LASTEXITCODE -ne 0) {
                 throw "probe-rs reset failed on run $run"
             }
@@ -428,3 +449,4 @@ Write-Host "scale:    $scaleCsv"
 Write-Host "o1:       $o1Csv"
 Write-Host "attr:     $latencyAttrCsv"
 Write-Host "clean:    $cleanBreakdownCsv"
+

@@ -1,4 +1,6 @@
-﻿use crate::platform::uart;
+#![forbid(unsafe_code)]
+
+use crate::platform::uart;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct IoHealthSnapshot {

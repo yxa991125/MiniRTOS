@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use crate::timer::systick;
 
 use stm32f4xx_hal::rcc::Rcc;

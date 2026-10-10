@@ -57,11 +57,12 @@
 - memory 脚本：`memory/f103c8-bluepill.x`
 - 当前状态：运行时 BSP 已接入，板级验收进行中
 
-### 2.3 f103rct6-generic（脚本别名）
-- 用途：适配你现在实际使用的 `STM32F103RCT6/RC` 类板
-- 构建特性：映射到 `board-f103c8-bluepill`
+### 2.3 board-f103rct6-generic（RCT6 实板）
+- 用途：适配当前实际使用的 `STM32F103RCT6/RC` 类板
+- 构建特性：`board-f103rct6-generic`
+- 内存策略：`FLASH=256K`、`RAM=48K`
 - 烧录 chip：使用 `STM32F103RC`
-- 目标：复用同一套多板封装路径，先确保开发效率
+- 当前目标：承载 Phase 2 CNC bridge / sender runtime，避免继续受 C8 `20K RAM` 保守 profile 限制
 
 ---
 
@@ -395,5 +396,3 @@
 ## 13. 最后提示
 本文件已经按“慢速理解也能完整接手”的标准写成。
 若后续阶段目标发生变化，优先更新本文件第 3、7、10 章，再同步 `README.md` 与 `TESTING.md`。
-
-

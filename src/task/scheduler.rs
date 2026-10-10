@@ -173,6 +173,10 @@ pub fn init() {
 
     TRACE_COUNTERS.reset();
     TRACE_HOOK.store(0, Ordering::Relaxed);
+    #[cfg(feature = "bench")]
+    {
+        TRACE_FIRST_SWITCH.store(true, Ordering::Relaxed);
+    }
 }
 
 pub fn current_pid() -> Option<usize> {

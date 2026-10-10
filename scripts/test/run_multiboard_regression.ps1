@@ -8,11 +8,17 @@ param(
     [string]$F411Probe,
     [string[]]$SmokeBoardPorts = @(),
     [string[]]$SmokeBoardProbes = @(),
+    [string[]]$Board = @(),
     [string[]]$BuildMatrix = @(
         'f411-nucleo:debug:app:required',
         'f411-nucleo:release:app:required',
+        'f407vet6-c63a:release:app:required',
         'f103c8-bluepill:release:app:required'
     ),
+    [ValidateSet('Manual', 'BoardSpec')]
+    [string]$BuildMatrixSource = 'Manual',
+    [string]$BoardSpecPath = '',
+    [switch]$IncludeBoardSpecOptionalBuilds,
     [string]$FlashOnSmoke = 'true',
     [switch]$AutoDisableFlashWhenProbeMissing,
     [int]$SmokeReadTimeoutMs = 0,
@@ -203,6 +209,94 @@ function Parse-BuildEntry {
     }
 }
 
+function Get-JsonProp {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Object,
+        [Parameter(Mandatory = $true)]
+        [string]$Name
+    )
+
+    $prop = $Object.PSObject.Properties[$Name]
+    if ($null -eq $prop) {
+        return $null
+    }
+    return $prop.Value
+}
+
+function Get-BuildMatrixFromBoardSpecs {
+    param(
+        [string]$Path,
+        [bool]$IncludeOptionalBuilds,
+        [hashtable]$BoardFilter
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        $Path = Join-Path $repoRoot 'scripts/config/board_specs.json'
+    }
+    if (-not (Test-Path -LiteralPath $Path)) {
+        throw "board spec file not found: $Path"
+    }
+
+    $spec = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($null -eq $spec.boards -or @($spec.boards).Count -eq 0) {
+        throw "board spec file has no boards: $Path"
+    }
+
+    $entries = New-Object System.Collections.Generic.List[string]
+    foreach ($board in @($spec.boards)) {
+        $name = [string](Get-JsonProp -Object $board -Name 'name')
+        if ([string]::IsNullOrWhiteSpace($name)) {
+            throw "board spec entry is missing name in $Path"
+        }
+        if ($BoardFilter.Count -gt 0 -and -not $BoardFilter.ContainsKey($name)) {
+            continue
+        }
+
+        $capabilities = Get-JsonProp -Object $board -Name 'capabilities'
+        if ($null -eq $capabilities) {
+            throw "board '$name' is missing capabilities in $Path"
+        }
+
+        if ([bool](Get-JsonProp -Object $capabilities -Name 'default_app')) {
+            $entries.Add("$name`:release`:app`:required")
+        }
+
+        if ($IncludeOptionalBuilds) {
+            if ([bool](Get-JsonProp -Object $capabilities -Name 'bench')) {
+                $entries.Add("$name`:release`:bench`:optional")
+            }
+            if ([bool](Get-JsonProp -Object $capabilities -Name 'uart_probe')) {
+                $entries.Add("$name`:release`:uart-probe`:optional")
+            }
+        }
+    }
+
+    if ($entries.Count -eq 0) {
+        throw "board spec did not produce any build matrix entries: $Path"
+    }
+
+    return @($entries.ToArray())
+}
+
+function Get-BoardFilterNames {
+    param(
+        [string[]]$Requested
+    )
+
+    $filter = @{}
+    foreach ($entry in @($Requested)) {
+        foreach ($token in @($entry -split '[,;]')) {
+            if ([string]::IsNullOrWhiteSpace($token)) {
+                continue
+            }
+            $boardConfig = Resolve-BoardConfig -Name $token.Trim()
+            $filter[$boardConfig.name] = $true
+        }
+    }
+    return $filter
+}
+
 function Parse-BoardKVList {
     param(
         [string[]]$Entries,
@@ -250,6 +344,11 @@ function Build-StepName {
 }
 
 $flashOnSmokeEnabled = Parse-BoolArg -Value $FlashOnSmoke -Default $true
+$boardFilter = Get-BoardFilterNames -Requested $Board
+$effectiveBuildMatrix = @($BuildMatrix)
+if ($BuildMatrixSource -eq 'BoardSpec') {
+    $effectiveBuildMatrix = Get-BuildMatrixFromBoardSpecs -Path $BoardSpecPath -IncludeOptionalBuilds ([bool]$IncludeBoardSpecOptionalBuilds) -BoardFilter $boardFilter
+}
 
 $meta = [ordered]@{
     timestamp = $timestamp
@@ -262,7 +361,11 @@ $meta = [ordered]@{
     f411_probe = $F411Probe
     smoke_board_ports = @($SmokeBoardPorts)
     smoke_board_probes = @($SmokeBoardProbes)
-    build_matrix = @($BuildMatrix)
+    board_filter = @($Board)
+    build_matrix_source = $BuildMatrixSource
+    board_spec_path = $BoardSpecPath
+    include_board_spec_optional_builds = [bool]$IncludeBoardSpecOptionalBuilds
+    build_matrix = @($effectiveBuildMatrix)
     flash_on_smoke = $flashOnSmokeEnabled
     auto_disable_flash_when_probe_missing = [bool]$AutoDisableFlashWhenProbeMissing
     smoke_read_timeout_ms = $SmokeReadTimeoutMs
@@ -283,8 +386,14 @@ if ($flashOnSmokeEnabled -and $AutoDisableFlashWhenProbeMissing) {
 }
 
 $buildEntries = New-Object System.Collections.Generic.List[object]
-foreach ($entry in $BuildMatrix) {
-    $buildEntries.Add((Parse-BuildEntry -Entry $entry))
+foreach ($entry in $effectiveBuildMatrix) {
+    $parsedEntry = Parse-BuildEntry -Entry $entry
+    if ($boardFilter.Count -eq 0 -or $boardFilter.ContainsKey($parsedEntry.Board)) {
+        $buildEntries.Add($parsedEntry)
+    }
+}
+if ($buildEntries.Count -eq 0) {
+    throw "build matrix produced no entries after board filtering"
 }
 
 if ($IncludeF103Debug) {
@@ -296,15 +405,19 @@ if ($IncludeF103Debug) {
         }
     }
     if (-not $hasF103Debug) {
-        $buildEntries.Add([pscustomobject]@{
-                Board = 'f103c8-bluepill'
-                Profile = 'debug'
-                Mode = 'app'
-                Required = $false
-            })
+        if ($boardFilter.Count -eq 0 -or $boardFilter.ContainsKey('f103c8-bluepill')) {
+            $buildEntries.Add([pscustomobject]@{
+                    Board = 'f103c8-bluepill'
+                    Profile = 'debug'
+                    Mode = 'app'
+                    Required = $false
+                })
+        }
     }
 } else {
-    Add-SkippedStep -Name 'build_f103_debug_app' -Reason 'disabled by default (64K conservative FLASH often overflows in debug profile)'
+    if ($boardFilter.Count -eq 0 -or $boardFilter.ContainsKey('f103c8-bluepill')) {
+        Add-SkippedStep -Name 'build_f103_debug_app' -Reason 'disabled by default (64K conservative FLASH often overflows in debug profile)'
+    }
 }
 
 if ($IncludeBench) {
@@ -312,16 +425,19 @@ if ($IncludeBench) {
     foreach ($entry in $buildEntries) {
         if ($entry.Board -eq 'f411-nucleo' -and $entry.Profile -eq 'release' -and $entry.Mode -eq 'bench') {
             $hasBench = $true
+            $entry.Required = $true
             break
         }
     }
     if (-not $hasBench) {
-        $buildEntries.Add([pscustomobject]@{
-                Board = 'f411-nucleo'
-                Profile = 'release'
-                Mode = 'bench'
-                Required = $true
-            })
+        if ($boardFilter.Count -eq 0 -or $boardFilter.ContainsKey('f411-nucleo')) {
+            $buildEntries.Add([pscustomobject]@{
+                    Board = 'f411-nucleo'
+                    Profile = 'release'
+                    Mode = 'bench'
+                    Required = $true
+                })
+        }
     }
 }
 

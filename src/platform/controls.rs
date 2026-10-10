@@ -1,4 +1,6 @@
-﻿use crate::bsp::current;
+#![forbid(unsafe_code)]
+
+use crate::bsp::current;
 
 pub fn led_available() -> bool {
     current::controls::led_available()

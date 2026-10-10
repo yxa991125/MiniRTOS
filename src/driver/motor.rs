@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use crate::device::gpio::GpioOutput;
 use crate::device::pwm::PwmChannel;
 use embedded_hal::digital::OutputPin;

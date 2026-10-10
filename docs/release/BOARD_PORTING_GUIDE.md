@@ -5,7 +5,7 @@
 ## 1. 适用范围
 - 当前主线：`Cortex-M3/M4`，无 `MPU/MMU` 低端板
 - 当前脚本体系：`single crate + board feature + PowerShell`
-- 当前板型示例：`f411-nucleo`、`f103c8-bluepill`
+- 当前板型示例：`f411-nucleo`、`f407vet6-c63a`、`f103c8-bluepill`
 
 ## 2. 新增一块板的最小清单
 
@@ -14,7 +14,7 @@
 3. 新增 BSP 文件 `src/bsp/<board>.rs`
 4. 在 `src/bsp/mod.rs` 注册模块并导出 `current`
 5. 在 `scripts/config/board_profiles.json` 增加板配置
-6. 跑构建与 smoke 回归
+6. 按变更影响范围执行构建、smoke 或多板回归
 
 ---
 
@@ -139,7 +139,32 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/flash_board.ps
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_app_smoke.ps1 -Board myboard -Port COMx -Probe <VID:PID[:SERIAL]> -Flash
 ```
 
-### 4.4 纳入多板回归
+### 4.4 是否需要多板回归
+
+新增板时不默认要求每次都跑完整多板回归。正式规则采用“影响范围自束”：
+
+必须跑完整多板回归的情况：
+- 修改了 `src/kernel.rs`、`src/task/`、`src/timer/`、`src/sync/`、`src/ipc/` 等 RTOS 核心层。
+- 修改了 `src/platform/`、`src/device/`、`src/app.rs`、`src/main.rs` 等多板共享路径。
+- 修改了 `build.rs`、`Cargo.toml` 的共享 feature 规则、`.cargo/`、通用脚本逻辑。
+- 修改可能影响已支持板的中断、启动、链接脚本选择或默认 APP 任务注册。
+
+允许只做定向验证的情况：
+- 只新增 `memory/<new-board>.x`。
+- 只新增 `src/bsp/<new-board>.rs`。
+- 只在 `src/bsp/mod.rs` 增加新板 feature 分支。
+- 只在 `scripts/config/board_profiles.json` 增加新板 profile。
+- 只补充新板相关文档。
+
+定向验证最低要求：
+- 新板 release app build 通过。
+- 新板 flash 通过。
+- 新板 `PING/ECHO/LED/PWM/STAT` smoke 通过。
+- 新板 LED/PWM 物理复核完成。
+- 如条件允许，做新板 `1h soak`。
+- 至少保留一个既有参考板的 compile-only 构建，通常选 `f411-nucleo release app`，用于确认共享构建入口没有被破坏。
+
+### 4.5 纳入多板回归
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_multiboard_regression.ps1 `
   -BuildMatrix @(
@@ -173,6 +198,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_multiboard_
 ## 6. 变更约束
 - 不要在板移植时修改 RTOS 核心语义（调度、IPC、同步）
 - 板差异尽量收敛在 `src/bsp/*` 与 `scripts/config/board_profiles.json`
-- 多板相关脚本改动后，至少执行一次：
+- 若变更触及共享层或通用脚本，至少执行一次：
 - `scripts/test/run_multiboard_regression.ps1 -SkipSmoke`
+- 若变更只新增独立 BSP/profile，可按第 4.4 节执行定向验证，不强制完整多板回归
 

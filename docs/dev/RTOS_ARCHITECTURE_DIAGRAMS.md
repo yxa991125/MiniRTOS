@@ -305,8 +305,8 @@ bench 与默认 APP 是两条平行的运行形态。
 ```mermaid
 flowchart TD
     PROFILE[scripts/config/board_profiles.json]
-    MEMORY[memory/<board>.x]
-    BSP[src/bsp/<board>.rs]
+    MEMORY[memory/board-name.x]
+    BSP[src/bsp/board_name.rs]
     BUILD[build.rs + Cargo features]
     SCRIPTS[scripts/build + scripts/test]
     PLATFORM[platform]
@@ -326,8 +326,8 @@ flowchart TD
 新板标准接入路径是：
 
 1. 在 `board_profiles.json` 中登记板配置
-2. 增加 `memory/<board>.x`
-3. 增加 `src/bsp/<board>.rs`
+2. 增加 `memory/board-name.x`
+3. 增加 `src/bsp/board_name.rs`
 4. 让 `build.rs` 和 feature 选择到该板
 5. 让构建/测试脚本识别该板
 
@@ -370,4 +370,3 @@ flowchart TD
 - 第 7 节健康监控链路图
 
 因为后续雕刻机 / AGV / 机械臂样板，基本都会复用这些现有主路径。
-

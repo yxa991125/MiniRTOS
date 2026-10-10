@@ -7,7 +7,7 @@
 - 默认固件和 bench 固件分别如何工作。
 - 当需要扩展功能、定位问题或移植时，应该先看哪些代码。
 
-当前工程的定位不是通用桌面操作系统，而是面向 `STM32F411RETx` 这类低端 `Cortex-M` 开发板的 `no_std` RTOS 原型。设计约束是：
+当前工程的定位不是通用桌面操作系统，而是面向 `STM32F411RETx`、`STM32F407VETx`、`STM32F103` 这类低端 `Cortex-M` 开发板的 `no_std` RTOS 原型。设计约束是：
 - 不依赖 `MPU/MMU`
 - 不引入堆分配
 - 尽量使用静态内存和固定容量结构
@@ -32,15 +32,25 @@
 工程有两条主要构建路径。
 
 ### 3.1 默认固件
-- 命令：`cargo build` 或 `cargo build --release`
+- 正式入口：`scripts/build/build_board.ps1 -Mode app`
+- 示例：
+  - `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build_board.ps1 -Board f411-nucleo -Profile release -Mode app`
+  - `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build_board.ps1 -Board f407vet6-c63a -Profile release -Mode app`
+  - `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build_board.ps1 -Board f103c8-bluepill -Profile release -Mode app`
 - 用途：运行默认 UART 控制 APP。
 - 主要特性：
-- 启用 USART2 中断收发
+- 启用当前板级 `AppUart` 中断收发：
+- `board-f411-nucleo`：`USART2 PA2/PA3`
+- `board-f407vet6-c63a`：`UART4 PC10/PC11`
+- `board-f103*`：`USART1 PA9/PA10`
 - 创建 `uart_rx_task`、`app_cmd_task`、`uart_tx_task`、`health_task`
 - `release` 且非 `bench` 时默认启用 `IWDG`
+- 说明：多板模式下，`cargo build` / `cargo build --release` 不再是正式入口；若手工使用 `cargo`，必须自行显式指定 `--target`、`--no-default-features` 和 `--features board-*`
 
 ### 3.2 bench 固件
-- 命令：`cargo build --features bench` 或 `cargo build --release --features bench`
+- 正式入口：`scripts/build/build_board.ps1 -Mode bench`
+- 示例：
+  - `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build_board.ps1 -Board f411-nucleo -Profile release -Mode bench`
 - 用途：输出调度、同步、超时、队列、软定时器等基准指标。
 - 主要特性：
 - 不走默认 APP 任务链
@@ -56,13 +66,14 @@
 
 `main` 在 `src/main.rs` 中完成以下动作：
 1. 识别 reset reason，并清除 RCC reset flags。
-2. 配置时钟到 `84MHz`。
-3. 初始化用于早期 boot 打印的 `USART2`。
+2. 按 board profile 初始化板级时钟、GPIO、UART、PWM、watchdog 资源。
+3. 初始化用于早期 boot 打印的板级 `BootConsole`。
 4. 打印 `boot ok`、`reset=`、`MSP/PSP/VTOR`、`PendSV/SysTick vector`、`cpu=`。
 5. 初始化 `SysTick` 为 `1kHz`，配置异常优先级。
 6. 调用 `kernel::init()` 初始化调度器和软定时器。
 7. 根据 feature 选择 bench 路径或默认 APP 路径。
-8. 最终调用 `kernel::start()`，进入首任务。
+8. 默认 APP 路径通过 `app::register_default_app(DefaultAppStacks)` 统一注册四个任务；bench 路径仍由框架侧直接创建测试任务。
+9. 最终调用 `kernel::start()`，进入首任务。
 
 ### 4.2 SysTick、PendSV 与任务切换
 任务切换的关键链路是：
@@ -343,14 +354,15 @@ bench 中的 `TIM2` 延迟测试就是建立在这条路径上的。
 - 统计计数器：`RX_BYTES/TX_BYTES/RX_OVERFLOWS/TX_OVERFLOWS/RX_ERRORS`
 
 主要接口：
-- `init_usart2()`
+- `init_hardware()` / `init_app_uart()` / `init_cnc_uart()`
 - `wait_for_rx()` / `clear_rx_event()` / `read_byte()`
 - `wait_for_tx()` / `clear_tx_event()` / `enqueue_tx_bytes()` / `drain_tx()`
 - `stats()`
 - `log_bytes()` / `raw_write_bytes()`
 
 中断职责：
-- `USART2` 中断只负责从 `DR` 读字节、写入 `RX_RING`、更新统计并触发 `RX_EVENT`
+- 板级 UART 中断只负责从 `DR` 读字节、写入 `RX_RING`、更新统计并触发 `RX_EVENT`
+- 具体 UART 由 board profile 决定：F411 使用 `USART2`，F407 C63A 使用 `UART4`，F103 使用 `USART1`
 
 任务职责：
 - 真正的串口发送在 `uart_tx_task` 中通过 `drain_tx()` 完成
@@ -399,17 +411,20 @@ bench 中的 `TIM2` 延迟测试就是建立在这条路径上的。
 默认固件的实际业务逻辑都在这里。
 
 ### 14.1 静态资源
-- `LED`：板载 LED 封装
-- `PWM`：PA8 PWM 通道封装
 - `CMD_POOL`：命令槽池
 - `CMD_QUEUE`：命令槽索引队列
-- `CMD_COUNT`：命令计数信号量
 - `LINE_DROPS` / `CMD_DROPS`：资源溢出统计
+- `DefaultAppStacks`：默认 APP 的四个静态栈切片封装
+- `DefaultAppTaskSet`：默认 APP 的四个任务 PID 封装
+
+说明：
+- `LED` / `PWM` 的板级访问已经下沉到 `platform::controls`
+- 默认 APP 启动入口固定为 `register_default_app(DefaultAppStacks)`，作为阶段 1 收口后的稳定 boot-facing 接口
 
 ### 14.2 任务划分
 #### `uart_rx_task`
 职责：
-- 等待 `USART2` RX 事件
+- 等待板级 `AppUart` RX 事件
 - 从 RX ring 取字节
 - 以 `\r\n` 组帧
 - 超长行直接丢弃并增加 `line_drop`
@@ -417,7 +432,6 @@ bench 中的 `TIM2` 延迟测试就是建立在这条路径上的。
 
 #### `app_cmd_task`
 职责：
-- 从 `CMD_COUNT` 获取命令数量
 - 从 `CMD_QUEUE` 拉取命令槽索引
 - 执行命令解析与业务逻辑
 - 输出 `PONG` / `OK` / `ERR` / `STAT`
@@ -425,7 +439,7 @@ bench 中的 `TIM2` 延迟测试就是建立在这条路径上的。
 #### `uart_tx_task`
 职责：
 - 等待 TX 事件
-- 调用 `uart::drain_tx()` 真正把队列内容送到 USART2
+- 调用 `uart::drain_tx()` 真正把队列内容送到板级 `AppUart`
 
 #### `health_task`
 职责：
@@ -437,9 +451,14 @@ bench 中的 `TIM2` 延迟测试就是建立在这条路径上的。
 ### 14.3 命令集
 - `PING` -> `PONG`
 - `ECHO <text>` -> 原样回显
-- `LED ON|OFF|TOGGLE` -> 控制 `PA5`
-- `PWM <0-100>` -> 调节 `PA8` 占空比
+- `LED ON|OFF|TOGGLE` -> 控制板级默认 LED
+- `PWM <0-100>` -> 调节板级默认 PWM 占空比
 - `STAT` -> 输出系统健康状态和任务快照
+
+当前默认控制资源：
+- F411：LED `PA5`，PWM `TIM1 CH1 / PA8`
+- F407 C63A：LED `PD5`，PWM `TIM4 CH1..CH4 / PD12..PD15`
+- F103：LED `PC13`，PWM `TIM1 CH1 / PA8`
 
 ### 14.4 输出路径
 默认 APP 的输出有两类：
@@ -507,8 +526,8 @@ bench 固件不是示例代码，而是当前工程评估内核行为的主要�
 ### 17.1 新增任务
 推荐步骤：
 1. 在 `src/app.rs` 或对应业务模块中定义 `fn(usize) -> !` 任务入口。
-2. 在 `src/main.rs` 中准备静态栈。
-3. 用 `kernel::create_task()` 创建任务。
+2. 若扩展默认 APP，优先在应用模块内部增加稳定注册入口，保持 `main.rs` 只负责准备静态栈并调用该入口。
+3. 在框架侧或应用注册入口中使用 `kernel::create_task()` 创建任务。
 4. 对长期运行任务调用 `register_task_heartbeat()`。
 5. 如需阻塞等待，优先使用 `Event` / `Semaphore` / `MsgQueue`，不要在任务中忙等。
 
@@ -561,8 +580,9 @@ bench 固件不是示例代码，而是当前工程评估内核行为的主要�
 
 ## 19. 当前限制
 从开发者角度，需要明确当前仍然存在的边界：
-- 默认 APP 的 `LED/PWM` 物理输出虽然已有软件应答，但还缺硬件目视/示波器复核。
-- 长稳验证还没有完整跑满 `24h`。
+- 默认 APP 的 `LED/PWM` 物理输出不能只靠软件应答判定；当前 F411/F103/F407 已有人工物理复核记录，新增板仍必须单独做目视或逻辑分析仪复核。
+- 当前阶段的正式长稳标准已经收口为 `1h soak + 当前收尾项`；`24h soak` 只保留为后续非阻塞长稳样本。
+- `bench` 当前只承诺 `board-f411-nucleo`；其他板先按默认 APP 验证，不把 bench 作为阶段门。
 - 当前仍然存在大量 `unused` 警告，说明模块预留能力多于当前默认固件实际启用能力。
 - 没有 `MPU/MMU`、用户态隔离、文件系统和网络栈，这不是当前目标，也意味着系统定位是低端 MCU RTOS，而不是完整 OS 平台。
 

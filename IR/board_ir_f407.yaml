@@ -1,0 +1,1260 @@
+ir_version: '0.2'
+metadata:
+  id: f407vet6_c63a_ir
+  name: STM32F407VET6 C63A Board Adaptation IR
+  owner: cortexos
+  updated: '2026-06-05'
+  status: hardware_verified_default_app_and_soak
+  description: Intermediate representation for the hardware-tested STM32F407VET6 C63A CortexOS board profile. This profile
+    covers the current UART4 default app path, verified PD5 LED, verified TIM4 CH1..CH4 PWM outputs, and host-side CNC bridge
+    mode.
+target:
+  board_id: f407vet6-c63a
+  board_revision: C63A-V2.1
+  mcu_id: stm32f407vetx
+  rtos_id: cortexos
+  rtos_version: '0.1'
+  backend: custom_stm32f4_register_bsp
+  cargo_feature: board-f407vet6-c63a
+  target_triple: thumbv7em-none-eabihf
+workspace:
+  root_env: CORTEXOS_ROOT
+  path_style: repo_relative
+sources:
+  stm32f407_datasheet:
+    type: datasheet
+    title: STM32F405xx/407xx datasheet
+    role: canonical_hardware_source
+    status: not_yet_attached
+    hash_required: false
+    hash: null
+  stm32f4_reference_manual:
+    type: reference_manual
+    title: STM32F405/407 reference manual RM0090
+    role: canonical_register_source
+    status: not_yet_attached
+    hash_required: false
+    hash: null
+  c63a_resource_table:
+    type: local_pdf
+    title: docs/C63A-V2.1集成板资源分配(2025.10.21).pdf
+    version: local_file
+    role: board_resource_source
+    trust_level: project_attached_board_document
+    hash_required: false
+    hash: null
+    used_for:
+    - UART4 communication route
+    - PD5 LED assignment
+    - TIM4 CH1..CH4 PWM assignment
+  board_spec:
+    type: local_json
+    title: scripts/config/board_specs.json
+    version: schema_version=1
+    role: bootstrap_source_and_validation_target
+    trust_level: project_artifact
+    hash_required: false
+    hash: null
+    used_for:
+    - board identity
+    - MCU
+    - memory
+    - UART routes
+    - controls
+    - capabilities
+  board_profile:
+    type: local_json
+    title: scripts/config/board_profiles.json
+    version: git:HEAD
+    role: bootstrap_source_and_validation_target
+    trust_level: project_artifact
+    hash_required: false
+    hash: null
+    used_for:
+    - Cargo feature
+    - probe-rs chip selector
+    - target triple
+    - serial baud defaults
+    - smoke and soak defaults
+    - uart-probe support flag
+  linker_script:
+    type: local_file
+    title: memory/f407vet6-c63a.x
+    version: git:HEAD
+    role: bootstrap_source_and_validation_target
+    trust_level: project_artifact
+    hash_required: false
+    hash: null
+    used_for:
+    - flash origin and length
+    - RAM origin and length
+    - stack start
+    - CCM exclusion note
+  bsp_uart:
+    type: local_rust
+    title: src/bsp/f407vet6_c63a.rs
+    version: git:HEAD
+    role: bootstrap_source_and_validation_target
+    trust_level: project_artifact
+    hash_required: false
+    hash: null
+    used_for:
+    - UART4 AppUart
+    - CncUart disabled state
+    - GPIO LED route
+    - TIM4 PWM routes
+    - reset-default HSI clock assumption
+    - watchdog route
+  cargo_features:
+    type: local_toml
+    title: Cargo.toml
+    version: git:HEAD
+    role: validation_target
+    trust_level: project_artifact
+    hash_required: false
+    hash: null
+    used_for:
+    - board feature
+    - optional HAL dependencies
+    - bench and uart-probe features
+hardware:
+  mcu:
+    vendor: st
+    family: stm32f4
+    part: stm32f407vetx
+    probe_rs_chip: STM32F407VETx
+    arch: armv7e-m
+    core: cortex-m4f
+    fpu: fpv4-sp-d16
+    endian: little
+    evidence:
+    - scripts/config/board_profiles.json:f407vet6-c63a.chip
+    - scripts/config/board_specs.json:f407vet6-c63a.chip
+  memories:
+    flash0:
+      type: flash
+      origin: '0x08000000'
+      size: 512KiB
+      erase_block: unknown
+      executable_by_hardware: true
+      code_sections_allowed: true
+      writable: false
+      evidence:
+      - source: memory/f407vet6-c63a.x
+        role: project_linker_script
+        trust_level: derived_from_existing_project
+        canonical_source_missing: true
+        canonical_source_candidates:
+        - STM32F405xx/407xx datasheet
+        - STM32F405/407 reference manual RM0090
+        - CMSIS device description / PAC metadata
+    sram0:
+      type: ram
+      origin: '0x20000000'
+      size: 128KiB
+      executable_by_hardware: true
+      code_sections_allowed: false
+      writable: true
+      notes: Current linker script uses only the main SRAM region; CCM RAM is intentionally excluded from this CortexOS profile.
+      evidence:
+      - source: memory/f407vet6-c63a.x
+        role: project_linker_script
+        trust_level: derived_from_existing_project
+        canonical_source_missing: true
+        canonical_source_candidates:
+        - STM32F405xx/407xx datasheet
+        - STM32F405/407 reference manual RM0090
+        - CMSIS device description / PAC metadata
+  clocks:
+    hsi:
+      type: oscillator
+      frequency: 16MHz
+    sysclk:
+      type: system_clock
+      source: hsi
+      frequency: 16MHz
+      notes: Current F407 BSP keeps the board on reset-default HSI; it does not configure PLL clocks.
+    ahb1:
+      type: bus_clock
+      source: sysclk
+      frequency: 16MHz
+    apb1:
+      type: bus_clock
+      source: sysclk
+      frequency: 16MHz
+      notes: UART4 and TIM4 are driven by the reset-default APB1 clock assumption used by the BSP constants.
+    apb2:
+      type: bus_clock
+      source: sysclk
+      frequency: 16MHz
+    cortex_systick_clock:
+      type: core_clock
+      source: sysclk
+      frequency: 16MHz
+  interrupts:
+    uart4_irq:
+      name: UART4
+      number: 52
+      priority_range:
+      - 0
+      - 15
+    systick_irq:
+      name: SysTick
+      type: cortex_exception
+      number: -1
+      priority_range:
+      - 0
+      - 15
+  pins:
+    PA13:
+      port: A
+      number: 13
+      functions:
+      - swdio
+      - jtms
+      reserved_for: debug_swd
+    PA14:
+      port: A
+      number: 14
+      functions:
+      - swclk
+      - jtck
+      reserved_for: debug_swd
+    PC10:
+      port: C
+      number: 10
+      functions:
+      - uart4_tx
+      - gpio
+    PC11:
+      port: C
+      number: 11
+      functions:
+      - uart4_rx
+      - gpio
+    PD5:
+      port: D
+      number: 5
+      functions:
+      - gpio_led
+    PD12:
+      port: D
+      number: 12
+      functions:
+      - tim4_ch1_pwm
+      - gpio
+    PD13:
+      port: D
+      number: 13
+      functions:
+      - tim4_ch2_pwm
+      - gpio
+    PD14:
+      port: D
+      number: 14
+      functions:
+      - tim4_ch3_pwm
+      - gpio
+    PD15:
+      port: D
+      number: 15
+      functions:
+      - tim4_ch4_pwm
+      - gpio
+  peripherals:
+    gpioa:
+      class: gpio
+      compatible: stm32-gpio
+      base_address: '0x40020000'
+      clock: ahb1
+      pins:
+      - PA13
+      - PA14
+      supports:
+      - alternate_function
+      evidence:
+      - src/bsp/f407vet6_c63a.rs:GPIOA_BASE
+      - board.debug.interfaces.swd
+    gpioc:
+      class: gpio
+      compatible: stm32-gpio
+      base_address: '0x40020800'
+      clock: ahb1
+      pins:
+      - PC10
+      - PC11
+      supports:
+      - gpio_input
+      - gpio_output
+      - alternate_function
+      evidence:
+      - src/bsp/f407vet6_c63a.rs:GPIOC_BASE
+      - src/bsp/f407vet6_c63a.rs:configure_uart4_pins
+    gpiod:
+      class: gpio
+      compatible: stm32-gpio
+      base_address: '0x40020C00'
+      clock: ahb1
+      pins:
+      - PD5
+      - PD12
+      - PD13
+      - PD14
+      - PD15
+      supports:
+      - gpio_output
+      - alternate_function
+      evidence:
+      - src/bsp/f407vet6_c63a.rs:GPIOD_BASE
+      - src/bsp/f407vet6_c63a.rs:configure_led_pins
+      - src/bsp/f407vet6_c63a.rs:configure_pwm_pin
+    uart4:
+      class: uart
+      compatible: stm32-uart
+      base_address: '0x40004C00'
+      irq: uart4_irq
+      clock: apb1
+      pins:
+        tx: PC10
+        rx: PC11
+      baudrate: 115200
+      role: AppUart
+      supports:
+      - tx
+      - rx
+      - interrupt_rx
+      evidence:
+      - src/bsp/f407vet6_c63a.rs:APP_UART_BASE
+      - src/bsp/f407vet6_c63a.rs:APP_UART_BRR_115200_AT_16MHZ
+    tim4_pwm:
+      class: pwm_timer
+      compatible: stm32-tim4-pwm
+      base_address: '0x40000800'
+      clock: apb1
+      pins:
+        ch1: PD12
+        ch2: PD13
+        ch3: PD14
+        ch4: PD15
+      frequency: 50Hz
+      supports:
+      - pwm_output
+      evidence:
+      - src/bsp/f407vet6_c63a.rs:TIM4_BASE
+      - src/bsp/f407vet6_c63a.rs:PWM_PSC
+      - src/bsp/f407vet6_c63a.rs:PWM_ARR
+    systick:
+      class: timer
+      compatible: cortex-m-systick
+      clock: cortex_systick_clock
+      irq: systick_irq
+      supports:
+      - periodic_tick
+      evidence:
+      - src/main.rs:SYST.set_reload(sysclk_hz / 1000 - 1)
+board:
+  identity:
+    vendor: custom
+    name: f407vet6-c63a
+    revision: C63A-V2.1
+    hardware_validation: tested
+    notes: F407VET6 C63A default app path has release build, flash, UART4 smoke, LED/PWM physical verification, and 1h soak
+      records in project docs.
+  routes:
+    app_uart_to_host_serial:
+      type: serial_route
+      device: uart4
+      tx_pin: PC10
+      rx_pin: PC11
+      host_side: upper_typec_uart4_serial
+      baudrate: 115200
+      observability:
+        device_to_host: true
+        host_to_device: true
+        fixture: c63a_uart4_typec_serial
+        ci_visible: false
+      notes: Default AppUart and boot console route for C63A upper Type-C communication port.
+      evidence:
+      - scripts/config/board_specs.json:f407vet6-c63a.uart.app
+      - src/bsp/f407vet6_c63a.rs:board=f407vet6-c63a uart=UART4 PC10/PC11
+  debug:
+    default_probe: stlink_or_cmsis_dap
+    default_runner: probe-rs
+    interfaces:
+      swd:
+        pins:
+          swclk: PA14
+          swdio: PA13
+    runners:
+      probe-rs:
+        status: supported
+      openocd:
+        status: not_claimed
+      pyocd:
+        status: not_claimed
+  boot:
+    boot_mode: internal_flash
+    vector_table_origin: '0x08000000'
+    bootloader:
+      present: false
+      reserved_region: null
+  user_io:
+    led0:
+      type: gpio_led
+      pin: PD5
+      active_level: high
+      used_by_tests:
+      - led_command
+    pwm0:
+      type: pwm
+      peripheral: tim4_pwm
+      channel: 1
+      pin: PD12
+      used_by_tests:
+      - pwm_command
+    pwm1:
+      type: pwm
+      peripheral: tim4_pwm
+      channel: 2
+      pin: PD13
+      used_by_tests:
+      - pwm_command
+    pwm2:
+      type: pwm
+      peripheral: tim4_pwm
+      channel: 3
+      pin: PD14
+      used_by_tests:
+      - pwm_command
+    pwm3:
+      type: pwm
+      peripheral: tim4_pwm
+      channel: 4
+      pin: PD15
+      used_by_tests:
+      - pwm_command
+fixtures:
+  c63a_uart4_typec_serial:
+    type: onboard_usb_serial_or_board_typec_uart
+    role: manual_host_serial
+    route: app_uart_to_host_serial
+    ci_visible: false
+    notes: Local manual HIL fixture for the C63A upper Type-C UART4 port. Historical project runs used COM21.
+  external_grbl_or_pc_bridge:
+    type: external_serial_fixture
+    role: pc_bridge_to_grbl_peer
+    route: app_uart_to_host_serial
+    ci_visible: false
+    host_bridged: true
+    notes: PC bridge observes CNCOUT lines on AppUart, forwards them to an external GRBL controller, and injects GRBL responses
+      back through the AppUart command path.
+  logic_analyzer_or_manual_observer:
+    type: manual_observation_fixture
+    role: physical_led_pwm_verification
+    route: null
+    ci_visible: false
+    notes: Manual or logic-analyzer observation used by documented F407 LED/PWM physical verification.
+rtos:
+  assumptions:
+    privilege_mode: privileged_only
+    uses_mpu: false
+    scheduler_tick_hz: 1000
+    interrupt_stack: shared
+    libc: none_no_std
+    allocator: none
+  memory_policy:
+    code_region: flash0
+    data_region: sram0
+    allow_text_in_ram: false
+    validation_scope:
+    - flash_region_matches_linker
+    - ram_region_matches_linker
+    - heap_disabled
+    - vector_table_origin_matches_boot
+    sections:
+      isr_vector:
+        region: flash0
+        placement: start
+        alignment: 256B
+      text:
+        region: flash0
+      rodata:
+        region: flash0
+      data:
+        load_region: flash0
+        run_region: sram0
+      bss:
+        region: sram0
+      uninit:
+        region: sram0
+        optional: true
+    stack:
+      model: static_task_stacks_plus_msp
+      region: sram0
+      alignment: 8B
+      notes: Task stack sizes are configured in src/main.rs; linker exposes _stack_start at RAM end.
+    heap:
+      used: false
+      size: 0B
+    minimum_free_ram:
+      size: unknown
+  services:
+    console:
+      type: serial_console
+      required: true
+      selected_device: uart4
+      baudrate: 115200
+      mode: interrupt_rx_buffered_tx
+      requires:
+        device_supports:
+        - tx
+        - rx
+        - interrupt_rx
+        route: app_uart_to_host_serial
+        driver: stm32_uart
+        clock: apb1
+        feature: console
+      observable: true
+    cnc_link:
+      type: host_bridged_cnc_link
+      required_for_runtime: true
+      required_for_tests: false
+      selected_device: uart4
+      baudrate: 115200
+      mode: pc_bridge_over_app_uart
+      transport_modes:
+      - bridge
+      direct_cnc_uart_available: false
+      external_fixture_required_for_tests: true
+      requires:
+        device_supports:
+        - tx
+        - rx
+        - interrupt_rx
+        route: app_uart_to_host_serial
+        driver: stm32_uart
+        clock: apb1
+        feature: cnc_link
+      notes: The current F407 BSP sets CncUart readiness false; CNC tests use SenderTransport::Bridge over AppUart.
+    system_timer:
+      type: periodic_tick
+      required: true
+      selected_device: systick
+      tick_hz: 1000
+      requires:
+        device_supports:
+        - periodic_tick
+        driver: cortex_m_systick
+        clock: cortex_systick_clock
+        feature: systick
+    panic_output:
+      type: panic_halt
+      selected_device: null
+      notes: panic-halt is configured; panic text output is not claimed.
+    logging:
+      type: console_log
+      selected_device: uart4
+      depends_on:
+      - console
+  drivers:
+    stm32_uart:
+      class: uart_driver
+      supports:
+        compatible:
+        - stm32-uart
+        modes:
+        - interrupt_rx
+        - buffered_tx
+      required_cargo_features:
+      - board-f407vet6-c63a
+      required_dependencies:
+      - stm32f4xx-hal
+      required_cfg:
+      - thumbv7em-none-eabihf
+    cortex_m_systick:
+      class: timer_driver
+      supports:
+        compatible:
+        - cortex-m-systick
+      required_dependencies:
+      - cortex-m
+      required_cfg:
+      - thumbv7em-none-eabihf
+    stm32_gpio:
+      class: gpio_driver
+      supports:
+        compatible:
+        - stm32-gpio
+        modes:
+        - gpio_input
+        - gpio_output
+        - alternate_function
+      required_cargo_features:
+      - board-f407vet6-c63a
+      required_dependencies:
+      - stm32f4xx-hal
+      required_cfg:
+      - thumbv7em-none-eabihf
+    tim4_pwm:
+      class: pwm_driver
+      supports:
+        compatible:
+        - stm32-tim4-pwm
+        channels:
+        - 1
+        - 2
+        - 3
+        - 4
+        frequency: 50Hz
+      required_cargo_features:
+      - board-f407vet6-c63a
+      required_dependencies:
+      - stm32f4xx-hal
+      required_cfg:
+      - thumbv7em-none-eabihf
+features:
+  cargo:
+    board_feature: board-f407vet6-c63a
+    dependency_features:
+    - dep:stm32f4xx-hal
+    - stm32f4xx-hal/stm32f407
+    optional_features:
+    - bench
+    - uart-probe
+  uart:
+    enabled: true
+    requires:
+    - driver.stm32_uart
+  console:
+    enabled: true
+    requires:
+    - feature.uart
+    - service.console
+  cnc_link:
+    enabled: true
+    kind: host_bridged_app_uart_transport
+    requires:
+    - feature.uart
+    - service.cnc_link
+    notes: Direct CncUart is unavailable; bridge transport is available through AppUart CNCOUT/response injection.
+  systick:
+    enabled: true
+    requires:
+    - service.system_timer
+  gpio:
+    enabled: true
+    requires:
+    - driver.stm32_gpio
+  led:
+    enabled: true
+    requires:
+    - feature.gpio
+    - board.user_io.led0
+  shell:
+    enabled: false
+  pwm:
+    enabled: true
+    requires:
+    - driver.tim4_pwm
+  uart_probe:
+    enabled: false
+    kind: build_mode
+    cargo_feature: uart-probe
+    supported: true
+    requires:
+    - feature.uart
+    reason: scripts/config/board_profiles.json marks uart_probe supported for f407vet6-c63a and src/uart_probe.rs contains
+      a F407 path.
+  bench:
+    enabled: false
+    kind: build_mode
+    cargo_feature: bench
+    supported: false
+    reason: src/bsp/f407vet6_c63a.rs init_bench panics and project profiles mark bench unsupported for this board.
+profiles:
+  default:
+    description: Default hardware-tested profile for STM32F407VET6 C63A.
+    board_profile: f407vet6-c63a
+    features:
+      uart: true
+      console: true
+      cnc_link: true
+      systick: true
+      gpio: true
+      led: true
+      shell: false
+      pwm: true
+    fixtures:
+    - c63a_uart4_typec_serial
+    service_binding:
+      console: uart4
+      cnc_link: uart4
+      system_timer: systick
+    memory_profile:
+      flash_size: 512KiB
+      ram_size: 128KiB
+      linker_script: memory/f407vet6-c63a.x
+    runner_profile:
+      default_runner: probe-rs
+      chip: STM32F407VETx
+      probe_protocol: swd
+      app_serial_baudrate: 115200
+      cnc_serial_baudrate: null
+  uart_probe:
+    extends: default
+    description: F407 UART probe firmware profile for UART path diagnosis.
+    features:
+      uart_probe: true
+    fixtures:
+    - c63a_uart4_typec_serial
+  bench:
+    extends: default
+    description: Bench profile is declared for matrix completeness but unsupported on F407 C63A in this stage.
+    features:
+      bench: false
+  cnc_test:
+    extends: default
+    description: Profile for C63A CNC bridge tests using PC bridge transport over AppUart.
+    fixtures:
+    - external_grbl_or_pc_bridge
+    features:
+      cnc_link: true
+    test_enables:
+      cnc_bridge: true
+  physical_io_verification:
+    extends: default
+    description: Manual LED/PWM physical verification profile using direct observation or a logic analyzer.
+    fixtures:
+    - logic_analyzer_or_manual_observer
+    test_enables:
+      led_physical_output: true
+      pwm_physical_output: true
+artifacts:
+  linker_script:
+    path: memory/f407vet6-c63a.x
+    kind: linker_memory
+    generated: false
+    semantic_sources:
+    - hardware.memories.flash0
+    - hardware.memories.sram0
+    - rtos.memory_policy.sections
+    - board.boot
+    - profiles.default.memory_profile
+    validator:
+      rules:
+      - memory.flash_matches_linker
+      - memory.ram_matches_linker
+      - memory.vector_table_matches_boot_origin
+      - memory.bootloader_region_not_overlapped
+  board_profile:
+    path: scripts/config/board_profiles.json
+    kind: board_profile
+    generated: false
+    entry: f407vet6-c63a
+    semantic_sources:
+    - target.cargo_feature
+    - target.target_triple
+    - hardware.mcu.probe_rs_chip
+    - rtos.services.console.baudrate
+    - profiles.default.runner_profile
+    - features.uart_probe
+    - features.bench
+    validator:
+      rules:
+      - board_feature_matches_profile
+      - app_uart_baud_matches_profile
+      - runner_chip_matches_profile
+      - uart_probe_support_matches_profile
+      - bench_support_matches_profile
+  board_spec:
+    path: scripts/config/board_specs.json
+    kind: board_spec
+    generated: false
+    entry: f407vet6-c63a
+    semantic_sources:
+    - target
+    - hardware.mcu
+    - hardware.memories
+    - board.routes
+    - board.user_io
+    - features
+    - capability_expectations
+    validator:
+      rules:
+      - board_feature_matches_profile
+      - memory.flash_matches_linker
+      - memory.ram_matches_linker
+      - memory.vector_table_matches_boot_origin
+      - no_direct_cnc_uart_claim
+  bsp_uart:
+    path: src/bsp/f407vet6_c63a.rs
+    kind: bsp_binding
+    generated: false
+    semantic_sources:
+    - hardware.clocks
+    - hardware.interrupts
+    - hardware.pins
+    - hardware.peripherals.gpioc
+    - hardware.peripherals.gpiod
+    - hardware.peripherals.uart4
+    - hardware.peripherals.tim4_pwm
+    - board.routes
+    - rtos.services.console
+    - rtos.services.cnc_link
+    validator:
+      rules:
+      - console_device_matches_bsp
+      - console_baudrate_matches_bsp
+      - cnc_direct_uart_disabled_matches_bsp
+      - uart_route_pins_match_peripheral_pins
+      - uart4_clock_matches_brr_assumption
+      - systick_reload_matches_sysclk
+      - pwm_device_matches_bsp
+      - pwm_pins_match_bsp
+      - app_uart_baud_matches_profile
+    notes: F407 BSP uses direct register access for UART4, GPIO, TIM4 PWM, reset flags, and watchdog state.
+  feature_config:
+    path: Cargo.toml
+    kind: cargo_feature_config
+    generated: false
+    feature: board-f407vet6-c63a
+    semantic_sources:
+    - target.cargo_feature
+    - features.cargo
+    - rtos.drivers
+    validator:
+      rules:
+      - board_feature_matches_profile
+reports:
+  onboarding_test_manifest:
+    kind: board_test_manifest_report
+    generated: true
+    generated_by: scripts/board/validate_board_specs.ps1 -Board f407vet6-c63a -EmitReport
+    path_pattern: runs/board_onboarding/*/board_test_manifest.json
+    generated_in_repo_root: false
+    semantic_sources:
+    - tests
+    - capability_expectations
+    - features
+    - profiles
+    validator:
+      rules:
+      - hardware_required_not_compile_only
+tests:
+  uart_ping:
+    type: app_uart_command
+    description: Send PING over UART4 AppUart and expect PONG.
+    execution:
+      mode: manual_hil
+      ci_visible: false
+    requires:
+      capabilities:
+      - console.serial_text_io
+      - runner.flash
+      - observation.serial_rx_tx
+      features:
+      - console
+      - uart
+      fixtures:
+      - c63a_uart4_typec_serial
+    command:
+      send: PING
+      expect: PONG
+      timeout_ms: 5000
+    applicable_profiles:
+    - default
+  boot_smoke:
+    type: hil_smoke
+    description: Verify F407 boot banner and default app command path.
+    execution:
+      mode: manual_hil
+      ci_visible: false
+    requires:
+      capabilities:
+      - runner.flash
+      - observation.console_output
+      features:
+      - console
+      fixtures:
+      - c63a_uart4_typec_serial
+    command:
+      expect:
+      - boot ok (F407)
+      - board=f407vet6-c63a uart=UART4 PC10/PC11
+      - app tasks created
+      timeout_ms: 10000
+    applicable_profiles:
+    - default
+  default_app_soak:
+    type: hil_soak
+    description: Run F407 default app command loop and check health counters.
+    execution:
+      mode: manual_hil
+      ci_visible: false
+    requires:
+      capabilities:
+      - console.serial_text_io
+      - runner.flash
+      - observation.serial_rx_tx
+      features:
+      - console
+      - uart
+      fixtures:
+      - c63a_uart4_typec_serial
+    command:
+      script: scripts/test/soak_default_app.ps1
+      duration_sec: 3600
+    applicable_profiles:
+    - default
+  cnc_bridge:
+    type: hil_bridge
+    description: Use C63A AppUart CNCOUT bridge transport with a PC-side GRBL bridge.
+    execution:
+      mode: manual_hil
+      ci_visible: false
+    requires:
+      capabilities:
+      - runner.flash
+      - cnc.bridge_transport
+      - console.serial_text_io
+      - observation.bridge_grbl_rx_tx
+      features:
+      - cnc_link
+      fixtures:
+      - c63a_uart4_typec_serial
+      - external_grbl_or_pc_bridge
+    command:
+      script: scripts/test/cnc_bridge.ps1
+      transport: bridge
+    applicable_profiles:
+    - cnc_test
+  led_command:
+    type: app_uart_command
+    description: Send LED TOGGLE over UART4 AppUart and expect the default app to accept the command.
+    execution:
+      mode: manual_hil
+      ci_visible: false
+    requires:
+      capabilities:
+      - console.serial_text_io
+      - runner.flash
+      - observation.serial_rx_tx
+      - app_command.led_control
+      features:
+      - console
+      - uart
+      - led
+      fixtures:
+      - c63a_uart4_typec_serial
+    command:
+      send: LED TOGGLE
+      expect: OK
+      timeout_ms: 10000
+    applicable_profiles:
+    - default
+  pwm_command:
+    type: app_uart_command
+    description: Send PWM 50 over UART4 AppUart and expect the default app to accept the command for TIM4 CH1..CH4.
+    execution:
+      mode: manual_hil
+      ci_visible: false
+    requires:
+      capabilities:
+      - console.serial_text_io
+      - runner.flash
+      - observation.serial_rx_tx
+      - app_command.pwm_control
+      features:
+      - console
+      - uart
+      - pwm
+      fixtures:
+      - c63a_uart4_typec_serial
+    command:
+      send: PWM 50
+      expect: OK
+      timeout_ms: 10000
+    applicable_profiles:
+    - default
+  led_physical_output:
+    type: manual_physical_output
+    description: Verify PD5 LED physically follows LED commands.
+    execution:
+      mode: manual_hil
+      ci_visible: false
+    requires:
+      capabilities:
+      - led.output
+      features:
+      - led
+      fixtures:
+      - logic_analyzer_or_manual_observer
+    applicable_profiles:
+    - physical_io_verification
+  pwm_physical_output:
+    type: manual_physical_output
+    description: Verify TIM4 CH1..CH4 / PD12..PD15 physical PWM behavior.
+    execution:
+      mode: manual_hil
+      ci_visible: false
+    requires:
+      capabilities:
+      - pwm.output
+      features:
+      - pwm
+      fixtures:
+      - logic_analyzer_or_manual_observer
+    applicable_profiles:
+    - physical_io_verification
+  uart_probe_smoke:
+    type: hil_uart_probe
+    description: Build and run the F407 UART probe firmware for UART path diagnosis.
+    execution:
+      mode: manual_hil
+      ci_visible: false
+    requires:
+      capabilities:
+      - runner.flash
+      - uart_probe.diagnostic_firmware
+      - observation.console_output
+      features:
+      - uart_probe
+      fixtures:
+      - c63a_uart4_typec_serial
+    command:
+      mode: uart-probe
+      expect:
+      - boot ok
+      timeout_ms: 10000
+    applicable_profiles:
+    - uart_probe
+constraints:
+  memory:
+  - id: memory.flash_matches_linker
+    severity: error
+    description: flash0 must match memory/f407vet6-c63a.x FLASH origin and length.
+  - id: memory.ram_matches_linker
+    severity: error
+    description: sram0 must match memory/f407vet6-c63a.x RAM origin and length.
+  - id: memory.vector_table_matches_boot_origin
+    severity: error
+    description: linker vector table origin must match board.boot.vector_table_origin.
+  - id: memory.bootloader_region_not_overlapped
+    severity: error
+    enabled_if: board.boot.bootloader.present == true
+    description: linker FLASH region must not overlap a reserved bootloader region.
+  binding:
+  - id: board_feature_matches_profile
+    severity: error
+    description: target.cargo_feature must match board_profiles.json entry feature.
+  - id: app_uart_baud_matches_profile
+    severity: error
+    description: console baudrate must match f407vet6-c63a board profile baud.
+  - id: console_device_matches_bsp
+    severity: error
+    description: rtos.services.console.selected_device must match the BSP AppUart binding.
+  - id: console_baudrate_matches_bsp
+    severity: error
+    description: rtos.services.console.baudrate must match the UART4 BRR assumption in the BSP.
+  - id: cnc_direct_uart_disabled_matches_bsp
+    severity: error
+    description: F407 IR must not claim a direct CncUart route while BSP init_cnc_uart keeps CncUart unavailable.
+  - id: uart_route_pins_match_peripheral_pins
+    severity: error
+    description: Board UART route pins must match the selected UART peripheral pins.
+  - id: uart4_clock_matches_brr_assumption
+    severity: error
+    description: UART4 clock must match APP_UART_BRR_115200_AT_16MHZ.
+  - id: systick_reload_matches_sysclk
+    severity: error
+    description: SysTick reload math must match hardware.clocks.sysclk.
+  - id: pwm_device_matches_bsp
+    severity: error
+    description: PWM capability must match the BSP TIM4 binding.
+  - id: pwm_pins_match_bsp
+    severity: error
+    description: PWM board pins must match BSP TIM4 CH1..CH4 pins.
+  - id: uart_probe_support_matches_profile
+    severity: error
+    description: uart_probe support must match board_profiles.json.
+  - id: bench_support_matches_profile
+    severity: error
+    description: bench support must match board_profiles.json and BSP init_bench behavior.
+  test:
+  - id: hardware_required_not_compile_only
+    severity: warning
+    description: HIL tests require real F407 C63A hardware, not a compile-only target.
+  - id: manual_hil_tests_require_manual_fixtures
+    severity: error
+    description: Tests with ci_visible=false must declare manual_hil execution and required local fixtures.
+  runner:
+  - id: runner_matches_board_debug_probe
+    severity: error
+    description: Capability runner.flash must use board.debug.default_probe and board.debug.default_runner.
+  - id: runner_protocol_matches_debug_interface
+    severity: error
+    description: Runner probe protocol must match board.debug.interfaces.
+  - id: runner_chip_matches_profile
+    severity: error
+    description: runner chip must match STM32F407VETx.
+  - id: runner_flash_region_matches_linker
+    severity: error
+    description: Runner flash operation must target the same FLASH region described by the linker script.
+  - id: runner_serial_baud_matches_console_route
+    severity: error
+    description: Runner-side serial settings must match the AppUart route baudrate.
+  reference:
+  - id: selected_device_exists
+    severity: error
+    description: Every selected_device reference must resolve to hardware.peripherals.
+  - id: route_device_exists
+    severity: error
+    description: Every board route device must resolve to hardware.peripherals.
+  - id: route_pins_match_peripheral_pins
+    severity: error
+    description: Every route tx/rx pin must match the selected peripheral pin mapping.
+  - id: service_binding_matches_selected_device
+    severity: error
+    description: Profile service_binding values must match the corresponding service selected_device.
+  - id: capability_witness_refs_exist
+    severity: error
+    description: Capability witness references must resolve to services, peripherals, routes, drivers, features, fixtures,
+      or user_io.
+  - id: test_required_capability_exists
+    severity: error
+    description: Every test-required capability must exist in capability_expectations.
+  - id: test_applicable_profile_exists
+    severity: error
+    description: Every applicable profile listed by a test must exist under profiles.
+  - id: profile_feature_refs_exist
+    severity: error
+    description: Every profile feature key must exist under top-level features.
+  - id: user_io_used_by_tests_exist
+    severity: error
+    description: Every user_io used_by_tests entry must resolve to tests.
+  - id: fixture_required_by_test_exists_in_profile
+    severity: error
+    description: Every test-required fixture must be available from its applicable profile or inherited profile.
+capability_expectations:
+  console.serial_text_io:
+    expected: true
+    witness:
+      service: console
+      device: uart4
+      route: app_uart_to_host_serial
+      driver: stm32_uart
+      feature: console
+      baudrate: 115200
+  cnc.external_serial_link:
+    expected: false
+    witness:
+      reason: No second physical UART or USB-host GRBL path is assigned in the current F407 BSP.
+      source: scripts/config/board_specs.json:f407vet6-c63a.uart.external_link
+  cnc.bridge_transport:
+    expected: true
+    witness:
+      service: cnc_link
+      device: uart4
+      route: app_uart_to_host_serial
+      driver: stm32_uart
+      feature: cnc_link
+      fixture: external_grbl_or_pc_bridge
+      source: src/cnc_sender.rs:SenderTransport::Bridge
+  runner.flash:
+    expected: true
+    witness:
+      debug_probe: stlink_or_cmsis_dap
+      runner: probe-rs
+      probe_protocol: swd
+      chip: STM32F407VETx
+      flash_region: flash0
+  observation.serial_rx_tx:
+    expected: true
+    witness:
+      route: app_uart_to_host_serial
+      host_side: upper_typec_uart4_serial
+      fixture: c63a_uart4_typec_serial
+      ci_visible: false
+  observation.console_output:
+    expected: true
+    witness:
+      route: app_uart_to_host_serial
+      host_side: upper_typec_uart4_serial
+      fixture: c63a_uart4_typec_serial
+      direction: device_to_host
+      baudrate: 115200
+      ci_visible: false
+  observation.bridge_grbl_rx_tx:
+    expected: true
+    witness:
+      route: app_uart_to_host_serial
+      host_side: pc_bridge_to_grbl_peer
+      fixture: external_grbl_or_pc_bridge
+      transport: bridge
+      ci_visible: false
+  app_command.led_control:
+    expected: true
+    witness:
+      command_path: LED
+      service: console
+      output_capability: led.output
+      source: src/app.rs:handle_led_command
+  app_command.pwm_control:
+    expected: true
+    witness:
+      command_path: PWM
+      service: console
+      output_capability: pwm.output
+      source: src/app.rs:handle_pwm_command
+  led.output:
+    expected: true
+    witness:
+      kind: gpio_pin_output
+      device: gpiod
+      board_io: led0
+      pin: PD5
+      active_level: high
+      driver: stm32_gpio
+      feature: led
+      physical_verified: true
+  pwm.output:
+    expected: true
+    witness:
+      board_io:
+      - pwm0
+      - pwm1
+      - pwm2
+      - pwm3
+      device: tim4_pwm
+      channels:
+      - 1
+      - 2
+      - 3
+      - 4
+      pins:
+      - PD12
+      - PD13
+      - PD14
+      - PD15
+      driver: tim4_pwm
+      feature: pwm
+      frequency: 50Hz
+      physical_verified: true
+  uart_probe.diagnostic_firmware:
+    expected: true
+    witness:
+      feature: uart_probe
+      source: src/uart_probe.rs:board-f407vet6-c63a
+      profile: uart_probe
+waivers:
+- id: canonical_hardware_sources_not_attached
+  applies_to: sources
+  reason: F407 datasheet/reference manual are named as candidate canonical sources but no fixed local file, version, or hash
+    is attached yet.
+- id: no_direct_cnc_uart_claim
+  applies_to: rtos.services.cnc_link
+  reason: Current F407 BSP deliberately keeps CncUart unavailable; CNC tests use bridge transport over AppUart and a PC-side
+    GRBL bridge.
+- id: bench_unsupported_for_f407
+  applies_to: features.bench
+  reason: Board profile marks bench unsupported and BSP init_bench panics for this board.

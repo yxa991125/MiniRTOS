@@ -1,0 +1,373 @@
+{
+  "schema_version": 1,
+  "purpose": "Rule-based board onboarding facts. This file is curated input, not an AI-generated BSP source of truth.",
+  "boards": [
+    {
+      "name": "f411-nucleo",
+      "status": "supported",
+      "feature": "board-f411-nucleo",
+      "bsp_module": "f411_nucleo",
+      "chip": {
+        "name": "STM32F411RETx",
+        "family": "stm32f4",
+        "target": "thumbv7em-none-eabihf"
+      },
+      "memory": {
+        "flash": {
+          "origin": "0x08000000",
+          "length": "512K"
+        },
+        "ram": {
+          "origin": "0x20000000",
+          "length": "128K"
+        },
+        "bootloader_offset": "0K"
+      },
+      "runner": {
+        "probe_protocol": "swd"
+      },
+      "uart": {
+        "app": {
+          "supported": true,
+          "role": "AppUart",
+          "instance": "USART2",
+          "tx": "PA2",
+          "rx": "PA3",
+          "baud": 115200
+        },
+        "external_link": {
+          "supported": true,
+          "role": "CncUart",
+          "instance": "USART1",
+          "tx": "PA9",
+          "rx": "PA10",
+          "baud": 115200,
+          "usage": "optional_direct_external_link"
+        }
+      },
+      "controls": {
+        "leds": [
+          {
+            "name": "led0",
+            "pin": "PA5",
+            "active": "high"
+          }
+        ],
+        "pwm": [
+          {
+            "name": "pwm0",
+            "timer": "TIM1",
+            "channel": 1,
+            "pin": "PA8"
+          }
+        ]
+      },
+      "capabilities": {
+        "default_app": true,
+        "bench": true,
+        "uart_probe": false,
+        "bridge_transport": true,
+        "direct_external_link": true,
+        "cnc_sender_runtime": "optional"
+      }
+    },
+    {
+      "name": "f407vet6-c63a",
+      "status": "supported",
+      "feature": "board-f407vet6-c63a",
+      "bsp_module": "f407vet6_c63a",
+      "chip": {
+        "name": "STM32F407VETx",
+        "family": "stm32f4",
+        "target": "thumbv7em-none-eabihf"
+      },
+      "memory": {
+        "flash": {
+          "origin": "0x08000000",
+          "length": "512K"
+        },
+        "ram": {
+          "origin": "0x20000000",
+          "length": "128K"
+        },
+        "bootloader_offset": "0K"
+      },
+      "runner": {
+        "probe_protocol": "swd"
+      },
+      "uart": {
+        "app": {
+          "supported": true,
+          "role": "AppUart",
+          "instance": "UART4",
+          "tx": "PC10",
+          "rx": "PC11",
+          "baud": 115200
+        },
+        "external_link": {
+          "supported": false,
+          "role": "CncUart",
+          "reason": "No second physical UART or USB-host GRBL path is assigned in the current BSP."
+        }
+      },
+      "controls": {
+        "leds": [
+          {
+            "name": "led0",
+            "pin": "PD5",
+            "active": "high"
+          }
+        ],
+        "pwm": [
+          {
+            "name": "pwm0",
+            "timer": "TIM4",
+            "channel": 1,
+            "pin": "PD12"
+          },
+          {
+            "name": "pwm1",
+            "timer": "TIM4",
+            "channel": 2,
+            "pin": "PD13"
+          },
+          {
+            "name": "pwm2",
+            "timer": "TIM4",
+            "channel": 3,
+            "pin": "PD14"
+          },
+          {
+            "name": "pwm3",
+            "timer": "TIM4",
+            "channel": 4,
+            "pin": "PD15"
+          }
+        ]
+      },
+      "capabilities": {
+        "default_app": true,
+        "bench": false,
+        "uart_probe": true,
+        "bridge_transport": true,
+        "direct_external_link": false,
+        "cnc_sender_runtime": "bridge_only"
+      }
+    },
+    {
+      "name": "f303vct6-generic",
+      "status": "bringup_vcp_smoke_pass_5min_soak_retry_pwm_verified_rx_noise_filtered",
+      "feature": "board-f303vct6-generic",
+      "bsp_module": "f303vct6_generic",
+      "chip": {
+        "name": "STM32F303VC",
+        "family": "stm32f3",
+        "target": "thumbv7em-none-eabihf"
+      },
+      "memory": {
+        "flash": {
+          "origin": "0x08000000",
+          "length": "256K"
+        },
+        "ram": {
+          "origin": "0x20000000",
+          "length": "40K"
+        },
+        "bootloader_offset": "0K",
+        "notes": "The 8K CCM RAM region is intentionally not used by the first bring-up linker script."
+      },
+      "runner": {
+        "probe_protocol": "swd"
+      },
+      "uart": {
+        "app": {
+          "supported": true,
+          "role": "AppUart",
+          "instance": "USART1",
+          "tx": "PC4",
+          "rx": "PC5",
+          "baud": 115200,
+          "notes": "Onboard ST-LINK VCP COM24 is connected to USART1 PC4/PC5. Default app command smoke passes with serial DTR/RTS enabled and board-specific 0xFF RX noise filtering. A 60s default-app soak passed cleanly. A 5min soak passed all 916 commands with two recoverable retries/ERR unknown and no fault, stale, RX overflow, TX overflow, or command drop. PWM physical behavior is verified by user confirmation. LED physical behavior is not verified on this board yet."
+        },
+        "external_link": {
+          "supported": false,
+          "role": "CncUart",
+          "reason": "No direct external-device UART has been assigned for this unverified new board."
+        }
+      },
+      "controls": {
+        "leds": [
+          {
+            "name": "led0",
+            "pin": "PE8",
+            "active": "high",
+            "notes": "Discovery-style candidate LED. Requires hardware confirmation."
+          }
+        ],
+        "pwm": [
+          {
+            "name": "pwm0",
+            "timer": "TIM1",
+            "channel": 1,
+            "pin": "PA8",
+            "notes": "Generic TIM1_CH1 route. Physical PWM behavior verified by user confirmation."
+          }
+        ]
+      },
+      "capabilities": {
+        "default_app": true,
+        "bench": false,
+        "uart_probe": true,
+        "bridge_transport": false,
+        "direct_external_link": false,
+        "cnc_sender_runtime": "none_unverified"
+      }
+    },
+    {
+      "name": "f103c8-bluepill",
+      "status": "compile_only_unverified_low_resource",
+      "feature": "board-f103c8-bluepill",
+      "bsp_module": "f103c8_bluepill",
+      "chip": {
+        "name": "STM32F103C8",
+        "family": "stm32f1",
+        "target": "thumbv7m-none-eabi"
+      },
+      "memory": {
+        "flash": {
+          "origin": "0x08000000",
+          "length": "64K"
+        },
+        "ram": {
+          "origin": "0x20000000",
+          "length": "20K"
+        },
+        "bootloader_offset": "0K"
+      },
+      "runner": {
+        "probe_protocol": "swd"
+      },
+      "uart": {
+        "app": {
+          "supported": true,
+          "role": "AppUart",
+          "instance": "USART1",
+          "tx": "PA9",
+          "rx": "PA10",
+          "baud": 19200,
+          "notes": "Compile-only low-resource profile. No STM32F103C8T6 hardware validation has been performed in the current project."
+        },
+        "external_link": {
+          "supported": false,
+          "role": "CncUart",
+          "instance": "USART3",
+          "tx": "PB10",
+          "rx": "PB11",
+          "baud": 115200,
+          "usage": "hardware_role_only_low_resource_board",
+          "reason": "C8T6 hardware has not been tested; CNC external-link capability is not claimed for this profile."
+        }
+      },
+      "controls": {
+        "leds": [
+          {
+            "name": "led0",
+            "pin": "PC13",
+            "active": "low"
+          }
+        ],
+        "pwm": [
+          {
+            "name": "pwm0",
+            "timer": "TIM1",
+            "channel": 1,
+            "pin": "PA8"
+          }
+        ]
+      },
+      "capabilities": {
+        "default_app": true,
+        "bench": false,
+        "uart_probe": true,
+        "bridge_transport": true,
+        "direct_external_link": false,
+        "cnc_sender_runtime": "compile_only_unverified_low_resource"
+      }
+    },
+    {
+      "name": "f103rct6-generic",
+      "status": "supported",
+      "feature": "board-f103rct6-generic",
+      "bsp_module": "f103c8_bluepill",
+      "chip": {
+        "name": "STM32F103RC",
+        "family": "stm32f1",
+        "target": "thumbv7m-none-eabi"
+      },
+      "memory": {
+        "flash": {
+          "origin": "0x08000000",
+          "length": "256K"
+        },
+        "ram": {
+          "origin": "0x20000000",
+          "length": "48K"
+        },
+        "bootloader_offset": "0K"
+      },
+      "runner": {
+        "probe_protocol": "swd"
+      },
+      "uart": {
+        "app": {
+          "supported": true,
+          "role": "AppUart",
+          "instance": "USART1",
+          "tx": "PA9",
+          "rx": "PA10",
+          "baud": 19200
+        },
+        "external_link": {
+          "supported": true,
+          "role": "CncUart",
+          "instance": "USART3",
+          "tx": "PB10",
+          "rx": "PB11",
+          "baud": 115200,
+          "usage": "optional_direct_external_link"
+        }
+      },
+      "controls": {
+        "leds": [
+          {
+            "name": "led0",
+            "pin": "PC13",
+            "active": "low"
+          },
+          {
+            "name": "led1",
+            "pin": "PA1",
+            "active": "high",
+            "optional": true
+          }
+        ],
+        "pwm": [
+          {
+            "name": "pwm0",
+            "timer": "TIM1",
+            "channel": 1,
+            "pin": "PA8"
+          }
+        ]
+      },
+      "capabilities": {
+        "default_app": true,
+        "bench": false,
+        "uart_probe": true,
+        "bridge_transport": true,
+        "direct_external_link": true,
+        "cnc_sender_runtime": "bridge_verified"
+      }
+    }
+  ]
+}

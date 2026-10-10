@@ -3,10 +3,17 @@
 #[path = "../../src/app_protocol.rs"]
 mod app_protocol;
 
+#[path = "../../src/cnc_gcode.rs"]
+mod cnc_gcode;
+
 #[path = "../../src/ipc/ringbuf_core.rs"]
 mod ringbuf_core;
 
-use app_protocol::{parse_command, LedCommand, LineAssembler, LineAssemblerEvent, ParsedCommand};
+use app_protocol::{
+    parse_command, CncCommand, CncLinkCommand, LedCommand, LineAssembler, LineAssemblerEvent,
+    ParsedCommand,
+};
+use cnc_gcode::{preprocess_line, PreprocessError, MAX_GCODE_LINE_LEN};
 use ringbuf_core::{RingBuf, RingBufError};
 
 #[test]
@@ -19,6 +26,21 @@ fn parse_basic_commands() {
     );
     assert_eq!(parse_command("PWM 100"), Ok(ParsedCommand::Pwm(100)));
     assert_eq!(parse_command("STAT"), Ok(ParsedCommand::Stat));
+    assert_eq!(parse_command("CNC CLEAR"), Ok(ParsedCommand::Cnc(CncCommand::Clear)));
+    assert_eq!(
+        parse_command("CNC LOAD LINE g1 x1.2 y3.4"),
+        Ok(ParsedCommand::Cnc(CncCommand::LoadLine("g1 x1.2 y3.4")))
+    );
+    assert_eq!(
+        parse_command("CNC LINK BRIDGE"),
+        Ok(ParsedCommand::Cnc(CncCommand::Link(CncLinkCommand::Bridge)))
+    );
+    assert_eq!(
+        parse_command("CNC RX <Idle|MPos:0.000,0.000,0.000>"),
+        Ok(ParsedCommand::Cnc(CncCommand::Rx(
+            "<Idle|MPos:0.000,0.000,0.000>"
+        )))
+    );
 }
 
 #[test]
@@ -28,6 +50,9 @@ fn reject_invalid_commands() {
     assert!(parse_command("PWM 101").is_err());
     assert!(parse_command("PWM nope").is_err());
     assert!(parse_command("UNKNOWN").is_err());
+    assert!(parse_command("CNC LOAD").is_err());
+    assert!(parse_command("CNC LINK USB").is_err());
+    assert!(parse_command("CNC RX").is_err());
 }
 
 #[test]
@@ -77,6 +102,22 @@ fn line_assembler_recovers_after_overflow() {
 }
 
 #[test]
+fn line_assembler_reports_partial_line_state() {
+    let mut assembler = LineAssembler::<8>::new();
+
+    assert!(!assembler.has_partial_line());
+    assert_eq!(assembler.push_byte(b'P'), LineAssemblerEvent::None);
+    assert!(assembler.has_partial_line());
+    assert!(matches!(assembler.push_byte(b'\n'), LineAssemblerEvent::Line(_)));
+    assert!(!assembler.has_partial_line());
+
+    assembler.drop_current_line();
+    assert!(assembler.has_partial_line());
+    assert_eq!(assembler.push_byte(b'\n'), LineAssemblerEvent::None);
+    assert!(!assembler.has_partial_line());
+}
+
+#[test]
 fn ringbuf_push_pop_wrap_and_full() {
     let mut buf = RingBuf::<4>::new();
     assert_eq!(buf.capacity(), 4);
@@ -94,4 +135,20 @@ fn ringbuf_push_pop_wrap_and_full() {
     assert_eq!(popped, 4);
     assert_eq!(&out[..popped], b"bcde");
     assert!(buf.is_empty());
+}
+
+#[test]
+fn preprocess_gcode_strips_comments_and_uppercases() {
+    let mut out = [0u8; MAX_GCODE_LINE_LEN];
+    let len = preprocess_line(" g1 x1 y2 (move) ; comment ", &mut out).unwrap();
+    assert_eq!(&out[..len], b"G1 X1 Y2");
+}
+
+#[test]
+fn preprocess_gcode_rejects_empty_and_overlong_lines() {
+    let mut out = [0u8; MAX_GCODE_LINE_LEN];
+    assert_eq!(preprocess_line(" ; only comment", &mut out), Err(PreprocessError::Empty));
+
+    let long = "G1 ".to_string() + &"X".repeat(MAX_GCODE_LINE_LEN + 4);
+    assert_eq!(preprocess_line(&long, &mut out), Err(PreprocessError::TooLong));
 }

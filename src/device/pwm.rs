@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use embedded_hal::pwm::SetDutyCycle;
 
 pub struct PwmChannel<P> {

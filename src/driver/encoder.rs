@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use core::sync::atomic::{AtomicI32, Ordering};
 
 #[derive(Default)]

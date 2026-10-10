@@ -75,6 +75,8 @@ $boardConfig = Resolve-BoardConfig -Name $Board
 $effectiveBaud = if ($BaudRate -gt 0) { $BaudRate } elseif ($boardConfig.PSObject.Properties.Name -contains 'baud') { [int]$boardConfig.baud } else { 115200 }
 $effectiveReadTimeoutMs = if ($ReadTimeoutMs -gt 0) { $ReadTimeoutMs } elseif ($boardConfig.PSObject.Properties.Name -contains 'smoke_read_timeout_ms') { [int]$boardConfig.smoke_read_timeout_ms } else { 3000 }
 $effectiveStartupWindowMs = if ($StartupWindowMs -gt 0) { $StartupWindowMs } elseif ($boardConfig.PSObject.Properties.Name -contains 'smoke_startup_window_ms') { [int]$boardConfig.smoke_startup_window_ms } else { 2500 }
+$effectiveDtrEnable = if ($boardConfig.PSObject.Properties.Name -contains 'serial_dtr_enable') { [bool]$boardConfig.serial_dtr_enable } else { $false }
+$effectiveRtsEnable = if ($boardConfig.PSObject.Properties.Name -contains 'serial_rts_enable') { [bool]$boardConfig.serial_rts_enable } else { $false }
 $defaultImage = Join-Path (Join-Path (Join-Path 'target' $boardConfig.target) 'release') 'CortexOS'
 if ($Flash) {
     $imageToFlash = if ($Image) { $Image } else { $defaultImage }
@@ -111,6 +113,8 @@ $meta = [ordered]@{
     startup_window_ms = $effectiveStartupWindowMs
     probe_speed = $ProbeSpeed
     probe = $Probe
+    serial_dtr_enable = $effectiveDtrEnable
+    serial_rts_enable = $effectiveRtsEnable
     require_boot_banner = [bool]$RequireBootBanner
     reset_before_capture = [bool]($ResetBeforeCapture -or $Flash)
     flash = [bool]$Flash
@@ -128,8 +132,8 @@ $serial = [System.IO.Ports.SerialPort]::new($Port, $effectiveBaud, [System.IO.Po
 $serial.NewLine = "`n"
 $serial.ReadTimeout = 200
 $serial.WriteTimeout = $effectiveReadTimeoutMs
-$serial.DtrEnable = $false
-$serial.RtsEnable = $false
+$serial.DtrEnable = $effectiveDtrEnable
+$serial.RtsEnable = $effectiveRtsEnable
 $serial.Open()
 
 $bootSeen = $false

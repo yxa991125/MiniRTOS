@@ -13,42 +13,70 @@
 如果你要维护 RTOS 内核本身，请看 `docs/release/DEVELOPER_GUIDE.md`。本文重点是“怎么用”。
 
 ## 2. 适用范围
-- 目标板：`STM32F411RETx`（当前已围绕 Nucleo-F411RE 验证）
-- 默认串口：`USART2 @ 115200 8N1`
-- 默认板载 LED：`PA5`
-- 默认 PWM 输出：`TIM1 CH1 / PA8`
-- 默认固件形态：
-- 普通应用固件：`cargo build` / `cargo build --release`
-- bench 固件：`cargo build --features bench`
+- 当前正式验证板：
+  - `board-f411-nucleo`
+  - `board-f407vet6-c63a`
+  - `board-f103c8-bluepill`
+  - `board-f103rct6-generic`
+- 默认 APP 串口：
+  - F411：`USART2 @ 115200 8N1`
+  - F407 C63A：`UART4 @ 115200 8N1`
+  - F103：`USART1 @ 19200 8N1`
+- 默认板载 LED：
+  - F411：`PA5`
+  - F407 C63A：`PD5`
+  - F103：`PC13`
+- 默认 PWM 输出：
+  - F411 / F103：`TIM1 CH1 / PA8`
+  - F407 C63A：`TIM4 CH1..CH4 / PD12..PD15`
+- 当前人工物理复核：
+  - F407 C63A：`PD5` LED 与 `PD12..PD15` PWM 已验证通过
+- 正式固件形态：
+  - 普通应用固件：`scripts/build/build_board.ps1 -Mode app`
+  - bench 固件：`scripts/build/build_board.ps1 -Mode bench`
 
 ## 3. 快速开始
 ### 3.1 构建
-默认固件：
+默认 APP 固件：
 
 ```powershell
-cargo build --release
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build_board.ps1 -Board f411-nucleo -Profile release -Mode app
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build_board.ps1 -Board f407vet6-c63a -Profile release -Mode app
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build_board.ps1 -Board f103rct6-generic -Profile release -Mode app
 ```
 
 bench 固件：
 
 ```powershell
-cargo build --release --features bench
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build_board.ps1 -Board f411-nucleo -Profile release -Mode bench
 ```
 
+说明：
+- 多板模式下，`cargo build` / `cargo build --release` 不再作为正式入口
+- 如需手工使用 `cargo`，必须自行显式指定 `--target`、`--no-default-features` 和 `--features board-*`
+
 ### 3.2 烧录
-默认固件烧录：
+默认固件建议通过板级烧录脚本执行：
 
 ```powershell
-probe-rs download --chip STM32F411RETx --protocol swd --speed 100 --verify target/thumbv7em-none-eabihf/release/CortexOS
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/flash_board.ps1 -Board f411-nucleo -Image target/thumbv7em-none-eabihf/release/CortexOS -Probe 0483:374b:02290191523200213638414B -ResetAfter
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/flash_board.ps1 -Board f407vet6-c63a -Image target/thumbv7em-none-eabihf/release/CortexOS -Probe c251:f001:FS-00000000 -ResetAfter
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/flash_board.ps1 -Board f103rct6-generic -Image target/thumbv7m-none-eabi/release/CortexOS -Probe 0483:3748: -ResetAfter
 ```
 
 ### 3.3 打开串口
-- 串口参数：`115200 8N1`
+- 串口参数：
+  - F411：`115200 8N1`
+  - F407 C63A：`115200 8N1`
+  - F103：`19200 8N1`
+- F411 常用口：`COM6`
+- F407 C63A 当前 bring-up 口：`COM21`，对应板载上方 Type-C 通信口 / `UART4 PC10/PC11`
+- F103 常用口：`COM14`（以设备管理器实际枚举为准）
 - 复位后应看到：
-- `boot ok (F411)`
-- `reset=...`
-- `cpu=84000000Hz`
-- `app tasks created: rx=1 cmd=2 tx=3 health=4, start_first_task()`
+  - `boot ok (...)`
+  - `reset=...`
+  - `cpu=...`
+  - `app tasks created: rx=... cmd=... tx=... health=..., start_first_task()`
 
 ## 4. 默认固件怎么用
 当前默认固件不是空壳，而是一个基础控制 APP。它提供以下串口命令。
@@ -86,6 +114,8 @@ TASK pid=...
 - 以 `\r\n` 结尾
 - 空行会被忽略
 - 超长行会被丢弃并累计到 `line_drop`
+- 若 UART 接收链路检测到受损行，默认 APP 会返回 `ERR line_drop`
+- 上位机侧应将 `ERR line_drop` 视为瞬时链路错误，并对当前命令做受控重试
 
 ## 5. 应用开发模型
 ### 5.1 “用户态开发”在本项目中的含义

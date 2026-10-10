@@ -1,0 +1,1198 @@
+ir_version: '0.2'
+metadata:
+  id: f411_nucleo_ir
+  name: STM32F411 Nucleo Board Adaptation IR
+  owner: cortexos
+  updated: '2026-06-04'
+  status: hardware_verified_primary_board
+  description: Intermediate representation for the hardware-tested STM32F411RETx Nucleo CortexOS board profile. This F411
+    profile is the primary default-app and bench board in the current project.
+target:
+  board_id: f411-nucleo
+  board_revision: unknown
+  mcu_id: stm32f411retx
+  rtos_id: cortexos
+  rtos_version: '0.1'
+  backend: stm32f4xx-hal
+  cargo_feature: board-f411-nucleo
+  target_triple: thumbv7em-none-eabihf
+workspace:
+  root_env: CORTEXOS_ROOT
+  path_style: repo_relative
+sources:
+  stm32f411_datasheet:
+    type: datasheet
+    title: STM32F411xC/E datasheet
+    role: canonical_hardware_source
+    status: not_yet_attached
+    hash_required: false
+    hash: null
+  stm32f411_reference_manual:
+    type: reference_manual
+    title: STM32F411 reference manual
+    role: canonical_register_source
+    status: not_yet_attached
+    hash_required: false
+    hash: null
+  board_spec:
+    type: local_json
+    title: scripts/config/board_specs.json
+    version: schema_version=1
+    role: bootstrap_source_and_validation_target
+    trust_level: project_artifact
+    hash_required: false
+    hash: null
+    used_for:
+    - board identity
+    - MCU
+    - memory
+    - UART routes
+    - controls
+    - capabilities
+  board_profile:
+    type: local_json
+    title: scripts/config/board_profiles.json
+    version: git:HEAD
+    role: bootstrap_source_and_validation_target
+    trust_level: project_artifact
+    hash_required: false
+    hash: null
+    used_for:
+    - Cargo feature
+    - probe-rs chip selector
+    - target triple
+    - serial baud defaults
+    - smoke and soak defaults
+    - bench support flag
+  linker_script:
+    type: local_file
+    title: memory/f411-nucleo.x
+    version: git:HEAD
+    role: bootstrap_source_and_validation_target
+    trust_level: project_artifact
+    hash_required: false
+    hash: null
+    used_for:
+    - flash origin and length
+    - RAM origin and length
+    - stack start
+  bsp_uart:
+    type: local_rust
+    title: src/bsp/f411_nucleo.rs
+    version: git:HEAD
+    role: bootstrap_source_and_validation_target
+    trust_level: project_artifact
+    hash_required: false
+    hash: null
+    used_for:
+    - USART2 AppUart
+    - USART1 CncUart
+    - GPIO LED route
+    - TIM1 PWM route
+    - TIM2 bench timer route
+    - clock configuration assumptions
+  cargo_features:
+    type: local_toml
+    title: Cargo.toml
+    version: git:HEAD
+    role: validation_target
+    trust_level: project_artifact
+    hash_required: false
+    hash: null
+    used_for:
+    - board feature
+    - optional HAL dependencies
+    - bench and uart-probe features
+hardware:
+  mcu:
+    vendor: st
+    family: stm32f4
+    part: stm32f411retx
+    probe_rs_chip: STM32F411RETx
+    arch: armv7e-m
+    core: cortex-m4f
+    fpu: fpv4-sp-d16
+    endian: little
+    evidence:
+    - scripts/config/board_profiles.json:f411-nucleo.chip
+    - scripts/config/board_specs.json:f411-nucleo.chip
+  memories:
+    flash0:
+      type: flash
+      origin: '0x08000000'
+      size: 512KiB
+      erase_block: unknown
+      executable_by_hardware: true
+      code_sections_allowed: true
+      writable: false
+      evidence:
+      - source: memory/f411-nucleo.x
+        role: project_linker_script
+        trust_level: derived_from_existing_project
+        canonical_source_missing: true
+        canonical_source_candidates: &id001
+        - STM32F411xC/E datasheet
+        - STM32F411 reference manual
+        - CMSIS device description / PAC metadata
+    sram0:
+      type: ram
+      origin: '0x20000000'
+      size: 128KiB
+      executable_by_hardware: true
+      code_sections_allowed: false
+      writable: true
+      evidence:
+      - source: memory/f411-nucleo.x
+        role: project_linker_script
+        trust_level: derived_from_existing_project
+        canonical_source_missing: true
+        canonical_source_candidates: *id001
+  clocks:
+    hsi:
+      type: oscillator
+      frequency: 16MHz
+    pll:
+      type: clock_multiplier
+      source: hsi
+      frequency: 84MHz
+      notes: Configured through stm32f4xx-hal RccConfig::hsi().sysclk(84.MHz()).
+    sysclk:
+      type: system_clock
+      source: pll
+      frequency: 84MHz
+      notes: Current F411 BSP freezes the clock tree at 84MHz sysclk.
+    ahb1:
+      type: bus_clock
+      source: sysclk
+      frequency: 84MHz
+      notes: GPIOA is clocked from the STM32F4 AHB1 domain.
+    apb1:
+      type: bus_clock
+      source: sysclk
+      frequency: 42MHz
+      notes: Current F411 BSP sets pclk1(42.MHz()); USART2 and TIM2 are on APB1.
+    apb2:
+      type: bus_clock
+      source: sysclk
+      frequency: 84MHz
+      notes: Current F411 BSP sets pclk2(84.MHz()); USART1 and TIM1 are on APB2.
+    cortex_systick_clock:
+      type: core_clock
+      source: sysclk
+      frequency: 84MHz
+  interrupts:
+    usart1_irq:
+      name: USART1
+      number: 37
+      priority_range:
+      - 0
+      - 15
+    usart2_irq:
+      name: USART2
+      number: 38
+      priority_range:
+      - 0
+      - 15
+    tim2_irq:
+      name: TIM2
+      number: 28
+      priority_range:
+      - 0
+      - 15
+    systick_irq:
+      name: SysTick
+      type: cortex_exception
+      number: -1
+      priority_range:
+      - 0
+      - 15
+  pins:
+    PA2:
+      port: A
+      number: 2
+      functions:
+      - usart2_tx
+      - gpio
+    PA3:
+      port: A
+      number: 3
+      functions:
+      - usart2_rx
+      - gpio
+    PA5:
+      port: A
+      number: 5
+      functions:
+      - gpio_led
+    PA8:
+      port: A
+      number: 8
+      functions:
+      - tim1_ch1_pwm
+      - gpio
+    PA9:
+      port: A
+      number: 9
+      functions:
+      - usart1_tx
+      - gpio
+    PA10:
+      port: A
+      number: 10
+      functions:
+      - usart1_rx
+      - gpio
+    PA13:
+      port: A
+      number: 13
+      functions:
+      - swdio
+      - jtms
+      reserved_for: debug_swd
+    PA14:
+      port: A
+      number: 14
+      functions:
+      - swclk
+      - jtck
+      reserved_for: debug_swd
+  peripherals:
+    gpioa:
+      class: gpio
+      compatible: stm32-gpio
+      base_address: '0x40020000'
+      clock: ahb1
+      pins:
+      - PA2
+      - PA3
+      - PA5
+      - PA8
+      - PA9
+      - PA10
+      - PA13
+      - PA14
+      supports:
+      - gpio_input
+      - gpio_output
+      - alternate_function
+      evidence:
+      - src/bsp/f411_nucleo.rs:GPIOA.split
+      - src/bsp/f411_nucleo.rs:gpioa.pa5.into_push_pull_output
+    usart1:
+      class: usart
+      compatible: stm32-usart
+      base_address: '0x40011000'
+      irq: usart1_irq
+      clock: apb2
+      pins:
+        tx: PA9
+        rx: PA10
+      baudrate: 115200
+      role: CncUart
+      supports:
+      - tx
+      - rx
+      - interrupt_rx
+      evidence:
+      - src/bsp/f411_nucleo.rs:Serial::<_, u8>::new(dp.USART1, ...)
+    usart2:
+      class: usart
+      compatible: stm32-usart
+      base_address: '0x40004400'
+      irq: usart2_irq
+      clock: apb1
+      pins:
+        tx: PA2
+        rx: PA3
+      baudrate: 115200
+      role: AppUart
+      supports:
+      - tx
+      - rx
+      - interrupt_rx
+      evidence:
+      - src/bsp/f411_nucleo.rs:Serial::<_, u8>::new(dp.USART2, ...)
+    tim1_ch1:
+      class: pwm_timer
+      compatible: stm32-tim1-pwm
+      base_address: '0x40010000'
+      clock: apb2
+      pin: PA8
+      supports:
+      - pwm_output
+      evidence:
+      - src/bsp/f411_nucleo.rs:dp.TIM1.pwm_us
+      - src/bsp/f411_nucleo.rs:ch1.with(gpioa.pa8)
+    tim2:
+      class: hardware_timer
+      compatible: stm32-tim2
+      base_address: '0x40000000'
+      irq: tim2_irq
+      clock: apb1
+      supports:
+      - periodic_update_interrupt
+      evidence:
+      - src/bsp/f411_nucleo.rs:init_bench
+      - src/timer/hw_timer.rs:init_tim2
+    systick:
+      class: timer
+      compatible: cortex-m-systick
+      clock: cortex_systick_clock
+      irq: systick_irq
+      supports:
+      - periodic_tick
+      evidence:
+      - src/main.rs:SYST.set_reload(sysclk_hz / 1000 - 1)
+board:
+  identity:
+    vendor: st
+    name: f411-nucleo
+    revision: unknown
+    hardware_validation: tested
+    notes: Primary Nucleo F411RE board. Default app smoke/soak, LED/PWM command path, and bench flow are documented as supported
+      project workflows.
+  routes:
+    app_uart_to_host_serial:
+      type: serial_route
+      device: usart2
+      tx_pin: PA2
+      rx_pin: PA3
+      host_side: stlink_vcp
+      baudrate: 115200
+      observability:
+        device_to_host: true
+        host_to_device: true
+        fixture: onboard_stlink_vcp
+        ci_visible: false
+      notes: Default AppUart route for host smoke/soak over the Nucleo ST-LINK VCP.
+      evidence:
+      - scripts/config/board_specs.json:f411-nucleo.uart.app
+      - src/bsp/f411_nucleo.rs:USART2
+    cnc_uart_external_link:
+      type: serial_route
+      device: usart1
+      tx_pin: PA9
+      rx_pin: PA10
+      host_side: external_grbl_or_pc_bridge
+      baudrate: 115200
+      observability:
+        device_to_host: true
+        host_to_device: true
+        fixture: external_grbl_or_pc_bridge
+        ci_visible: false
+      notes: Optional direct external link used by the CNC sender runtime when an external peer is attached.
+      evidence:
+      - scripts/config/board_specs.json:f411-nucleo.uart.external_link
+      - src/bsp/f411_nucleo.rs:USART1
+  debug:
+    default_probe: stlink
+    default_runner: probe-rs
+    interfaces:
+      swd:
+        pins:
+          swclk: PA14
+          swdio: PA13
+    runners:
+      probe-rs:
+        status: supported
+      openocd:
+        status: not_claimed
+      pyocd:
+        status: not_claimed
+  boot:
+    boot_mode: internal_flash
+    vector_table_origin: '0x08000000'
+    bootloader:
+      present: false
+      reserved_region: null
+  user_io:
+    led0:
+      type: gpio_led
+      pin: PA5
+      active_level: high
+      used_by_tests:
+      - led_command
+    pwm0:
+      type: pwm
+      peripheral: tim1_ch1
+      channel: 1
+      pin: PA8
+      used_by_tests:
+      - pwm_command
+fixtures:
+  onboard_stlink_vcp:
+    type: onboard_debug_serial
+    role: manual_host_serial
+    route: app_uart_to_host_serial
+    ci_visible: false
+    notes: Nucleo ST-LINK virtual COM port used for default app smoke, soak, bench log capture, and command-path tests.
+  external_grbl_or_pc_bridge:
+    type: external_serial_fixture
+    role: cnc_bridge_peer
+    route: cnc_uart_external_link
+    ci_visible: false
+    notes: External GRBL controller or PC bridge required for CNC bridge tests.
+rtos:
+  assumptions:
+    privilege_mode: privileged_only
+    uses_mpu: false
+    scheduler_tick_hz: 1000
+    interrupt_stack: shared
+    libc: none_no_std
+    allocator: none
+  memory_policy:
+    code_region: flash0
+    data_region: sram0
+    allow_text_in_ram: false
+    validation_scope:
+    - flash_region_matches_linker
+    - ram_region_matches_linker
+    - heap_disabled
+    - vector_table_origin_matches_boot
+    sections:
+      isr_vector:
+        region: flash0
+        placement: start
+        alignment: 256B
+      text:
+        region: flash0
+      rodata:
+        region: flash0
+      data:
+        load_region: flash0
+        run_region: sram0
+      bss:
+        region: sram0
+      uninit:
+        region: sram0
+        optional: true
+    stack:
+      model: static_task_stacks_plus_msp
+      region: sram0
+      alignment: 8B
+      notes: Task stack sizes are configured in src/main.rs; linker exposes _stack_start at RAM end.
+    heap:
+      used: false
+      size: 0B
+    minimum_free_ram:
+      size: unknown
+  services:
+    console:
+      type: serial_console
+      required: true
+      selected_device: usart2
+      baudrate: 115200
+      mode: interrupt_rx_buffered_tx
+      requires:
+        device_supports:
+        - tx
+        - rx
+        - interrupt_rx
+        route: app_uart_to_host_serial
+        driver: stm32_usart
+        clock: apb1
+        feature: console
+      observable: true
+    cnc_link:
+      type: external_serial_link
+      required_for_runtime: true
+      required_for_tests: false
+      selected_device: usart1
+      baudrate: 115200
+      mode: interrupt_rx_buffered_tx
+      external_fixture_required_for_tests: true
+      requires:
+        device_supports:
+        - tx
+        - rx
+        - interrupt_rx
+        route: cnc_uart_external_link
+        driver: stm32_usart
+        clock: apb2
+        feature: cnc_link
+    system_timer:
+      type: periodic_tick
+      required: true
+      selected_device: systick
+      tick_hz: 1000
+      requires:
+        device_supports:
+        - periodic_tick
+        driver: cortex_m_systick
+        clock: cortex_systick_clock
+        feature: systick
+    panic_output:
+      type: panic_halt
+      selected_device: null
+      notes: panic-halt is configured; panic text output is not claimed.
+    logging:
+      type: console_log
+      selected_device: usart2
+      depends_on:
+      - console
+    bench_timer:
+      type: hardware_benchmark_timer
+      required_for_runtime: false
+      required_for_profile: bench
+      selected_device: tim2
+      tick_hz: 100
+      requires:
+        device_supports:
+        - periodic_update_interrupt
+        driver: tim2_bench_timer
+        clock: apb1
+        feature: bench
+      notes: Bench feature initializes TIM2 at IRQ_BENCH_TIMER_HZ for IRQ-to-task and queue wake latency measurements.
+  drivers:
+    stm32_usart:
+      class: uart_driver
+      supports:
+        compatible:
+        - stm32-usart
+        modes:
+        - interrupt_rx
+        - buffered_tx
+      required_cargo_features:
+      - board-f411-nucleo
+      required_dependencies:
+      - stm32f4xx-hal
+      required_cfg:
+      - thumbv7em-none-eabihf
+    cortex_m_systick:
+      class: timer_driver
+      supports:
+        compatible:
+        - cortex-m-systick
+      required_dependencies:
+      - cortex-m
+      required_cfg:
+      - thumbv7em-none-eabihf
+    stm32_gpio:
+      class: gpio_driver
+      supports:
+        compatible:
+        - stm32-gpio
+        modes:
+        - gpio_input
+        - gpio_output
+        - alternate_function
+      required_cargo_features:
+      - board-f411-nucleo
+      required_dependencies:
+      - stm32f4xx-hal
+      required_cfg:
+      - thumbv7em-none-eabihf
+    tim1_pwm:
+      class: pwm_driver
+      supports:
+        compatible:
+        - stm32-tim1-pwm
+      required_cargo_features:
+      - board-f411-nucleo
+      required_dependencies:
+      - stm32f4xx-hal
+      required_cfg:
+      - thumbv7em-none-eabihf
+    tim2_bench_timer:
+      class: timer_driver
+      supports:
+        compatible:
+        - stm32-tim2
+        modes:
+        - periodic_update_interrupt
+      required_cargo_features:
+      - board-f411-nucleo
+      - bench
+      required_dependencies:
+      - stm32f4xx-hal
+      required_cfg:
+      - thumbv7em-none-eabihf
+features:
+  cargo:
+    board_feature: board-f411-nucleo
+    dependency_features:
+    - dep:stm32f4xx-hal
+    - stm32f4xx-hal/stm32f411
+    optional_features:
+    - bench
+    - uart-probe
+  uart:
+    enabled: true
+    requires:
+    - driver.stm32_usart
+  console:
+    enabled: true
+    requires:
+    - feature.uart
+    - service.console
+  cnc_link:
+    enabled: true
+    requires:
+    - feature.uart
+    - service.cnc_link
+  systick:
+    enabled: true
+    requires:
+    - service.system_timer
+  gpio:
+    enabled: true
+    requires:
+    - driver.stm32_gpio
+  led:
+    enabled: true
+    requires:
+    - feature.gpio
+    - board.user_io.led0
+  shell:
+    enabled: false
+  pwm:
+    enabled: true
+    requires:
+    - driver.tim1_pwm
+  uart_probe:
+    enabled: false
+    kind: build_mode
+    cargo_feature: uart-probe
+    supported: false
+    reason: scripts/config/board_profiles.json marks uart_probe unsupported for f411-nucleo; src/uart_probe.rs has no F411
+      path.
+    requires:
+    - feature.uart
+  bench:
+    enabled: false
+    kind: build_mode
+    cargo_feature: bench
+    supported: true
+    requires:
+    - driver.tim2_bench_timer
+    - service.bench_timer
+    reason: Supported on F411; BoardContext::init_bench wires DWT and TIM2 into src/bench.rs.
+profiles:
+  default:
+    description: Default hardware-tested profile for STM32F411RETx Nucleo.
+    board_profile: f411-nucleo
+    features:
+      uart: true
+      console: true
+      cnc_link: true
+      systick: true
+      gpio: true
+      led: true
+      shell: false
+      pwm: true
+    fixtures:
+    - onboard_stlink_vcp
+    service_binding:
+      console: usart2
+      cnc_link: usart1
+      system_timer: systick
+    memory_profile:
+      flash_size: 512KiB
+      ram_size: 128KiB
+      linker_script: memory/f411-nucleo.x
+    runner_profile:
+      default_runner: probe-rs
+      chip: STM32F411RETx
+      probe_protocol: swd
+      app_serial_baudrate: 115200
+      cnc_serial_baudrate: 115200
+  uart_probe:
+    extends: default
+    description: UART probe profile is declared for matrix completeness but unsupported on f411-nucleo in this project.
+    features:
+      uart_probe: false
+  bench:
+    extends: default
+    description: F411 benchmark profile using DWT cycle counter and TIM2 periodic interrupt.
+    features:
+      bench: true
+    fixtures:
+    - onboard_stlink_vcp
+    service_binding:
+      bench_timer: tim2
+  cnc_test:
+    extends: default
+    description: Profile for CNC bridge tests that require an external GRBL or PC bridge fixture.
+    fixtures:
+    - external_grbl_or_pc_bridge
+    features:
+      cnc_link: true
+    test_enables:
+      cnc_bridge: true
+artifacts:
+  linker_script:
+    path: memory/f411-nucleo.x
+    kind: linker_memory
+    generated: false
+    semantic_sources:
+    - hardware.memories.flash0
+    - hardware.memories.sram0
+    - rtos.memory_policy.sections
+    - board.boot
+    - profiles.default.memory_profile
+    validator:
+      rules:
+      - memory.flash_matches_linker
+      - memory.ram_matches_linker
+      - memory.vector_table_matches_boot_origin
+      - memory.bootloader_region_not_overlapped
+  board_profile:
+    path: scripts/config/board_profiles.json
+    kind: board_profile
+    generated: false
+    entry: f411-nucleo
+    semantic_sources:
+    - target.cargo_feature
+    - target.target_triple
+    - hardware.mcu.probe_rs_chip
+    - rtos.services.console.baudrate
+    - profiles.default.runner_profile
+    validator:
+      rules:
+      - board_feature_matches_profile
+      - app_uart_baud_matches_profile
+      - runner_chip_matches_profile
+  board_spec:
+    path: scripts/config/board_specs.json
+    kind: board_spec
+    generated: false
+    entry: f411-nucleo
+    semantic_sources:
+    - target
+    - hardware.mcu
+    - hardware.memories
+    - board.routes
+    - board.user_io
+    - features
+    - capability_expectations
+    validator:
+      rules:
+      - board_feature_matches_profile
+      - memory.flash_matches_linker
+      - memory.ram_matches_linker
+      - memory.vector_table_matches_boot_origin
+      - hardware_required_not_compile_only
+  bsp_uart:
+    path: src/bsp/f411_nucleo.rs
+    kind: bsp_binding
+    generated: false
+    semantic_sources:
+    - hardware.clocks
+    - hardware.interrupts
+    - hardware.pins
+    - hardware.peripherals.gpioa
+    - hardware.peripherals.usart1
+    - hardware.peripherals.usart2
+    - hardware.peripherals.tim1_ch1
+    - hardware.peripherals.tim2
+    - board.routes
+    - rtos.services.console
+    - rtos.services.cnc_link
+    - rtos.services.bench_timer
+    validator:
+      rules:
+      - console_device_matches_bsp
+      - console_baudrate_matches_bsp
+      - cnc_device_matches_bsp
+      - cnc_baudrate_matches_bsp
+      - uart_route_pins_match_peripheral_pins
+      - usart2_clock_matches_hal_config
+      - usart1_clock_matches_hal_config
+      - systick_reload_matches_sysclk
+      - bench_timer_matches_bsp
+      - pwm_device_matches_bsp
+      - pwm_pin_matches_bsp
+      - app_uart_baud_matches_profile
+      - hardware_required_not_compile_only
+    notes: F411 BSP uses stm32f4xx-hal for clock/UART/PWM setup and raw register access for buffered UART runtime.
+  feature_config:
+    path: Cargo.toml
+    kind: cargo_feature_config
+    generated: false
+    feature: board-f411-nucleo
+    semantic_sources:
+    - target.cargo_feature
+    - features.cargo
+    - rtos.drivers
+    validator:
+      rules:
+      - board_feature_matches_profile
+reports:
+  onboarding_test_manifest:
+    kind: board_test_manifest_report
+    generated: true
+    generated_by: scripts/board/validate_board_specs.ps1 -Board f411-nucleo -EmitReport
+    path_pattern: runs/board_onboarding/*/board_test_manifest.json
+    generated_in_repo_root: false
+    semantic_sources:
+    - tests
+    - capability_expectations
+    - features
+    - profiles
+    validator:
+      rules:
+      - hardware_required_not_compile_only
+tests:
+  uart_ping:
+    type: app_uart_command
+    description: Send PING over AppUart and expect PONG.
+    execution:
+      mode: manual_hil
+      ci_visible: false
+    requires:
+      capabilities:
+      - console.serial_text_io
+      - runner.flash
+      - observation.serial_rx_tx
+      features:
+      - console
+      - uart
+      fixtures:
+      - onboard_stlink_vcp
+    command:
+      send: PING
+      expect: PONG
+      timeout_ms: 10000
+    applicable_profiles:
+    - default
+  boot_smoke:
+    type: hil_smoke
+    description: Verify boot banner and default app command path.
+    execution:
+      mode: manual_hil
+      ci_visible: false
+    requires:
+      capabilities:
+      - runner.flash
+      - observation.console_output
+      features:
+      - console
+      fixtures:
+      - onboard_stlink_vcp
+    command:
+      expect:
+      - boot ok (F411)
+      - app tasks created
+      timeout_ms: 10000
+    applicable_profiles:
+    - default
+  default_app_soak:
+    type: hil_soak
+    description: Run default app command loop and check health counters.
+    execution:
+      mode: manual_hil
+      ci_visible: false
+    requires:
+      capabilities:
+      - console.serial_text_io
+      - runner.flash
+      - observation.serial_rx_tx
+      features:
+      - console
+      - uart
+      fixtures:
+      - onboard_stlink_vcp
+    command:
+      script: scripts/test/soak_default_app.ps1
+      duration_sec: 3600
+    applicable_profiles:
+    - default
+  cnc_bridge:
+    type: hil_bridge
+    description: Use USART1 external link for CNC bridge runtime on the F411 Nucleo board.
+    execution:
+      mode: manual_hil
+      ci_visible: false
+    requires:
+      capabilities:
+      - runner.flash
+      - cnc.external_serial_link
+      - console.serial_text_io
+      - observation.cnc_serial_rx_tx
+      features:
+      - cnc_link
+      fixtures:
+      - onboard_stlink_vcp
+      - external_grbl_or_pc_bridge
+    applicable_profiles:
+    - cnc_test
+  led_command:
+    type: app_uart_command
+    description: Send LED TOGGLE over AppUart and expect the default app to accept the command.
+    execution:
+      mode: manual_hil
+      ci_visible: false
+    requires:
+      capabilities:
+      - console.serial_text_io
+      - runner.flash
+      - observation.serial_rx_tx
+      - app_command.led_control
+      features:
+      - console
+      - uart
+      - led
+      fixtures:
+      - onboard_stlink_vcp
+    command:
+      send: LED TOGGLE
+      expect: OK
+      timeout_ms: 10000
+    applicable_profiles:
+    - default
+  pwm_command:
+    type: app_uart_command
+    description: Send PWM 50 over AppUart and expect the default app to accept the command.
+    execution:
+      mode: manual_hil
+      ci_visible: false
+    requires:
+      capabilities:
+      - console.serial_text_io
+      - runner.flash
+      - observation.serial_rx_tx
+      - app_command.pwm_control
+      features:
+      - console
+      - uart
+      - pwm
+      fixtures:
+      - onboard_stlink_vcp
+    command:
+      send: PWM 50
+      expect: OK
+      timeout_ms: 10000
+    applicable_profiles:
+    - default
+  bench_smoke:
+    type: hil_bench
+    description: Build and run the F411 bench firmware and observe bench progress output over ST-LINK VCP.
+    execution:
+      mode: manual_hil
+      ci_visible: false
+    requires:
+      capabilities:
+      - runner.flash
+      - bench.performance_timer
+      - observation.console_output
+      features:
+      - bench
+      fixtures:
+      - onboard_stlink_vcp
+    command:
+      script: scripts/bench/collect_release_bench.ps1
+      expect:
+      - 'bench init:'
+      - bench complete
+      timeout_ms: 120000
+    applicable_profiles:
+    - bench
+constraints:
+  memory:
+  - id: memory.flash_matches_linker
+    severity: error
+    description: flash0 must match memory/f411-nucleo.x FLASH origin and length.
+  - id: memory.ram_matches_linker
+    severity: error
+    description: sram0 must match memory/f411-nucleo.x RAM origin and length.
+  - id: memory.vector_table_matches_boot_origin
+    severity: error
+    description: linker vector table origin must match board.boot.vector_table_origin.
+  - id: memory.bootloader_region_not_overlapped
+    severity: error
+    enabled_if: board.boot.bootloader.present == true
+    description: linker FLASH region must not overlap a reserved bootloader region.
+  binding:
+  - id: board_feature_matches_profile
+    severity: error
+    description: target.cargo_feature must match board_profiles.json entry feature.
+  - id: app_uart_baud_matches_profile
+    severity: error
+    description: console baudrate must match f411-nucleo board profile baud.
+  - id: console_device_matches_bsp
+    severity: error
+    description: rtos.services.console.selected_device must match the BSP AppUart binding.
+  - id: console_baudrate_matches_bsp
+    severity: error
+    description: rtos.services.console.baudrate must match the USART2 HAL configuration in the BSP.
+  - id: cnc_device_matches_bsp
+    severity: error
+    description: rtos.services.cnc_link.selected_device must match the BSP CncUart binding.
+  - id: cnc_baudrate_matches_bsp
+    severity: error
+    description: rtos.services.cnc_link.baudrate must match the USART1 HAL configuration in the BSP.
+  - id: uart_route_pins_match_peripheral_pins
+    severity: error
+    description: Board UART route pins must match the selected USART peripheral pins.
+  - id: usart2_clock_matches_hal_config
+    severity: error
+    description: USART2 clock must match the F411 HAL pclk1 configuration.
+  - id: usart1_clock_matches_hal_config
+    severity: error
+    description: USART1 clock must match the F411 HAL pclk2 configuration.
+  - id: systick_reload_matches_sysclk
+    severity: error
+    description: SysTick reload math must match hardware.clocks.sysclk.
+  - id: bench_timer_matches_bsp
+    severity: error
+    description: Bench profile TIM2 service must match the BSP init_bench binding.
+  - id: pwm_device_matches_bsp
+    severity: error
+    description: PWM capability must match the BSP TIM1_CH1 binding.
+  - id: pwm_pin_matches_bsp
+    severity: error
+    description: PWM board pin must match the BSP TIM1_CH1 pin.
+  test:
+  - id: hardware_required_not_compile_only
+    severity: warning
+    description: HIL tests require real F411 Nucleo hardware, not a compile-only target.
+  - id: manual_hil_tests_require_manual_fixtures
+    severity: error
+    description: Tests with ci_visible=false must declare manual_hil execution and required local fixtures.
+  runner:
+  - id: runner_matches_board_debug_probe
+    severity: error
+    description: Capability runner.flash must use board.debug.default_probe and board.debug.default_runner.
+  - id: runner_protocol_matches_debug_interface
+    severity: error
+    description: Runner probe protocol must match board.debug.interfaces.
+  - id: runner_chip_matches_profile
+    severity: error
+    description: runner chip must match STM32F411RETx.
+  - id: runner_flash_region_matches_linker
+    severity: error
+    description: Runner flash operation must target the same FLASH region described by the linker script.
+  - id: runner_serial_baud_matches_console_route
+    severity: error
+    description: Runner-side serial settings must match the AppUart route baudrate.
+  reference:
+  - id: selected_device_exists
+    severity: error
+    description: Every selected_device reference must resolve to hardware.peripherals.
+  - id: route_device_exists
+    severity: error
+    description: Every board route device must resolve to hardware.peripherals.
+  - id: route_pins_match_peripheral_pins
+    severity: error
+    description: Every route tx/rx pin must match the selected peripheral pin mapping.
+  - id: service_binding_matches_selected_device
+    severity: error
+    description: Profile service_binding values must match the corresponding service selected_device.
+  - id: capability_witness_refs_exist
+    severity: error
+    description: Capability witness references must resolve to services, peripherals, routes, drivers, features, or user_io.
+  - id: test_required_capability_exists
+    severity: error
+    description: Every test-required capability must exist in capability_expectations.
+  - id: test_applicable_profile_exists
+    severity: error
+    description: Every applicable profile listed by a test must exist under profiles.
+  - id: profile_feature_refs_exist
+    severity: error
+    description: Every profile feature key must exist under top-level features.
+  - id: user_io_used_by_tests_exist
+    severity: error
+    description: Every user_io used_by_tests entry must resolve to tests.
+  - id: fixture_required_by_test_exists_in_profile
+    severity: error
+    description: Every test-required fixture must be available from its applicable profile or inherited profile.
+capability_expectations:
+  console.serial_text_io:
+    expected: true
+    witness:
+      service: console
+      device: usart2
+      route: app_uart_to_host_serial
+      driver: stm32_usart
+      feature: console
+      baudrate: 115200
+  cnc.external_serial_link:
+    expected: true
+    witness:
+      service: cnc_link
+      device: usart1
+      route: cnc_uart_external_link
+      driver: stm32_usart
+      baudrate: 115200
+  runner.flash:
+    expected: true
+    witness:
+      debug_probe: stlink
+      runner: probe-rs
+      probe_protocol: swd
+      chip: STM32F411RETx
+      flash_region: flash0
+  observation.serial_rx_tx:
+    expected: true
+    witness:
+      route: app_uart_to_host_serial
+      host_side: stlink_vcp
+      fixture: onboard_stlink_vcp
+      ci_visible: false
+  observation.console_output:
+    expected: true
+    witness:
+      route: app_uart_to_host_serial
+      host_side: stlink_vcp
+      fixture: onboard_stlink_vcp
+      direction: device_to_host
+      baudrate: 115200
+      ci_visible: false
+  observation.cnc_serial_rx_tx:
+    expected: true
+    witness:
+      route: cnc_uart_external_link
+      host_side: external_grbl_or_pc_bridge
+      fixture: external_grbl_or_pc_bridge
+      baudrate: 115200
+      ci_visible: false
+  app_command.led_control:
+    expected: true
+    witness:
+      command_path: LED
+      service: console
+      output_capability: led.output
+      source: src/app.rs:handle_led_command
+  app_command.pwm_control:
+    expected: true
+    witness:
+      command_path: PWM
+      service: console
+      output_capability: pwm.output
+      source: src/app.rs:handle_pwm_command
+  led.output:
+    expected: true
+    witness:
+      kind: gpio_pin_output
+      device: gpioa
+      board_io: led0
+      pin: PA5
+      active_level: high
+      driver: stm32_gpio
+      feature: led
+  pwm.output:
+    expected: true
+    witness:
+      board_io: pwm0
+      device: tim1_ch1
+      channel: 1
+      pin: PA8
+      driver: tim1_pwm
+      feature: pwm
+  bench.performance_timer:
+    expected: true
+    witness:
+      service: bench_timer
+      device: tim2
+      driver: tim2_bench_timer
+      feature: bench
+      timer_hz: 100
+      source: src/bench.rs:IRQ_BENCH_TIMER_HZ
+waivers:
+- id: canonical_hardware_sources_not_attached
+  applies_to: sources
+  reason: F411 datasheet/reference manual are named as candidate canonical sources but no fixed local file, version, or hash
+    is attached yet.
+- id: uart_probe_not_supported_for_f411
+  applies_to: features.uart_probe
+  reason: Current project configuration marks uart-probe unsupported for f411-nucleo.

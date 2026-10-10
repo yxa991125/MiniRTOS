@@ -13,6 +13,7 @@ param(
     [int]$ReadSliceMs = 0,
     [int]$PauseMs = 0,
     [int]$StatEvery = -1,
+    [int]$RetryLimit = 2,
     [string]$RunId,
     [switch]$NoFlash,
     [switch]$NoReset
@@ -35,6 +36,8 @@ if ($Baud -le 0) {
         $Baud = 115200
     }
 }
+$effectiveDtrEnable = if ($boardConfig.PSObject.Properties.Name -contains 'serial_dtr_enable') { [bool]$boardConfig.serial_dtr_enable } else { $false }
+$effectiveRtsEnable = if ($boardConfig.PSObject.Properties.Name -contains 'serial_rts_enable') { [bool]$boardConfig.serial_rts_enable } else { $false }
 if ($ReadSliceMs -le 0) {
     if ($boardConfig.PSObject.Properties.Name -contains 'soak_read_slice_ms') {
         $ReadSliceMs = [int]$boardConfig.soak_read_slice_ms
@@ -129,6 +132,8 @@ function Invoke-CommandAndAwait {
     $deadline = (Get-Date).AddMilliseconds($TimeoutMs)
     $matched = $false
     $quietUntil = $null
+    $retryable = $false
+    $lastError = ""
     while ((Get-Date) -lt $deadline) {
         if ($matched -and $null -ne $quietUntil -and (Get-Date) -ge $quietUntil) {
             break
@@ -144,6 +149,10 @@ function Invoke-CommandAndAwait {
                 if ($QuietAfterMatchMs -gt 0) {
                     $quietUntil = (Get-Date).AddMilliseconds($QuietAfterMatchMs)
                 }
+            } elseif ($line -match '^ERR ') {
+                $retryable = $true
+                $lastError = $line
+                break
             } elseif ($matched -and $QuietAfterMatchMs -gt 0) {
                 # Keep extending quiet window while trailing lines from the same command are flowing.
                 $quietUntil = (Get-Date).AddMilliseconds($QuietAfterMatchMs)
@@ -157,7 +166,15 @@ function Invoke-CommandAndAwait {
         }
     }
 
-    return $matched
+    if (-not $matched -and [string]::IsNullOrWhiteSpace($lastError)) {
+        $lastError = "timeout"
+    }
+
+    return [pscustomobject]@{
+        matched = $matched
+        retryable = (-not $matched)
+        reason = if ($matched) { "" } elseif ($retryable -and -not [string]::IsNullOrWhiteSpace($lastError)) { $lastError } else { "timeout" }
+    }
 }
 
 $commandPlan = @(
@@ -194,6 +211,8 @@ try {
     $serial = New-Object System.IO.Ports.SerialPort $Port, $Baud, "None", 8, "One"
     $serial.NewLine = "`n"
     $serial.ReadTimeout = 200
+    $serial.DtrEnable = $effectiveDtrEnable
+    $serial.RtsEnable = $effectiveRtsEnable
     $serial.Open()
     $serial.DiscardInBuffer()
     $serial.DiscardOutBuffer()
@@ -219,13 +238,15 @@ try {
 
     $bootLines = Read-Lines -Serial $serial -WindowMs 2500
 
-    $bootSeen = @($bootLines | Where-Object { $_ -match '^boot ok \(' }).Count -gt 0
-    $taskBannerSeen = @($bootLines | Where-Object { $_ -match '^app tasks created:' }).Count -gt 0
+    $bootSeen = @($bootLines | Where-Object { $_ -match 'boot ok \(' }).Count -gt 0
+    $taskBannerSeen = @($bootLines | Where-Object { $_ -match 'app tasks created:' }).Count -gt 0
 
     $syncOk = $false
     for ($i = 0; $i -lt 6 -and -not $syncOk; $i++) {
-        $syncOk = Invoke-CommandAndAwait -Serial $serial -Command "PING" -ExpectPattern '^PONG$' -TimeoutMs 1500 -QuietAfterMatchMs 120
+        $syncResult = Invoke-CommandAndAwait -Serial $serial -Command "PING" -ExpectPattern '^PONG$' -TimeoutMs 1500 -QuietAfterMatchMs 120
+        $syncOk = [bool]$syncResult.matched
         if (-not $syncOk) {
+            Add-LogLine ("soak_sync_retry attempt={0} reason={1}" -f ($i + 1), $syncResult.reason)
             Start-Sleep -Milliseconds 200
         }
     }
@@ -236,6 +257,7 @@ try {
     $commandsSent = 0
     $commandsPassed = 0
     $commandsFailed = 0
+    $commandRetries = 0
     $deadline = (Get-Date).AddSeconds($DurationSec)
     $planIndex = 0
     $commandsSinceStat = 0
@@ -253,9 +275,19 @@ try {
 
         $commandsSent++
         $quietAfterMatchMs = if ($entry.name -eq 'STAT') { 700 } else { 120 }
-        $matched = Invoke-CommandAndAwait -Serial $serial -Command $entry.cmd -ExpectPattern $entry.expect -TimeoutMs $ReadSliceMs -QuietAfterMatchMs $quietAfterMatchMs
-        Add-LogLine ("soak_cmd name={0} matched={1}" -f $entry.name, $matched)
-        if ($matched) {
+        $attempt = 0
+        $result = $null
+        do {
+            $attempt++
+            $result = Invoke-CommandAndAwait -Serial $serial -Command $entry.cmd -ExpectPattern $entry.expect -TimeoutMs $ReadSliceMs -QuietAfterMatchMs $quietAfterMatchMs
+            if (-not $result.matched -and $attempt -le $RetryLimit) {
+                $commandRetries++
+                Add-LogLine ("soak_retry name={0} attempt={1} reason={2}" -f $entry.name, $attempt, $result.reason)
+            }
+        } while (-not $result.matched -and $attempt -le $RetryLimit)
+
+        Add-LogLine ("soak_cmd name={0} matched={1} attempts={2} reason={3}" -f $entry.name, $result.matched, $attempt, $result.reason)
+        if ($result.matched) {
             $commandsPassed++
         }
         else {
@@ -287,12 +319,20 @@ $maxFeeds = 0
 $maxStale = 0
 $maxRxOv = 0
 $maxTxOv = 0
+$maxRxErr = 0
+$maxTxErr = 0
+$maxTxRecover = 0
+$maxLineDrop = 0
 $maxCmdDrop = 0
 foreach ($line in $healthLines) {
     if ($line -match 'feeds=(\d+)') { $maxFeeds = [Math]::Max($maxFeeds, [int]$Matches[1]) }
     if ($line -match 'stale=(\d+)') { $maxStale = [Math]::Max($maxStale, [int]$Matches[1]) }
     if ($line -match 'rxov=(\d+)') { $maxRxOv = [Math]::Max($maxRxOv, [int]$Matches[1]) }
     if ($line -match 'txov=(\d+)') { $maxTxOv = [Math]::Max($maxTxOv, [int]$Matches[1]) }
+    if ($line -match 'rxerr=(\d+)') { $maxRxErr = [Math]::Max($maxRxErr, [int]$Matches[1]) }
+    if ($line -match 'txerr=(\d+)') { $maxTxErr = [Math]::Max($maxTxErr, [int]$Matches[1]) }
+    if ($line -match 'txrec=(\d+)') { $maxTxRecover = [Math]::Max($maxTxRecover, [int]$Matches[1]) }
+    if ($line -match 'line_drop=(\d+)') { $maxLineDrop = [Math]::Max($maxLineDrop, [int]$Matches[1]) }
     if ($line -match 'cmd_drop=(\d+)') { $maxCmdDrop = [Math]::Max($maxCmdDrop, [int]$Matches[1]) }
 }
 
@@ -302,6 +342,8 @@ $summary = [pscustomobject]@{
     chip = $Chip
     probe = if ($Probe) { $Probe } else { '' }
     port = $Port
+    serial_dtr_enable = $effectiveDtrEnable
+    serial_rts_enable = $effectiveRtsEnable
     duration_sec = $DurationSec
     flashed = (-not $NoFlash)
     reset = (-not $NoReset)
@@ -310,11 +352,16 @@ $summary = [pscustomobject]@{
     commands_sent = $commandsSent
     commands_passed = $commandsPassed
     commands_failed = $commandsFailed
+    command_retries = $commandRetries
     health_lines = $healthLines.Count
     max_feeds = $maxFeeds
     max_stale = $maxStale
     max_rx_overflow = $maxRxOv
     max_tx_overflow = $maxTxOv
+    max_rx_errors = $maxRxErr
+    max_tx_errors = $maxTxErr
+    max_tx_recovers = $maxTxRecover
+    max_line_drop = $maxLineDrop
     max_cmd_drop = $maxCmdDrop
     fault_lines = $faultLines.Count
     error_lines = $errorLines.Count

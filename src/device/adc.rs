@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use stm32f4xx_hal::adc::{self, Adc};
 use stm32f4xx_hal::hal_02::adc::{Channel, OneShot};
 use stm32f4xx_hal::nb;

@@ -13,6 +13,8 @@ use crate::{
     sync::event::{Event, EventError},
 };
 
+// Historical module name: this BSP is reused by both the compile-only
+// f103c8-bluepill profile and the hardware-tested f103rct6-generic profile.
 pub struct BoardContext {
     reset_reason: kernel::ResetReason,
     sysclk_hz: u32,
@@ -28,6 +30,7 @@ impl BoardContext {
         #[cfg(not(feature = "bench"))]
         {
             uart::init_app_uart();
+            uart::init_cnc_uart();
             controls::init_hardware();
         }
         watchdog::reset_state();
@@ -57,8 +60,16 @@ impl BoardContext {
 
         let _ = writeln!(tx, "boot ok (F103)");
         let _ = writeln!(tx, "reset={}", self.reset_reason.as_str());
-        let _ = writeln!(tx, "MSP=0x{:08x} PSP=0x{:08x} VTOR=0x{:08x}", msp_v, psp_v, vtor);
-        let _ = writeln!(tx, "VEC PendSV=0x{:08x} SysTick=0x{:08x}", pendsv_vec, systick_vec);
+        let _ = writeln!(
+            tx,
+            "MSP=0x{:08x} PSP=0x{:08x} VTOR=0x{:08x}",
+            msp_v, psp_v, vtor
+        );
+        let _ = writeln!(
+            tx,
+            "VEC PendSV=0x{:08x} SysTick=0x{:08x}",
+            pendsv_vec, systick_vec
+        );
         let _ = writeln!(tx, "cpu={}Hz", self.sysclk_hz);
     }
 
@@ -126,39 +137,20 @@ fn configure_board_peripherals() {
     const APB2_IOPCEN: u32 = 1 << 4;
     const APB2_TIM1EN: u32 = 1 << 11;
     const APB2_USART1EN: u32 = 1 << 14;
-    #[cfg(feature = "uart-probe")]
-    const APB1_USART2EN: u32 = 1 << 17;
-    #[cfg(feature = "uart-probe")]
     const APB1_USART3EN: u32 = 1 << 18;
 
     unsafe {
         let mut apb2 = RCC_APB2ENR.read_volatile();
         apb2 |= APB2_AFIOEN | APB2_IOPAEN | APB2_IOPBEN | APB2_IOPCEN | APB2_TIM1EN | APB2_USART1EN;
         RCC_APB2ENR.write_volatile(apb2);
-        #[cfg(feature = "uart-probe")]
-        {
-            let mut apb1 = RCC_APB1ENR.read_volatile();
-            apb1 |= APB1_USART2EN | APB1_USART3EN;
-            RCC_APB1ENR.write_volatile(apb1);
-        }
+        let mut apb1 = RCC_APB1ENR.read_volatile();
+        apb1 |= APB1_USART3EN;
+        RCC_APB1ENR.write_volatile(apb1);
 
         // USART1 remap = 0 (PA9/PA10)
         let mut mapr = AFIO_MAPR.read_volatile();
         mapr &= !((1 << 2) | (1 << 3) | (0b11 << 4));
         AFIO_MAPR.write_volatile(mapr);
-
-        #[cfg(feature = "uart-probe")]
-        {
-            // PA2  = alternate push-pull 50MHz (USART2_TX)
-            // PA3  = input pull-up           (USART2_RX)
-            let mut a_crl = GPIOA_CRL.read_volatile();
-            a_crl &= !((0x0F << 8) | (0x0F << 12));
-            a_crl |= (0x0B << 8) | (0x08 << 12);
-            GPIOA_CRL.write_volatile(a_crl);
-            let mut a_odr = GPIOA_ODR.read_volatile();
-            a_odr |= 1 << 3;
-            GPIOA_ODR.write_volatile(a_odr);
-        }
 
         // PA8  = alternate push-pull 50MHz (TIM1 CH1)
         // PA9  = alternate push-pull 50MHz (USART1_TX)
@@ -171,18 +163,15 @@ fn configure_board_peripherals() {
         a_odr |= 1 << 10;
         GPIOA_ODR.write_volatile(a_odr);
 
-        #[cfg(feature = "uart-probe")]
-        {
-            // PB10 = alternate push-pull 50MHz (USART3_TX)
-            // PB11 = input pull-up           (USART3_RX)
-            let mut b_crh = GPIOB_CRH.read_volatile();
-            b_crh &= !((0x0F << 8) | (0x0F << 12));
-            b_crh |= (0x0B << 8) | (0x08 << 12);
-            GPIOB_CRH.write_volatile(b_crh);
-            let mut b_odr = GPIOB_ODR.read_volatile();
-            b_odr |= 1 << 11;
-            GPIOB_ODR.write_volatile(b_odr);
-        }
+        // PB10 = alternate push-pull 50MHz (USART3_TX)
+        // PB11 = input pull-up           (USART3_RX)
+        let mut b_crh = GPIOB_CRH.read_volatile();
+        b_crh &= !((0x0F << 8) | (0x0F << 12));
+        b_crh |= (0x0B << 8) | (0x08 << 12);
+        GPIOB_CRH.write_volatile(b_crh);
+        let mut b_odr = GPIOB_ODR.read_volatile();
+        b_odr |= 1 << 11;
+        GPIOB_ODR.write_volatile(b_odr);
 
         // PC13 as push-pull output 2MHz; default off (high, active-low LED)
         let mut c_crh = GPIOC_CRH.read_volatile();
@@ -313,11 +302,9 @@ pub mod controls {
 
 pub mod uart {
     use super::*;
+    use crate::platform::uart::UartRole;
 
     const USART1_BASE: usize = 0x4001_3800;
-    #[cfg(feature = "uart-probe")]
-    const USART2_BASE: usize = 0x4000_4400;
-    #[cfg(feature = "uart-probe")]
     const USART3_BASE: usize = 0x4000_4800;
     const USART_SR_OFFSET: usize = 0x00;
     const USART_DR_OFFSET: usize = 0x04;
@@ -341,27 +328,71 @@ pub mod uart {
 
     // 8 MHz / 19200 -> BRR = 0x1A1
     const USART1_BRR_19200_AT_8MHZ: u32 = 0x1A1;
+    // 8 MHz / 115200 -> BRR = 0x45
+    const USART3_BRR_115200_AT_8MHZ: u32 = 0x45;
 
-    #[cfg(feature = "uart-probe")]
-    const ACTIVE_UART_BASES: &[usize] = &[USART1_BASE, USART2_BASE, USART3_BASE];
-    #[cfg(not(feature = "uart-probe"))]
-    const ACTIVE_UART_BASES: &[usize] = &[USART1_BASE];
-
-    pub const RX_BUF_SIZE: usize = 256;
-    pub const TX_BUF_SIZE: usize = 1024;
+    pub const APP_RX_BUF_SIZE: usize = 192;
+    pub const APP_TX_BUF_SIZE: usize = 768;
+    pub const CNC_RX_BUF_SIZE: usize = 64;
+    pub const CNC_TX_BUF_SIZE: usize = 160;
     const TX_DRAIN_BURST_BYTES: usize = 64;
 
     static APP_UART_READY: AtomicBool = AtomicBool::new(false);
-    static RX_RING: SyncRingBuf<RX_BUF_SIZE> = SyncRingBuf::new();
-    static TX_RING: SyncRingBuf<TX_BUF_SIZE> = SyncRingBuf::new();
-    static RX_EVENT: Event<1> = Event::new();
-    static TX_EVENT: Event<1> = Event::new();
+    static CNC_UART_READY: AtomicBool = AtomicBool::new(false);
+    static APP_RX_RING: SyncRingBuf<APP_RX_BUF_SIZE> = SyncRingBuf::new();
+    static APP_TX_RING: SyncRingBuf<APP_TX_BUF_SIZE> = SyncRingBuf::new();
+    static APP_RX_EVENT: Event<1> = Event::new();
+    static APP_TX_EVENT: Event<1> = Event::new();
+    static CNC_RX_RING: SyncRingBuf<CNC_RX_BUF_SIZE> = SyncRingBuf::new();
+    static CNC_TX_RING: SyncRingBuf<CNC_TX_BUF_SIZE> = SyncRingBuf::new();
+    static CNC_RX_EVENT: Event<1> = Event::new();
+    static CNC_TX_EVENT: Event<1> = Event::new();
 
-    static RX_BYTES: AtomicU32 = AtomicU32::new(0);
-    static TX_BYTES: AtomicU32 = AtomicU32::new(0);
-    static RX_OVERFLOWS: AtomicU32 = AtomicU32::new(0);
-    static TX_OVERFLOWS: AtomicU32 = AtomicU32::new(0);
-    static RX_ERRORS: AtomicU32 = AtomicU32::new(0);
+    static APP_RX_BYTES: AtomicU32 = AtomicU32::new(0);
+    static APP_TX_BYTES: AtomicU32 = AtomicU32::new(0);
+    static APP_RX_OVERFLOWS: AtomicU32 = AtomicU32::new(0);
+    static APP_TX_OVERFLOWS: AtomicU32 = AtomicU32::new(0);
+    static APP_RX_ERRORS: AtomicU32 = AtomicU32::new(0);
+    static APP_TX_ERRORS: AtomicU32 = AtomicU32::new(0);
+    static APP_TX_RECOVERS: AtomicU32 = AtomicU32::new(0);
+    static CNC_RX_BYTES: AtomicU32 = AtomicU32::new(0);
+    static CNC_TX_BYTES: AtomicU32 = AtomicU32::new(0);
+    static CNC_RX_OVERFLOWS: AtomicU32 = AtomicU32::new(0);
+    static CNC_TX_OVERFLOWS: AtomicU32 = AtomicU32::new(0);
+    static CNC_RX_ERRORS: AtomicU32 = AtomicU32::new(0);
+    static CNC_TX_ERRORS: AtomicU32 = AtomicU32::new(0);
+    static CNC_TX_RECOVERS: AtomicU32 = AtomicU32::new(0);
+
+    #[derive(Clone, Copy)]
+    enum Port {
+        App,
+        Cnc,
+    }
+
+    #[inline]
+    fn port_from_role(role: UartRole) -> Option<Port> {
+        match role {
+            UartRole::AppUart => Some(Port::App),
+            UartRole::CncUart => Some(Port::Cnc),
+            UartRole::BootConsole => None,
+        }
+    }
+
+    #[inline]
+    fn port_base(port: Port) -> usize {
+        match port {
+            Port::App => USART1_BASE,
+            Port::Cnc => USART3_BASE,
+        }
+    }
+
+    #[inline]
+    fn port_brr(port: Port) -> u32 {
+        match port {
+            Port::App => USART1_BRR_19200_AT_8MHZ,
+            Port::Cnc => USART3_BRR_115200_AT_8MHZ,
+        }
+    }
 
     #[inline]
     fn sr(base: usize) -> *const u32 {
@@ -393,119 +424,267 @@ pub mod uart {
         (base + USART_CR3_OFFSET) as *mut u32
     }
 
-    pub fn init_hardware() {
-        unsafe {
-            for &base in ACTIVE_UART_BASES {
-                cr2(base).write_volatile(0);
-                cr3(base).write_volatile(0);
-                brr(base).write_volatile(USART1_BRR_19200_AT_8MHZ);
-                cr1(base).write_volatile(CR1_UE | CR1_TE | CR1_RE);
-            }
+    fn ready_flag(port: Port) -> &'static AtomicBool {
+        match port {
+            Port::App => &APP_UART_READY,
+            Port::Cnc => &CNC_UART_READY,
         }
+    }
+
+    fn app_rx_ring() -> &'static SyncRingBuf<APP_RX_BUF_SIZE> {
+        &APP_RX_RING
+    }
+
+    fn app_tx_ring() -> &'static SyncRingBuf<APP_TX_BUF_SIZE> {
+        &APP_TX_RING
+    }
+
+    fn cnc_rx_ring() -> &'static SyncRingBuf<CNC_RX_BUF_SIZE> {
+        &CNC_RX_RING
+    }
+
+    fn cnc_tx_ring() -> &'static SyncRingBuf<CNC_TX_BUF_SIZE> {
+        &CNC_TX_RING
+    }
+
+    fn rx_len(port: Port) -> usize {
+        match port {
+            Port::App => app_rx_ring().len(),
+            Port::Cnc => cnc_rx_ring().len(),
+        }
+    }
+
+    fn tx_len(port: Port) -> usize {
+        match port {
+            Port::App => app_tx_ring().len(),
+            Port::Cnc => cnc_tx_ring().len(),
+        }
+    }
+
+    fn rx_event(port: Port) -> &'static Event<1> {
+        match port {
+            Port::App => &APP_RX_EVENT,
+            Port::Cnc => &CNC_RX_EVENT,
+        }
+    }
+
+    fn tx_event(port: Port) -> &'static Event<1> {
+        match port {
+            Port::App => &APP_TX_EVENT,
+            Port::Cnc => &CNC_TX_EVENT,
+        }
+    }
+
+    fn rx_bytes_counter(port: Port) -> &'static AtomicU32 {
+        match port {
+            Port::App => &APP_RX_BYTES,
+            Port::Cnc => &CNC_RX_BYTES,
+        }
+    }
+
+    fn tx_bytes_counter(port: Port) -> &'static AtomicU32 {
+        match port {
+            Port::App => &APP_TX_BYTES,
+            Port::Cnc => &CNC_TX_BYTES,
+        }
+    }
+
+    fn rx_overflow_counter(port: Port) -> &'static AtomicU32 {
+        match port {
+            Port::App => &APP_RX_OVERFLOWS,
+            Port::Cnc => &CNC_RX_OVERFLOWS,
+        }
+    }
+
+    fn tx_overflow_counter(port: Port) -> &'static AtomicU32 {
+        match port {
+            Port::App => &APP_TX_OVERFLOWS,
+            Port::Cnc => &CNC_TX_OVERFLOWS,
+        }
+    }
+
+    fn rx_error_counter(port: Port) -> &'static AtomicU32 {
+        match port {
+            Port::App => &APP_RX_ERRORS,
+            Port::Cnc => &CNC_RX_ERRORS,
+        }
+    }
+
+    fn tx_error_counter(port: Port) -> &'static AtomicU32 {
+        match port {
+            Port::App => &APP_TX_ERRORS,
+            Port::Cnc => &CNC_TX_ERRORS,
+        }
+    }
+
+    fn tx_recover_counter(port: Port) -> &'static AtomicU32 {
+        match port {
+            Port::App => &APP_TX_RECOVERS,
+            Port::Cnc => &CNC_TX_RECOVERS,
+        }
+    }
+
+    fn configure_port(port: Port) {
+        let base = port_base(port);
+        unsafe {
+            cr2(base).write_volatile(0);
+            cr3(base).write_volatile(0);
+            brr(base).write_volatile(port_brr(port));
+            cr1(base).write_volatile(CR1_UE | CR1_TE | CR1_RE);
+        }
+    }
+
+    pub fn init_hardware() {
+        configure_port(Port::App);
+        configure_port(Port::Cnc);
     }
 
     pub fn init_app_uart() {
+        init_port(Port::App, pac::Interrupt::USART1);
+    }
+
+    pub fn init_cnc_uart() {
+        init_port(Port::Cnc, pac::Interrupt::USART3);
+    }
+
+    fn init_port(port: Port, irq: pac::Interrupt) {
         free(|_| {
-            RX_RING.clear();
-            TX_RING.clear();
-            RX_EVENT.clear();
-            TX_EVENT.clear();
+            match port {
+                Port::App => {
+                    app_rx_ring().clear();
+                    app_tx_ring().clear();
+                }
+                Port::Cnc => {
+                    cnc_rx_ring().clear();
+                    cnc_tx_ring().clear();
+                }
+            }
+            rx_event(port).clear();
+            tx_event(port).clear();
         });
 
-        RX_BYTES.store(0, Ordering::Relaxed);
-        TX_BYTES.store(0, Ordering::Relaxed);
-        RX_OVERFLOWS.store(0, Ordering::Relaxed);
-        TX_OVERFLOWS.store(0, Ordering::Relaxed);
-        RX_ERRORS.store(0, Ordering::Relaxed);
+        rx_bytes_counter(port).store(0, Ordering::Relaxed);
+        tx_bytes_counter(port).store(0, Ordering::Relaxed);
+        rx_overflow_counter(port).store(0, Ordering::Relaxed);
+        tx_overflow_counter(port).store(0, Ordering::Relaxed);
+        rx_error_counter(port).store(0, Ordering::Relaxed);
+        tx_error_counter(port).store(0, Ordering::Relaxed);
+        tx_recover_counter(port).store(0, Ordering::Relaxed);
 
+        let base = port_base(port);
         unsafe {
-            for &base in ACTIVE_UART_BASES {
-                let bits = cr1(base).read_volatile();
-                cr1(base).write_volatile(bits | CR1_RXNEIE);
-            }
-            cortex_m::peripheral::NVIC::unmask(pac::Interrupt::USART1);
-            #[cfg(feature = "uart-probe")]
-            {
-                cortex_m::peripheral::NVIC::unmask(pac::Interrupt::USART2);
-                cortex_m::peripheral::NVIC::unmask(pac::Interrupt::USART3);
-            }
+            let bits = cr1(base).read_volatile();
+            cr1(base).write_volatile(bits | CR1_RXNEIE);
+            cortex_m::peripheral::NVIC::unmask(irq);
         }
 
-        APP_UART_READY.store(true, Ordering::Release);
+        ready_flag(port).store(true, Ordering::Release);
+    }
+
+    fn recover_port(port: Port) {
+        let base = port_base(port);
+        free(|_| unsafe {
+            let _ = sr(base).read_volatile();
+            let _ = dr(base).read_volatile();
+            configure_port(port);
+        });
+        tx_recover_counter(port).fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn try_write_byte(base: usize, byte: u8) -> bool {
+        unsafe {
+            let mut guard = 200_000u32;
+            while sr(base).read_volatile() & SR_TXE == 0 {
+                if guard == 0 {
+                    return false;
+                }
+                guard = guard.saturating_sub(1);
+            }
+            dr(base).write_volatile(byte as u32);
+        }
+        true
     }
 
     pub fn boot_write_bytes(bytes: &[u8]) {
-        for &base in ACTIVE_UART_BASES {
-            let mut base_ready = true;
-            unsafe {
-                for &byte in bytes {
-                    let mut guard = 200_000u32;
-                    while sr(base).read_volatile() & SR_TXE == 0 {
-                        if guard == 0 {
-                            base_ready = false;
-                            break;
-                        }
-                        guard = guard.saturating_sub(1);
-                    }
-                    if !base_ready {
-                        break;
-                    }
-                    dr(base).write_volatile(byte as u32);
-                }
-                if !base_ready {
-                    continue;
-                }
+        let base = port_base(Port::App);
+        for &byte in bytes {
+            if try_write_byte(base, byte) {
+                continue;
+            }
 
-                let mut guard = 200_000u32;
-                while sr(base).read_volatile() & SR_TC == 0 {
-                    if guard == 0 {
-                        break;
-                    }
-                    guard = guard.saturating_sub(1);
-                }
+            tx_error_counter(Port::App).fetch_add(1, Ordering::Relaxed);
+            recover_port(Port::App);
+            if !try_write_byte(base, byte) {
+                tx_error_counter(Port::App).fetch_add(1, Ordering::Relaxed);
+                break;
             }
         }
     }
 
-    pub fn app_is_ready() -> bool {
-        APP_UART_READY.load(Ordering::Acquire)
+    pub fn is_ready(role: UartRole) -> bool {
+        port_from_role(role)
+            .map(|port| ready_flag(port).load(Ordering::Acquire))
+            .unwrap_or(false)
     }
 
-    pub fn app_wait_for_rx(timeout_ms: Option<u32>) -> Result<(), EventError> {
-        RX_EVENT.wait(timeout_ms)
+    pub fn wait_for_rx(role: UartRole, timeout_ms: Option<u32>) -> Result<(), EventError> {
+        let Some(port) = port_from_role(role) else {
+            return Err(EventError::NoCurrentTask);
+        };
+        rx_event(port).wait(timeout_ms)
     }
 
-    pub fn app_clear_rx_event() {
-        RX_EVENT.clear();
+    pub fn clear_rx_event(role: UartRole) {
+        if let Some(port) = port_from_role(role) {
+            rx_event(port).clear();
+        }
     }
 
-    pub fn app_read_byte() -> Option<u8> {
-        RX_RING.pop()
+    pub fn read_byte(role: UartRole) -> Option<u8> {
+        match port_from_role(role)? {
+            Port::App => app_rx_ring().pop(),
+            Port::Cnc => cnc_rx_ring().pop(),
+        }
     }
 
-    pub fn app_wait_for_tx(timeout_ms: Option<u32>) -> Result<(), EventError> {
-        TX_EVENT.wait(timeout_ms)
+    pub fn wait_for_tx(role: UartRole, timeout_ms: Option<u32>) -> Result<(), EventError> {
+        let Some(port) = port_from_role(role) else {
+            return Err(EventError::NoCurrentTask);
+        };
+        tx_event(port).wait(timeout_ms)
     }
 
-    pub fn app_clear_tx_event() {
-        TX_EVENT.clear();
+    pub fn clear_tx_event(role: UartRole) {
+        if let Some(port) = port_from_role(role) {
+            tx_event(port).clear();
+        }
     }
 
-    pub fn app_enqueue_tx_bytes(bytes: &[u8]) -> usize {
-        let written = TX_RING.push_slice(bytes);
+    pub fn enqueue_tx_bytes(role: UartRole, bytes: &[u8]) -> usize {
+        let Some(port) = port_from_role(role) else {
+            return 0;
+        };
+        let written = match port {
+            Port::App => app_tx_ring().push_slice(bytes),
+            Port::Cnc => cnc_tx_ring().push_slice(bytes),
+        };
         let dropped = bytes.len().saturating_sub(written);
         if dropped > 0 {
-            TX_OVERFLOWS.fetch_add(dropped as u32, Ordering::Relaxed);
+            tx_overflow_counter(port).fetch_add(dropped as u32, Ordering::Relaxed);
         }
         if written > 0 {
-            let _ = TX_EVENT.set();
+            let _ = tx_event(port).set();
         }
         written
     }
 
-    pub fn app_drain_tx() -> usize {
+    pub fn drain_tx(role: UartRole) -> usize {
+        let Some(port) = port_from_role(role) else {
+            return 0;
+        };
         let mut buf = [0u8; 32];
         let mut total = 0usize;
+        let base = port_base(port);
 
         loop {
             if total >= TX_DRAIN_BURST_BYTES {
@@ -514,37 +693,91 @@ pub mod uart {
 
             let remaining = TX_DRAIN_BURST_BYTES - total;
             let chunk = remaining.min(buf.len());
-            let count = TX_RING.pop_slice(&mut buf[..chunk]);
+            let count = match port {
+                Port::App => app_tx_ring().pop_slice(&mut buf[..chunk]),
+                Port::Cnc => cnc_tx_ring().pop_slice(&mut buf[..chunk]),
+            };
             if count == 0 {
                 break;
             }
 
-            boot_write_bytes(&buf[..count]);
+            for &byte in &buf[..count] {
+                if !try_write_byte(base, byte) {
+                    tx_error_counter(port).fetch_add(1, Ordering::Relaxed);
+                    recover_port(port);
+                    if !try_write_byte(base, byte) {
+                        tx_error_counter(port).fetch_add(1, Ordering::Relaxed);
+                        break;
+                    }
+                }
+            }
             total += count;
-            TX_BYTES.fetch_add(count as u32, Ordering::Relaxed);
+            tx_bytes_counter(port).fetch_add(count as u32, Ordering::Relaxed);
         }
 
-        if TX_RING.len() > 0 {
-            let _ = TX_EVENT.set();
+        if tx_len(port) > 0 {
+            let _ = tx_event(port).set();
         }
 
         total
     }
 
-    pub fn app_stats() -> UartStats {
+    pub fn stats(role: UartRole) -> UartStats {
+        let Some(port) = port_from_role(role) else {
+            return UartStats::default();
+        };
         UartStats {
-            rx_bytes: RX_BYTES.load(Ordering::Relaxed),
-            tx_bytes: TX_BYTES.load(Ordering::Relaxed),
-            rx_overflows: RX_OVERFLOWS.load(Ordering::Relaxed),
-            tx_overflows: TX_OVERFLOWS.load(Ordering::Relaxed),
-            rx_errors: RX_ERRORS.load(Ordering::Relaxed),
-            rx_pending: RX_RING.len(),
-            tx_pending: TX_RING.len(),
+            rx_bytes: rx_bytes_counter(port).load(Ordering::Relaxed),
+            tx_bytes: tx_bytes_counter(port).load(Ordering::Relaxed),
+            rx_overflows: rx_overflow_counter(port).load(Ordering::Relaxed),
+            tx_overflows: tx_overflow_counter(port).load(Ordering::Relaxed),
+            rx_errors: rx_error_counter(port).load(Ordering::Relaxed),
+            tx_errors: tx_error_counter(port).load(Ordering::Relaxed),
+            tx_recovers: tx_recover_counter(port).load(Ordering::Relaxed),
+            rx_pending: rx_len(port),
+            tx_pending: tx_len(port),
         }
     }
 
-    fn handle_uart_irq(base: usize) {
+    pub fn app_is_ready() -> bool {
+        is_ready(UartRole::AppUart)
+    }
+
+    pub fn app_wait_for_rx(timeout_ms: Option<u32>) -> Result<(), EventError> {
+        wait_for_rx(UartRole::AppUart, timeout_ms)
+    }
+
+    pub fn app_clear_rx_event() {
+        clear_rx_event(UartRole::AppUart);
+    }
+
+    pub fn app_read_byte() -> Option<u8> {
+        read_byte(UartRole::AppUart)
+    }
+
+    pub fn app_wait_for_tx(timeout_ms: Option<u32>) -> Result<(), EventError> {
+        wait_for_tx(UartRole::AppUart, timeout_ms)
+    }
+
+    pub fn app_clear_tx_event() {
+        clear_tx_event(UartRole::AppUart);
+    }
+
+    pub fn app_enqueue_tx_bytes(bytes: &[u8]) -> usize {
+        enqueue_tx_bytes(UartRole::AppUart, bytes)
+    }
+
+    pub fn app_drain_tx() -> usize {
+        drain_tx(UartRole::AppUart)
+    }
+
+    pub fn app_stats() -> UartStats {
+        stats(UartRole::AppUart)
+    }
+
+    fn handle_uart_irq(port: Port) {
         let mut received = false;
+        let base = port_base(port);
 
         loop {
             let status = unsafe { sr(base).read_volatile() };
@@ -553,7 +786,7 @@ pub mod uart {
                 // Clear sticky error flags even if no pending payload remains.
                 if has_error {
                     let _ = unsafe { dr(base).read_volatile() };
-                    RX_ERRORS.fetch_add(1, Ordering::Relaxed);
+                    rx_error_counter(port).fetch_add(1, Ordering::Relaxed);
                     continue;
                 }
                 break;
@@ -561,37 +794,34 @@ pub mod uart {
 
             let byte = unsafe { dr(base).read_volatile() as u8 };
             if has_error {
-                RX_ERRORS.fetch_add(1, Ordering::Relaxed);
+                rx_error_counter(port).fetch_add(1, Ordering::Relaxed);
             }
 
-            if RX_RING.push_from_isr(byte).is_ok() {
-                RX_BYTES.fetch_add(1, Ordering::Relaxed);
+            let pushed = match port {
+                Port::App => app_rx_ring().push_from_isr(byte).is_ok(),
+                Port::Cnc => cnc_rx_ring().push_from_isr(byte).is_ok(),
+            };
+            if pushed {
+                rx_bytes_counter(port).fetch_add(1, Ordering::Relaxed);
                 received = true;
             } else {
-                RX_OVERFLOWS.fetch_add(1, Ordering::Relaxed);
+                rx_overflow_counter(port).fetch_add(1, Ordering::Relaxed);
             }
         }
 
         if received {
-            let _ = RX_EVENT.set();
+            let _ = rx_event(port).set();
         }
     }
 
     #[interrupt]
     fn USART1() {
-        handle_uart_irq(USART1_BASE);
-    }
-
-    #[interrupt]
-    fn USART2() {
-        #[cfg(feature = "uart-probe")]
-        handle_uart_irq(USART2_BASE);
+        handle_uart_irq(Port::App);
     }
 
     #[interrupt]
     fn USART3() {
-        #[cfg(feature = "uart-probe")]
-        handle_uart_irq(USART3_BASE);
+        handle_uart_irq(Port::Cnc);
     }
 }
 

@@ -1,0 +1,1265 @@
+ir_version: "0.2"
+
+metadata:
+  id: "f103rct6_generic_ir"
+  name: "STM32F103RCT6 Generic Board Adaptation IR"
+  owner: "cortexos"
+  updated: "2026-06-04"
+  status: "hardware_verified_rct6"
+  description: "Intermediate representation for the hardware-tested STM32F103RCT6 CortexOS board profile. The older C8T6/Bluepill profile is compile-only and is not represented as the verified target here."
+
+target:
+  board_id: "f103rct6-generic"
+  board_revision: "unknown"
+  mcu_id: "stm32f103rct6"
+  rtos_id: "cortexos"
+  rtos_version: "0.1"
+  backend: "custom"
+  cargo_feature: "board-f103rct6-generic"
+  target_triple: "thumbv7m-none-eabi"
+
+workspace:
+  root_env: "CORTEXOS_ROOT"
+  path_style: "repo_relative"
+
+sources:
+  stm32f103rct6_datasheet:
+    type: "datasheet"
+    title: "STM32F103xC datasheet"
+    role: "canonical_hardware_source"
+    status: "not_yet_attached"
+    hash_required: false
+    hash: null
+
+  stm32f1_reference_manual:
+    type: "reference_manual"
+    title: "STM32F10xxx reference manual RM0008"
+    role: "canonical_register_source"
+    status: "not_yet_attached"
+    hash_required: false
+    hash: null
+
+  board_spec:
+    type: "local_json"
+    title: "scripts/config/board_specs.json"
+    version: "schema_version=1"
+    role: "bootstrap_source_and_validation_target"
+    trust_level: "project_artifact"
+    hash_required: false
+    hash: null
+    used_for:
+      - "board identity"
+      - "MCU"
+      - "memory"
+      - "UART routes"
+      - "controls"
+      - "capabilities"
+
+  board_profile:
+    type: "local_json"
+    title: "scripts/config/board_profiles.json"
+    version: "git:HEAD"
+    role: "bootstrap_source_and_validation_target"
+    trust_level: "project_artifact"
+    hash_required: false
+    hash: null
+    used_for:
+      - "Cargo feature"
+      - "probe-rs chip selector"
+      - "target triple"
+      - "serial baud defaults"
+      - "smoke and soak defaults"
+
+  linker_script:
+    type: "local_file"
+    title: "memory/f103rct6-generic.x"
+    version: "git:HEAD"
+    role: "bootstrap_source_and_validation_target"
+    trust_level: "project_artifact"
+    hash_required: false
+    hash: null
+    used_for:
+      - "flash origin and length"
+      - "RAM origin and length"
+      - "stack start"
+
+  bsp_uart:
+    type: "local_rust"
+    title: "src/bsp/f103c8_bluepill.rs"
+    version: "git:HEAD"
+    role: "bootstrap_source_and_validation_target"
+    trust_level: "project_artifact"
+    hash_required: false
+    hash: null
+    used_for:
+      - "USART1 AppUart"
+      - "USART3 CncUart"
+      - "GPIO and PWM routes"
+      - "clock assumptions"
+
+  cargo_features:
+    type: "local_toml"
+    title: "Cargo.toml"
+    version: "git:HEAD"
+    role: "validation_target"
+    trust_level: "project_artifact"
+    hash_required: false
+    hash: null
+    used_for:
+      - "board feature"
+      - "optional HAL dependencies"
+      - "bench and uart-probe features"
+
+hardware:
+  mcu:
+    vendor: "st"
+    family: "stm32f1"
+    part: "stm32f103rct6"
+    probe_rs_chip: "STM32F103RC"
+    arch: "armv7-m"
+    core: "cortex-m3"
+    fpu: "none"
+    endian: "little"
+    evidence:
+      - "scripts/config/board_profiles.json:f103rct6-generic.chip"
+      - "scripts/config/board_specs.json:f103rct6-generic.chip"
+
+  memories:
+    flash0:
+      type: "flash"
+      origin: "0x08000000"
+      size: "256KiB"
+      erase_block: "unknown"
+      executable_by_hardware: true
+      code_sections_allowed: true
+      writable: false
+      evidence:
+        - source: "memory/f103rct6-generic.x"
+          role: "project_linker_script"
+          trust_level: "derived_from_existing_project"
+          canonical_source_missing: true
+          canonical_source_candidates:
+            - "STM32F103xC datasheet"
+            - "STM32F10xxx reference manual RM0008"
+            - "CMSIS device description / PAC metadata"
+
+    sram0:
+      type: "ram"
+      origin: "0x20000000"
+      size: "48KiB"
+      executable_by_hardware: true
+      code_sections_allowed: false
+      writable: true
+      evidence:
+        - source: "memory/f103rct6-generic.x"
+          role: "project_linker_script"
+          trust_level: "derived_from_existing_project"
+          canonical_source_missing: true
+          canonical_source_candidates:
+            - "STM32F103xC datasheet"
+            - "STM32F10xxx reference manual RM0008"
+            - "CMSIS device description / PAC metadata"
+
+  clocks:
+    hsi:
+      type: "oscillator"
+      frequency: "8MHz"
+
+    sysclk:
+      type: "system_clock"
+      source: "hsi"
+      frequency: "8MHz"
+      notes: "Current BSP keeps the F103 profile on reset-default HSI; it does not configure 72MHz PLL."
+
+    apb1:
+      type: "bus_clock"
+      source: "sysclk"
+      frequency: "8MHz"
+      notes: "Current BSP uses the reset-default clock tree assumption for USART3 BRR."
+
+    apb2:
+      type: "bus_clock"
+      source: "sysclk"
+      frequency: "8MHz"
+      notes: "Current BSP uses the reset-default clock tree assumption for USART1/TIM1/SysTick."
+
+    cortex_systick_clock:
+      type: "core_clock"
+      source: "sysclk"
+      frequency: "8MHz"
+
+  interrupts:
+    usart1_irq:
+      name: "USART1"
+      number: 37
+      priority_range: [0, 15]
+
+    usart3_irq:
+      name: "USART3"
+      number: 39
+      priority_range: [0, 15]
+
+    systick_irq:
+      name: "SysTick"
+      type: "cortex_exception"
+      number: -1
+      priority_range: [0, 15]
+
+  pins:
+    PA1:
+      port: "A"
+      number: 1
+      functions:
+        - "gpio_led_optional"
+
+    PA8:
+      port: "A"
+      number: 8
+      functions:
+        - "tim1_ch1_pwm"
+        - "gpio"
+
+    PA9:
+      port: "A"
+      number: 9
+      functions:
+        - "usart1_tx"
+        - "gpio"
+
+    PA10:
+      port: "A"
+      number: 10
+      functions:
+        - "usart1_rx"
+        - "gpio"
+
+    PA13:
+      port: "A"
+      number: 13
+      functions:
+        - "swdio"
+        - "jtms"
+      reserved_for: "debug_swd"
+
+    PA14:
+      port: "A"
+      number: 14
+      functions:
+        - "swclk"
+        - "jtck"
+      reserved_for: "debug_swd"
+
+    PB10:
+      port: "B"
+      number: 10
+      functions:
+        - "usart3_tx"
+        - "gpio"
+
+    PB11:
+      port: "B"
+      number: 11
+      functions:
+        - "usart3_rx"
+        - "gpio"
+
+    PC13:
+      port: "C"
+      number: 13
+      functions:
+        - "gpio_led"
+
+  peripherals:
+    gpioa:
+      class: "gpio"
+      compatible: "stm32-gpio"
+      base_address: "0x40010800"
+      clock: "apb2"
+      pins:
+        - "PA1"
+        - "PA8"
+        - "PA9"
+        - "PA10"
+        - "PA13"
+        - "PA14"
+      supports:
+        - "gpio_input"
+        - "gpio_output"
+        - "alternate_function"
+      evidence:
+        - "src/bsp/f103c8_bluepill.rs:GPIOA_CRL"
+        - "src/bsp/f103c8_bluepill.rs:GPIOA_CRH"
+
+    gpiob:
+      class: "gpio"
+      compatible: "stm32-gpio"
+      base_address: "0x40010C00"
+      clock: "apb2"
+      pins:
+        - "PB10"
+        - "PB11"
+      supports:
+        - "gpio_input"
+        - "gpio_output"
+        - "alternate_function"
+      evidence:
+        - "src/bsp/f103c8_bluepill.rs:GPIOB_CRH"
+
+    gpioc:
+      class: "gpio"
+      compatible: "stm32-gpio"
+      base_address: "0x40011000"
+      clock: "apb2"
+      pins:
+        - "PC13"
+      supports:
+        - "gpio_output"
+      evidence:
+        - "src/bsp/f103c8_bluepill.rs:GPIOC_CRH"
+
+    usart1:
+      class: "usart"
+      compatible: "stm32-usart"
+      base_address: "0x40013800"
+      irq: "usart1_irq"
+      clock: "apb2"
+      pins:
+        tx: "PA9"
+        rx: "PA10"
+      baudrate: 19200
+      role: "AppUart"
+      supports:
+        - "tx"
+        - "rx"
+        - "interrupt_rx"
+      evidence:
+        - "src/bsp/f103c8_bluepill.rs:USART1_BRR_19200_AT_8MHZ"
+
+    usart3:
+      class: "usart"
+      compatible: "stm32-usart"
+      base_address: "0x40004800"
+      irq: "usart3_irq"
+      clock: "apb1"
+      pins:
+        tx: "PB10"
+        rx: "PB11"
+      baudrate: 115200
+      role: "CncUart"
+      supports:
+        - "tx"
+        - "rx"
+        - "interrupt_rx"
+      evidence:
+        - "src/bsp/f103c8_bluepill.rs:USART3_BRR_115200_AT_8MHZ"
+
+    tim1_ch1:
+      class: "pwm_timer"
+      compatible: "stm32-tim1-pwm"
+      base_address: "0x40012C00"
+      clock: "apb2"
+      pin: "PA8"
+      supports:
+        - "pwm_output"
+      evidence:
+        - "src/bsp/f103c8_bluepill.rs:TIM1_CCR1"
+
+    systick:
+      class: "timer"
+      compatible: "cortex-m-systick"
+      clock: "cortex_systick_clock"
+      irq: "systick_irq"
+      supports:
+        - "periodic_tick"
+      evidence:
+        - "src/main.rs:SYST.set_reload(sysclk_hz / 1000 - 1)"
+
+board:
+  identity:
+    vendor: "custom"
+    name: "f103rct6-generic"
+    revision: "unknown"
+    hardware_validation: "tested"
+    notes: "The BSP module name is historically f103c8_bluepill.rs, but the hardware-tested F103 profile is f103rct6-generic."
+
+  routes:
+    app_uart_to_host_serial:
+      type: "serial_route"
+      device: "usart1"
+      tx_pin: "PA9"
+      rx_pin: "PA10"
+      host_side: "usb_ttl_adapter"
+      baudrate: 19200
+      observability:
+        device_to_host: true
+        host_to_device: true
+        fixture: "manual_usb_ttl_adapter"
+        ci_visible: false
+      notes: "Default AppUart route for host smoke/soak."
+      evidence:
+        - "scripts/config/board_specs.json:f103rct6-generic.uart.app"
+
+    cnc_uart_external_link:
+      type: "serial_route"
+      device: "usart3"
+      tx_pin: "PB10"
+      rx_pin: "PB11"
+      host_side: "external_grbl_or_pc_bridge"
+      baudrate: 115200
+      observability:
+        device_to_host: true
+        host_to_device: true
+        fixture: "external_grbl_or_pc_bridge"
+        ci_visible: false
+      notes: "Optional direct external link used by the CNC bridge runtime on the verified RCT6 profile."
+      evidence:
+        - "scripts/config/board_specs.json:f103rct6-generic.uart.external_link"
+
+  debug:
+    default_probe: "stlink"
+    default_runner: "probe-rs"
+    interfaces:
+      swd:
+        pins:
+          swclk: "PA14"
+          swdio: "PA13"
+    runners:
+      probe-rs:
+        status: "supported"
+      openocd:
+        status: "not_claimed"
+      pyocd:
+        status: "not_claimed"
+
+  boot:
+    boot_mode: "internal_flash"
+    vector_table_origin: "0x08000000"
+    bootloader:
+      present: false
+      reserved_region: null
+
+  user_io:
+    led0:
+      type: "gpio_led"
+      pin: "PC13"
+      active_level: "low"
+      used_by_tests:
+        - "led_command"
+
+    led1_optional:
+      type: "gpio_led"
+      pin: "PA1"
+      active_level: "high"
+      optional: true
+
+    pwm0:
+      type: "pwm"
+      peripheral: "tim1_ch1"
+      channel: 1
+      pin: "PA8"
+      used_by_tests:
+        - "pwm_command"
+
+fixtures:
+  manual_usb_ttl_adapter:
+    type: "serial_adapter"
+    role: "manual_host_serial"
+    route: "app_uart_to_host_serial"
+    ci_visible: false
+    notes: "Local manual HIL fixture used for default app smoke, soak, and command-path tests."
+
+  external_grbl_or_pc_bridge:
+    type: "external_serial_fixture"
+    role: "cnc_bridge_peer"
+    route: "cnc_uart_external_link"
+    ci_visible: false
+    notes: "External GRBL controller or PC bridge required for CNC bridge tests."
+
+rtos:
+  assumptions:
+    privilege_mode: "privileged_only"
+    uses_mpu: false
+    scheduler_tick_hz: 1000
+    interrupt_stack: "shared"
+    libc: "none_no_std"
+    allocator: "none"
+
+  memory_policy:
+    code_region: "flash0"
+    data_region: "sram0"
+    allow_text_in_ram: false
+    validation_scope:
+      - "flash_region_matches_linker"
+      - "ram_region_matches_linker"
+      - "heap_disabled"
+      - "vector_table_origin_matches_boot"
+      # not yet:
+      # - "task_stack_budget"
+      # - "map_file_section_boundary"
+      # - "runtime_free_ram_budget"
+
+    sections:
+      isr_vector:
+        region: "flash0"
+        placement: "start"
+        alignment: "256B"
+
+      text:
+        region: "flash0"
+
+      rodata:
+        region: "flash0"
+
+      data:
+        load_region: "flash0"
+        run_region: "sram0"
+
+      bss:
+        region: "sram0"
+
+      uninit:
+        region: "sram0"
+        optional: true
+
+    stack:
+      model: "static_task_stacks_plus_msp"
+      region: "sram0"
+      alignment: "8B"
+      notes: "Task stack sizes are configured in src/main.rs; linker exposes _stack_start at RAM end."
+
+    heap:
+      used: false
+      size: "0B"
+
+    minimum_free_ram:
+      size: "unknown"
+
+  services:
+    console:
+      type: "serial_console"
+      required: true
+      selected_device: "usart1"
+      baudrate: 19200
+      mode: "interrupt_rx_buffered_tx"
+      requires:
+        device_supports:
+          - "tx"
+          - "rx"
+          - "interrupt_rx"
+        route: "app_uart_to_host_serial"
+        driver: "stm32_usart"
+        clock: "apb2"
+        feature: "console"
+      observable: true
+
+    cnc_link:
+      type: "external_serial_link"
+      required_for_runtime: true
+      required_for_tests: false
+      selected_device: "usart3"
+      baudrate: 115200
+      mode: "interrupt_rx_buffered_tx"
+      external_fixture_required_for_tests: true
+      requires:
+        device_supports:
+          - "tx"
+          - "rx"
+          - "interrupt_rx"
+        route: "cnc_uart_external_link"
+        driver: "stm32_usart"
+        clock: "apb1"
+        feature: "cnc_link"
+
+    system_timer:
+      type: "periodic_tick"
+      required: true
+      selected_device: "systick"
+      tick_hz: 1000
+      requires:
+        device_supports:
+          - "periodic_tick"
+        driver: "cortex_m_systick"
+        clock: "cortex_systick_clock"
+        feature: "systick"
+
+    panic_output:
+      type: "panic_halt"
+      selected_device: null
+      notes: "panic-halt is configured; panic text output is not claimed."
+
+    logging:
+      type: "console_log"
+      selected_device: "usart1"
+      depends_on:
+        - "console"
+
+  drivers:
+    stm32_usart:
+      class: "uart_driver"
+      supports:
+        compatible:
+          - "stm32-usart"
+        modes:
+          - "interrupt_rx"
+          - "buffered_tx"
+      required_cargo_features:
+        - "board-f103rct6-generic"
+      required_dependencies:
+        - "stm32f1"
+      required_cfg:
+        - "thumbv7m-none-eabi"
+
+    cortex_m_systick:
+      class: "timer_driver"
+      supports:
+        compatible:
+          - "cortex-m-systick"
+      required_dependencies:
+        - "cortex-m"
+      required_cfg:
+        - "thumbv7m-none-eabi"
+
+    stm32_gpio:
+      class: "gpio_driver"
+      supports:
+        compatible:
+          - "stm32-gpio"
+        modes:
+          - "gpio_input"
+          - "gpio_output"
+          - "alternate_function"
+      required_cargo_features:
+        - "board-f103rct6-generic"
+      required_dependencies:
+        - "stm32f1"
+      required_cfg:
+        - "thumbv7m-none-eabi"
+
+    tim1_pwm:
+      class: "pwm_driver"
+      supports:
+        compatible:
+          - "stm32-tim1-pwm"
+      required_cargo_features:
+        - "board-f103rct6-generic"
+      required_dependencies:
+        - "stm32f1"
+      required_cfg:
+        - "thumbv7m-none-eabi"
+
+features:
+  cargo:
+    board_feature: "board-f103rct6-generic"
+    dependency_features:
+      - "dep:stm32f1"
+    optional_features:
+      - "bench"
+      - "uart-probe"
+
+  uart:
+    enabled: true
+    requires:
+      - "driver.stm32_usart"
+
+  console:
+    enabled: true
+    requires:
+      - "feature.uart"
+      - "service.console"
+
+  cnc_link:
+    enabled: true
+    requires:
+      - "feature.uart"
+      - "service.cnc_link"
+
+  systick:
+    enabled: true
+    requires:
+      - "service.system_timer"
+
+  gpio:
+    enabled: true
+    requires:
+      - "driver.stm32_gpio"
+
+  led:
+    enabled: true
+    requires:
+      - "feature.gpio"
+      - "board.user_io.led0"
+
+  shell:
+    enabled: false
+
+  pwm:
+    enabled: true
+    requires:
+      - "driver.tim1_pwm"
+
+  uart_probe:
+    enabled: false
+    kind: "build_mode"
+    cargo_feature: "uart-probe"
+    requires:
+      - "feature.uart"
+
+  bench:
+    enabled: false
+    kind: "build_mode"
+    cargo_feature: "bench"
+    supported: false
+    reason: "Unsupported on F103 in this stage."
+
+profiles:
+  default:
+    description: "Default hardware-tested profile for STM32F103RCT6."
+    board_profile: "f103rct6-generic"
+    features:
+      uart: true
+      console: true
+      cnc_link: true
+      systick: true
+      gpio: true
+      led: true
+      shell: false
+      pwm: true
+
+    fixtures:
+      - "manual_usb_ttl_adapter"
+
+    service_binding:
+      console: "usart1"
+      cnc_link: "usart3"
+      system_timer: "systick"
+
+    memory_profile:
+      flash_size: "256KiB"
+      ram_size: "48KiB"
+      linker_script: "memory/f103rct6-generic.x"
+
+    runner_profile:
+      default_runner: "probe-rs"
+      chip: "STM32F103RC"
+      probe_protocol: "swd"
+      app_serial_baudrate: 19200
+      cnc_serial_baudrate: 115200
+
+  uart_probe:
+    extends: "default"
+    description: "Build profile for UART probe firmware."
+    features:
+      uart_probe: true
+
+  bench:
+    extends: "default"
+    description: "Bench profile is declared for matrix completeness but unsupported on F103 in this stage."
+    features:
+      bench: false
+
+  cnc_test:
+    extends: "default"
+    description: "Profile for CNC bridge tests that require an external GRBL or PC bridge fixture."
+    fixtures:
+      - "external_grbl_or_pc_bridge"
+    features:
+      cnc_link: true
+    test_enables:
+      cnc_bridge: true
+
+artifacts:
+  linker_script:
+    path: "memory/f103rct6-generic.x"
+    kind: "linker_memory"
+    generated: false
+    semantic_sources:
+      - "hardware.memories.flash0"
+      - "hardware.memories.sram0"
+      - "rtos.memory_policy.sections"
+      - "board.boot"
+      - "profiles.default.memory_profile"
+    validator:
+      rules:
+        - "memory.flash_matches_linker"
+        - "memory.ram_matches_linker"
+        - "memory.vector_table_matches_boot_origin"
+        - "memory.bootloader_region_not_overlapped"
+
+  board_profile:
+    path: "scripts/config/board_profiles.json"
+    kind: "board_profile"
+    generated: false
+    entry: "f103rct6-generic"
+    semantic_sources:
+      - "target.cargo_feature"
+      - "target.target_triple"
+      - "hardware.mcu.probe_rs_chip"
+      - "rtos.services.console.baudrate"
+      - "profiles.default.runner_profile"
+    validator:
+      rules:
+        - "board_feature_matches_profile"
+        - "app_uart_baud_matches_profile"
+        - "runner_chip_matches_profile"
+
+  board_spec:
+    path: "scripts/config/board_specs.json"
+    kind: "board_spec"
+    generated: false
+    entry: "f103rct6-generic"
+    semantic_sources:
+      - "target"
+      - "hardware.mcu"
+      - "hardware.memories"
+      - "board.routes"
+      - "board.user_io"
+      - "features"
+      - "capability_expectations"
+    validator:
+      rules:
+        - "board_feature_matches_profile"
+        - "memory.flash_matches_linker"
+        - "memory.ram_matches_linker"
+        - "memory.vector_table_matches_boot_origin"
+        - "hardware_required_not_compile_only"
+
+  bsp_uart:
+    path: "src/bsp/f103c8_bluepill.rs"
+    kind: "bsp_binding"
+    generated: false
+    semantic_sources:
+      - "hardware.clocks"
+      - "hardware.interrupts"
+      - "hardware.pins"
+      - "hardware.peripherals.gpioa"
+      - "hardware.peripherals.gpiob"
+      - "hardware.peripherals.gpioc"
+      - "hardware.peripherals.usart1"
+      - "hardware.peripherals.usart3"
+      - "hardware.peripherals.tim1_ch1"
+      - "board.routes"
+      - "rtos.services.console"
+      - "rtos.services.cnc_link"
+    validator:
+      rules:
+        - "console_device_matches_bsp"
+        - "console_baudrate_matches_bsp"
+        - "cnc_device_matches_bsp"
+        - "cnc_baudrate_matches_bsp"
+        - "uart_route_pins_match_peripheral_pins"
+        - "usart1_clock_matches_brr_assumption"
+        - "usart3_clock_matches_brr_assumption"
+        - "systick_reload_matches_sysclk"
+        - "pwm_device_matches_bsp"
+        - "pwm_pin_matches_bsp"
+        - "app_uart_baud_matches_profile"
+        - "hardware_required_not_compile_only"
+    notes: "Historical module name; reused by f103rct6-generic."
+
+  feature_config:
+    path: "Cargo.toml"
+    kind: "cargo_feature_config"
+    generated: false
+    feature: "board-f103rct6-generic"
+    semantic_sources:
+      - "target.cargo_feature"
+      - "features.cargo"
+      - "rtos.drivers"
+    validator:
+      rules:
+        - "board_feature_matches_profile"
+
+reports:
+  onboarding_test_manifest:
+    kind: "board_test_manifest_report"
+    generated: true
+    generated_by: "scripts/board/validate_board_specs.ps1 -Board f103rct6-generic -EmitReport"
+    path_pattern: "runs/board_onboarding/*/board_test_manifest.json"
+    generated_in_repo_root: false
+    semantic_sources:
+      - "tests"
+      - "capability_expectations"
+      - "features"
+      - "profiles"
+    validator:
+      rules:
+        - "hardware_required_not_compile_only"
+
+tests:
+  uart_ping:
+    type: "app_uart_command"
+    description: "Send PING over AppUart and expect PONG."
+    execution:
+      mode: "manual_hil"
+      ci_visible: false
+    requires:
+      capabilities:
+        - "console.serial_text_io"
+        - "runner.flash"
+        - "observation.serial_rx_tx"
+      features:
+        - "console"
+        - "uart"
+      fixtures:
+        - "manual_usb_ttl_adapter"
+    command:
+      send: "PING"
+      expect: "PONG"
+      timeout_ms: 10000
+    applicable_profiles:
+      - "default"
+
+  boot_smoke:
+    type: "hil_smoke"
+    description: "Verify boot banner and default app command path."
+    execution:
+      mode: "manual_hil"
+      ci_visible: false
+    requires:
+      capabilities:
+        - "runner.flash"
+        - "observation.console_output"
+      features:
+        - "console"
+      fixtures:
+        - "manual_usb_ttl_adapter"
+    command:
+      expect:
+        - "boot ok"
+        - "app tasks created"
+      timeout_ms: 10000
+    applicable_profiles:
+      - "default"
+
+  default_app_soak:
+    type: "hil_soak"
+    description: "Run default app command loop and check health counters."
+    execution:
+      mode: "manual_hil"
+      ci_visible: false
+    requires:
+      capabilities:
+        - "console.serial_text_io"
+        - "runner.flash"
+        - "observation.serial_rx_tx"
+      features:
+        - "console"
+        - "uart"
+      fixtures:
+        - "manual_usb_ttl_adapter"
+    command:
+      script: "scripts/test/soak_default_app.ps1"
+      duration_sec: 3600
+    applicable_profiles:
+      - "default"
+
+  cnc_bridge:
+    type: "hil_bridge"
+    description: "Use USART3 external link for CNC bridge runtime on the verified RCT6 board."
+    execution:
+      mode: "manual_hil"
+      ci_visible: false
+    requires:
+      capabilities:
+        - "runner.flash"
+        - "cnc.external_serial_link"
+        - "console.serial_text_io"
+        - "observation.cnc_serial_rx_tx"
+      features:
+        - "cnc_link"
+      fixtures:
+        - "manual_usb_ttl_adapter"
+        - "external_grbl_or_pc_bridge"
+    applicable_profiles:
+      - "cnc_test"
+
+  led_command:
+    type: "app_uart_command"
+    description: "Send LED TOGGLE over AppUart and expect the default app to accept the command."
+    execution:
+      mode: "manual_hil"
+      ci_visible: false
+    requires:
+      capabilities:
+        - "console.serial_text_io"
+        - "runner.flash"
+        - "observation.serial_rx_tx"
+        - "app_command.led_control"
+      features:
+        - "console"
+        - "uart"
+        - "led"
+      fixtures:
+        - "manual_usb_ttl_adapter"
+    command:
+      send: "LED TOGGLE"
+      expect: "OK"
+      timeout_ms: 10000
+    applicable_profiles:
+      - "default"
+
+  pwm_command:
+    type: "app_uart_command"
+    description: "Send PWM 50 over AppUart and expect the default app to accept the command."
+    execution:
+      mode: "manual_hil"
+      ci_visible: false
+    requires:
+      capabilities:
+        - "console.serial_text_io"
+        - "runner.flash"
+        - "observation.serial_rx_tx"
+        - "app_command.pwm_control"
+      features:
+        - "console"
+        - "uart"
+        - "pwm"
+      fixtures:
+        - "manual_usb_ttl_adapter"
+    command:
+      send: "PWM 50"
+      expect: "OK"
+      timeout_ms: 10000
+    applicable_profiles:
+      - "default"
+
+constraints:
+  memory:
+    - id: "memory.flash_matches_linker"
+      severity: "error"
+      description: "flash0 must match memory/f103rct6-generic.x FLASH origin and length."
+
+    - id: "memory.ram_matches_linker"
+      severity: "error"
+      description: "sram0 must match memory/f103rct6-generic.x RAM origin and length."
+
+    - id: "memory.vector_table_matches_boot_origin"
+      severity: "error"
+      description: "linker vector table origin must match board.boot.vector_table_origin."
+
+    - id: "memory.bootloader_region_not_overlapped"
+      severity: "error"
+      enabled_if: "board.boot.bootloader.present == true"
+      description: "linker FLASH region must not overlap a reserved bootloader region."
+
+  binding:
+    - id: "board_feature_matches_profile"
+      severity: "error"
+      description: "target.cargo_feature must match board_profiles.json entry feature."
+
+    - id: "app_uart_baud_matches_profile"
+      severity: "error"
+      description: "console baudrate must match f103rct6-generic board profile baud."
+
+    - id: "console_device_matches_bsp"
+      severity: "error"
+      description: "rtos.services.console.selected_device must match the BSP AppUart binding."
+
+    - id: "console_baudrate_matches_bsp"
+      severity: "error"
+      description: "rtos.services.console.baudrate must match the USART1 BRR assumption in the BSP."
+
+    - id: "cnc_device_matches_bsp"
+      severity: "error"
+      description: "rtos.services.cnc_link.selected_device must match the BSP CncUart binding."
+
+    - id: "cnc_baudrate_matches_bsp"
+      severity: "error"
+      description: "rtos.services.cnc_link.baudrate must match the USART3 BRR assumption in the BSP."
+
+    - id: "uart_route_pins_match_peripheral_pins"
+      severity: "error"
+      description: "Board UART route pins must match the selected USART peripheral pins."
+
+    - id: "usart1_clock_matches_brr_assumption"
+      severity: "error"
+      description: "USART1 clock must match the BSP BRR constant assumption."
+
+    - id: "usart3_clock_matches_brr_assumption"
+      severity: "error"
+      description: "USART3 clock must match the BSP BRR constant assumption."
+
+    - id: "systick_reload_matches_sysclk"
+      severity: "error"
+      description: "SysTick reload math must match hardware.clocks.sysclk."
+
+    - id: "pwm_device_matches_bsp"
+      severity: "error"
+      description: "PWM capability must match the BSP TIM1_CH1 binding."
+
+    - id: "pwm_pin_matches_bsp"
+      severity: "error"
+      description: "PWM board pin must match the BSP TIM1_CH1 pin."
+
+  test:
+    - id: "hardware_required_not_compile_only"
+      severity: "warning"
+      description: "HIL tests require real F103RCT6 hardware, not the compile-only C8T6 profile."
+
+    - id: "manual_hil_tests_require_manual_fixtures"
+      severity: "error"
+      description: "Tests with ci_visible=false must declare manual_hil execution and required local fixtures."
+
+  runner:
+    - id: "runner_matches_board_debug_probe"
+      severity: "error"
+      description: "Capability runner.flash must use board.debug.default_probe and board.debug.default_runner."
+
+    - id: "runner_protocol_matches_debug_interface"
+      severity: "error"
+      description: "Runner probe protocol must match board.debug.interfaces."
+
+    - id: "runner_chip_matches_profile"
+      severity: "error"
+      description: "runner chip must match STM32F103RC."
+
+    - id: "runner_flash_region_matches_linker"
+      severity: "error"
+      description: "Runner flash operation must target the same FLASH region described by the linker script."
+
+    - id: "runner_serial_baud_matches_console_route"
+      severity: "error"
+      description: "Runner-side serial settings must match the AppUart route baudrate."
+
+  reference:
+    - id: "selected_device_exists"
+      severity: "error"
+      description: "Every selected_device reference must resolve to hardware.peripherals."
+
+    - id: "route_device_exists"
+      severity: "error"
+      description: "Every board route device must resolve to hardware.peripherals."
+
+    - id: "route_pins_match_peripheral_pins"
+      severity: "error"
+      description: "Every route tx/rx pin must match the selected peripheral pin mapping."
+
+    - id: "service_binding_matches_selected_device"
+      severity: "error"
+      description: "Profile service_binding values must match the corresponding service selected_device."
+
+    - id: "capability_witness_refs_exist"
+      severity: "error"
+      description: "Capability witness references must resolve to services, peripherals, routes, drivers, features, or user_io."
+
+    - id: "test_required_capability_exists"
+      severity: "error"
+      description: "Every test-required capability must exist in capability_expectations."
+
+    - id: "test_applicable_profile_exists"
+      severity: "error"
+      description: "Every applicable profile listed by a test must exist under profiles."
+
+    - id: "profile_feature_refs_exist"
+      severity: "error"
+      description: "Every profile feature key must exist under top-level features."
+
+    - id: "user_io_used_by_tests_exist"
+      severity: "error"
+      description: "Every user_io used_by_tests entry must resolve to tests."
+
+    - id: "fixture_required_by_test_exists_in_profile"
+      severity: "error"
+      description: "Every test-required fixture must be available from its applicable profile or inherited profile."
+
+capability_expectations:
+  console.serial_text_io:
+    expected: true
+    witness:
+      service: "console"
+      device: "usart1"
+      route: "app_uart_to_host_serial"
+      driver: "stm32_usart"
+      feature: "console"
+      baudrate: 19200
+
+  cnc.external_serial_link:
+    expected: true
+    witness:
+      service: "cnc_link"
+      device: "usart3"
+      route: "cnc_uart_external_link"
+      driver: "stm32_usart"
+      baudrate: 115200
+
+  runner.flash:
+    expected: true
+    witness:
+      debug_probe: "stlink"
+      runner: "probe-rs"
+      probe_protocol: "swd"
+      chip: "STM32F103RC"
+      flash_region: "flash0"
+
+  observation.serial_rx_tx:
+    expected: true
+    witness:
+      route: "app_uart_to_host_serial"
+      host_side: "usb_ttl_adapter"
+      fixture: "manual_usb_ttl_adapter"
+      ci_visible: false
+
+  observation.console_output:
+    expected: true
+    witness:
+      route: "app_uart_to_host_serial"
+      host_side: "usb_ttl_adapter"
+      fixture: "manual_usb_ttl_adapter"
+      direction: "device_to_host"
+      baudrate: 19200
+      ci_visible: false
+
+  observation.cnc_serial_rx_tx:
+    expected: true
+    witness:
+      route: "cnc_uart_external_link"
+      host_side: "external_grbl_or_pc_bridge"
+      fixture: "external_grbl_or_pc_bridge"
+      baudrate: 115200
+      ci_visible: false
+
+  app_command.led_control:
+    expected: true
+    witness:
+      command_path: "LED"
+      service: "console"
+      output_capability: "led.output"
+      source: "src/app.rs:handle_led_command"
+
+  app_command.pwm_control:
+    expected: true
+    witness:
+      command_path: "PWM"
+      service: "console"
+      output_capability: "pwm.output"
+      source: "src/app.rs:handle_pwm_command"
+
+  led.output:
+    expected: true
+    witness:
+      kind: "gpio_pin_output"
+      device: "gpioc"
+      board_io: "led0"
+      pin: "PC13"
+      active_level: "low"
+      driver: "stm32_gpio"
+      feature: "led"
+
+  pwm.output:
+    expected: true
+    witness:
+      board_io: "pwm0"
+      device: "tim1_ch1"
+      channel: 1
+      pin: "PA8"
+      driver: "tim1_pwm"
+      feature: "pwm"
+
+waivers:
+  - id: "bsp_module_historical_name"
+    applies_to: "artifacts.bsp_uart.path"
+    reason: "The file is named f103c8_bluepill.rs for historical reasons but is reused by f103rct6-generic. This is documented in the BSP source."
+
+  - id: "no_c8t6_hardware_claim"
+    applies_to: "metadata.description"
+    reason: "The C8T6 profile remains compile-only and is not represented as the hardware-tested board in this IR."

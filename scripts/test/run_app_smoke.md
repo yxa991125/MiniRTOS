@@ -8,7 +8,7 @@
 ## 当前支持
 - `f411-nucleo`
 - `f103c8-bluepill`
-- `f103rct6-generic`（脚本别名，便于 `STM32F103RC*` 实板验收）
+- `f103rct6-generic`（独立 `board-f103rct6-generic` profile，便于 `STM32F103RC*` 实板验收）
 
 ## 参数
 - `-Board`：板型名称
@@ -41,4 +41,3 @@
 - `runs/smoke/<timestamp>_<board>/summary.csv`
 - `runs/smoke/<timestamp>_<board>/summary.json`
 - `runs/smoke/<timestamp>_<board>/smoke_meta.json`
-

@@ -6,10 +6,10 @@
 - 串口读取来自 `System.IO.Ports.SerialPort`，不是 `probe-rs` 在转发 UART。
 
 ## 2. 输入前提
-- 已执行：
+- 已执行正式 bench 构建入口：
 
 ```powershell
-cargo build --release --features bench
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build_board.ps1 -Board f411-nucleo -Profile release -Mode bench
 ```
 
 - 板卡已连接，`probe-rs list` 能识别探针。
@@ -24,6 +24,7 @@ cargo build --release --features bench
 | `-Baud` | `115200` | 串口波特率 |
 | `-Runs` | `10` | 连续采集轮数 |
 | `-Speed` | `100` | SWD 速度 |
+| `-Probe` | 空 | 多探针环境下显式指定 `probe-rs --probe` |
 | `-Binary` | `target/thumbv7em-none-eabihf/release/CortexOS` | 固件路径 |
 | `-OutputRoot` | `runs/bench` | 输出目录根路径 |
 | `-ReadTimeoutMs` | `120000` | 单轮读取超时 |
@@ -33,17 +34,17 @@ cargo build --release --features bench
 常用命令：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bench/collect_release_bench.ps1 -Port COM6
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bench/collect_release_bench.ps1 -Port COM6 -Runs 10 -ReadTimeoutMs 180000
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bench/collect_release_bench.ps1 -Port COM6 -Runs 30 -ReadTimeoutMs 180000 -NoFlash
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bench/collect_release_bench.ps1 -Port COM6 -Probe 0483:374b:02290191523200213638414B
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bench/collect_release_bench.ps1 -Port COM6 -Probe 0483:374b:02290191523200213638414B -Runs 10 -ReadTimeoutMs 180000
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bench/collect_release_bench.ps1 -Port COM6 -Probe 0483:374b:02290191523200213638414B -Runs 30 -ReadTimeoutMs 180000 -NoFlash
 ```
 
 推荐的长周期 bench 工作流：
-1. 顺序执行 `cargo build --release --features bench`
+1. 顺序执行 `scripts/build/build_board.ps1 -Board f411-nucleo -Profile release -Mode bench`
 2. 手动执行一次：
 
 ```powershell
-probe-rs download --chip STM32F411RETx --protocol swd --speed 100 --verify target/thumbv7em-none-eabihf/release/CortexOS
+probe-rs download --probe 0483:374b:02290191523200213638414B --chip STM32F411RETx --protocol swd --speed 100 --verify target/thumbv7em-none-eabihf/release/CortexOS
 ```
 
 3. 然后使用 `-NoFlash` 做多轮 reset-only 采集，避免重复烧录拉长测试时间

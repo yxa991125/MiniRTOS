@@ -7,7 +7,7 @@
 ## 当前支持
 - `f411-nucleo`
 - `f103c8-bluepill`
-- `f103rct6-generic`（脚本别名，芯片按 `STM32F103RC` 处理）
+- `f103rct6-generic`（独立 `board-f103rct6-generic` profile，芯片按 `STM32F103RC` 处理）
 
 ## 参数
 - `-Board`：板型名称
@@ -31,4 +31,3 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/flash_board.ps
 
 ## 说明
 - 板配置来自 `scripts/config/board_profiles.json`。
-

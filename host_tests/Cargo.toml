@@ -3,4 +3,11 @@ name = "cortexos-host-tests"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+board-f103c8-bluepill = []
+board-f103rct6-generic = []
+
 [dependencies]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(board_f103)'] }

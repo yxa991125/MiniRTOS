@@ -7,7 +7,7 @@
 ## 当前支持
 - `f411-nucleo`
 - `f103c8-bluepill`
-- `f103rct6-generic`（脚本别名，映射到 `board-f103c8-bluepill` feature）
+- `f103rct6-generic`
 
 ## 参数
 - `-Board`：板型名称，当前支持 `f411-nucleo` / `f103c8-bluepill` / `f103rct6-generic`
@@ -29,6 +29,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build_board.ps
 
 ## 说明
 - 脚本会显式使用 `--no-default-features --features board-*`。
-- `f103rct6-generic` 仅是脚本别名，便于在 `STM32F103RC*` 实板上复用同一 feature 进行验证。
+- `f103rct6-generic` 使用独立 `board-f103rct6-generic` feature 和 `48K RAM` 链接脚本。
+- `f103c8-bluepill` 继续使用保守 `64K Flash / 20K RAM` profile，不承诺承载完整 CNC sender runtime。
 - 板配置来自 `scripts/config/board_profiles.json`，新增板型时优先更新该文件。
 
