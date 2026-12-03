@@ -1,6 +1,7 @@
 use core::cell::RefCell;
 
-use cortex_m::interrupt::{CriticalSection, Mutex, free};
+use cortex_m::interrupt::{CriticalSection, Mutex};
+use crate::task::critical::free;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MsgQueueError {

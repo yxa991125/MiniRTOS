@@ -107,15 +107,44 @@ impl DefaultAppTaskSet {
 
 /// Stable boot-facing registration entry for the default application.
 pub fn register_default_app(stacks: DefaultAppStacks) -> Option<DefaultAppTaskSet> {
-    let cmd_pid = kernel::create_task(app_cmd_task, 0, stacks.cmd, PRIORITY_CMD)?;
-    let rx_pid = kernel::create_task(uart_rx_task, 0, stacks.rx, PRIORITY_RX)?;
-    let tx_pid = kernel::create_task(uart_tx_task, 0, stacks.tx, PRIORITY_TX)?;
-    let health_pid = kernel::create_task(health_task, 0, stacks.health, PRIORITY_HEALTH)?;
+    let cmd_pid = kernel::create_task(kernel::TaskSpec::trusted(
+        app_cmd_task,
+        0,
+        stacks.cmd,
+        PRIORITY_CMD,
+    ))
+    .ok()?;
+    let rx_pid = kernel::create_task(kernel::TaskSpec::trusted(
+        uart_rx_task,
+        0,
+        stacks.rx,
+        PRIORITY_RX,
+    ))
+    .ok()?;
+    let tx_pid = kernel::create_task(kernel::TaskSpec::trusted(
+        uart_tx_task,
+        0,
+        stacks.tx,
+        PRIORITY_TX,
+    ))
+    .ok()?;
+    let health_pid = kernel::create_task(kernel::TaskSpec::trusted(
+        health_task,
+        0,
+        stacks.health,
+        PRIORITY_HEALTH,
+    ))
+    .ok()?;
     #[cfg(feature = "board-f103c8-bluepill")]
     let sender_pid = usize::MAX;
     #[cfg(not(feature = "board-f103c8-bluepill"))]
-    let sender_pid =
-        kernel::create_task(cnc_sender::sender_task, 0, stacks.sender, PRIORITY_SENDER)?;
+    let sender_pid = kernel::create_task(kernel::TaskSpec::trusted(
+        cnc_sender::sender_task,
+        0,
+        stacks.sender,
+        PRIORITY_SENDER,
+    ))
+    .ok()?;
     let _ = kernel::register_task_heartbeat(rx_pid, HEARTBEAT_TIMEOUT_MS);
     let _ = kernel::register_task_heartbeat(cmd_pid, HEARTBEAT_TIMEOUT_MS);
     let _ = kernel::register_task_heartbeat(tx_pid, HEARTBEAT_TIMEOUT_MS);

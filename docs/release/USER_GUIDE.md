@@ -1,5 +1,7 @@
 ﻿# CortexOS 用户与使用者说明文档
 
+> **2026-12-03 状态说明**：本文主要面向多板默认可信 APP（`-Mode app`）与 `bench` 使用场景。若需使用已完成终签的 **F411 原生 MPU 受保护参考配置（`-Mode protected-reference`）** 并了解其架构、配置入口与验收边界，请参阅 [CortexOS v1.0 最终架构与工程状态](../dev/CORTEXOS_V1_ARCHITECTURE_AND_STATUS.md) 与根目录 [README.md](../../README.md)。
+
 ## 1. 文档目的
 本文面向两类读者：
 - 使用当前固件的开发板使用者

@@ -1,0 +1,84 @@
+[package]
+name = "cortexos-qemu-mpu"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = ["mpu", "mpu-probe"]
+mpu = []
+mpu-reference = ["mpu"]
+mpu-probe = ["mpu"]
+normal-abi = ["mpu"]
+joint-load = ["mpu"]
+uart-pressure = ["mpu"]
+queue-pressure = ["mpu"]
+rpc-reply-pressure = ["mpu"]
+rpc-submit-pressure = ["mpu"]
+wait-pressure = ["mpu"]
+output-pressure = ["mpu"]
+reference-pressure = ["mpu-reference"]
+reference-isolation = ["mpu-reference"]
+reference-preflight = ["mpu-reference"]
+reference-authorization = ["mpu-reference"]
+reference-rpc-late = ["mpu-reference"]
+snapshot-context = ["mpu"]
+data-context = ["mpu"]
+data-errors = ["data-context"]
+timing-epoch = []
+mpu-timing = ["mpu", "dep:cortexos-timing-runtime"]
+timing-hooks = ["mpu-timing", "cortexos-timing-runtime/test-io"]
+mpu-reference-timing = ["mpu-reference", "timing-hooks", "cortexos-timing-runtime/reference-mask"]
+mpu-svc-envelope = ["mpu-reference-timing", "cortexos-timing-runtime/svc-envelope"]
+mpu-lse-reference = ["mpu-svc-envelope", "cortexos-timing-runtime/lse-reference"]
+svc-entry-scratch = ["mpu-svc-envelope"]
+mpu-queue-cost = ["mpu-svc-envelope", "cortexos-timing-runtime/queue-cost"]
+
+[[bin]]
+name = "cortexos-qemu-reference"
+path = "src/reference_main.rs"
+required-features = ["mpu-reference"]
+test = false
+bench = false
+
+[[bin]]
+name = "cortexos-qemu-timing-epoch"
+path = "src/timing_epoch_main.rs"
+required-features = ["timing-epoch"]
+test = false
+bench = false
+
+[[bin]]
+name = "cortexos-qemu-data-context"
+path = "src/data_context_main.rs"
+required-features = ["data-context"]
+test = false
+bench = false
+
+[[bin]]
+name = "cortexos-qemu-snapshot-context"
+path = "src/snapshot_context_main.rs"
+required-features = ["snapshot-context"]
+test = false
+bench = false
+
+[[bin]]
+name = "cortexos-qemu-normal-abi"
+path = "src/normal_abi_main.rs"
+required-features = ["normal-abi"]
+test = false
+bench = false
+
+[dependencies]
+cortexos-timing-runtime = { path = "../../src/task/timing_runtime", optional = true }
+cortex-m = { version = "=0.7.7", features = ["critical-section-single-core"] }
+cortex-m-rt = "=0.7.5"
+cortex-m-semihosting = "0.5"
+
+[build-dependencies]
+cc = "=1.2.49"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("bench", "mpu-timing", "board-f411-nucleo", "mpu-rx-latency", "mpu-svc-stages", "mpu-queue-cost-fine"))'] }
+
+[profile.dev.package.cortexos-timing-runtime]
+opt-level = 3

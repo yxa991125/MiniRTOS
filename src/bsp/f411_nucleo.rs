@@ -1,14 +1,15 @@
+#[cfg(not(feature = "mpu"))]
 use core::fmt::Write;
 
 use cortex_m::interrupt::Mutex;
-#[cfg(feature = "bench")]
+#[cfg(any(feature = "bench", feature = "mpu-timing"))]
 use cortex_m::peripheral::{DCB, DWT};
 #[cfg(feature = "bench")]
 use stm32f4xx_hal::rcc::Rcc;
 use stm32f4xx_hal::{
     gpio::{
         Alternate, GpioExt, Output, PushPull,
-        gpioa::{PA2, PA3, PA5, PA9, PA10},
+        gpioa::{PA2, PA3, PA5},
     },
     pac,
     prelude::*,
@@ -16,6 +17,8 @@ use stm32f4xx_hal::{
     serial::{Serial, config::Config as UartConfig},
     timer::PwmExt,
 };
+#[cfg(not(feature = "mpu-reference"))]
+use stm32f4xx_hal::gpio::gpioa::{PA9, PA10};
 
 #[cfg(not(feature = "bench"))]
 use stm32f4xx_hal::timer::PwmChannel as HalPwmChannel;
@@ -25,18 +28,57 @@ use crate::{
     kernel,
 };
 
+#[cfg(feature = "mpu")]
+#[path = "f411_interrupt_policy.rs"]
+mod interrupt_policy;
+#[cfg(feature = "mpu")]
+#[path = "f411_boot_banner.rs"]
+mod boot_banner;
+#[cfg(feature = "mpu-timing")]
+#[path = "f411_timing.rs"]
+mod timing;
+#[cfg(feature = "mpu-lse-reference")]
+#[path = "f411_lse.rs"]
+mod lse;
+#[cfg(feature = "mpu")]
+const _: () = {
+    assert!(pac::NVIC_PRIO_BITS == interrupt_policy::POLICY.implemented_bits);
+    assert!(pac::Interrupt::USART2 as u16 == interrupt_policy::REFERENCE_POLICY.irqs[0].number);
+    assert!(pac::Interrupt::EXTI0 as u16 == interrupt_policy::REFERENCE_POLICY.irqs[1].number);
+    #[cfg(feature = "mpu-lse-reference")]
+    assert!(pac::Interrupt::TIM5 as u16 == interrupt_policy::REFERENCE_POLICY.irqs[2].number);
+    #[cfg(not(feature = "mpu-reference"))]
+    {
+        assert!(pac::Interrupt::USART1 as u16 == interrupt_policy::POLICY.irqs[0].number);
+        assert!(pac::Interrupt::USART2 as u16 == interrupt_policy::POLICY.irqs[1].number);
+    }
+};
+
 pub struct BoardContext {
     reset_reason: kernel::ResetReason,
     sysclk_hz: u32,
-    #[cfg(feature = "bench")]
+    #[cfg(any(feature = "bench", feature = "mpu-timing"))]
     tim2: Option<pac::TIM2>,
     #[cfg(feature = "bench")]
     rcc: Option<Rcc>,
 }
 
+#[cfg(feature = "mpu-timing")]
+pub(crate) fn timing_checkpoint() { timing::on_tick(); }
+#[cfg(feature = "mpu-lse-prepared")]
+pub(crate) fn timing_capture_start() { lse::start_capture(); }
+#[cfg(feature = "mpu-lse-prepared")]
+pub(crate) fn timing_witness_clock_valid() -> bool { timing::witness_clock_valid() }
+
 impl BoardContext {
     pub fn take() -> Option<Self> {
         let dp = pac::Peripherals::take()?;
+        #[cfg(feature = "mpu")]
+        {
+            // Preserve the former reset-value policy explicitly, before either UART is enabled.
+            kernel::configure_irqs(pac::NVIC_PRIO_BITS, interrupt_policy::POLICY.irqs)
+                .expect("invalid protected UART interrupt configuration");
+        }
         let reset_reason = detect_reset_reason(&dp.RCC);
         clear_reset_flags(&dp.RCC);
 
@@ -47,11 +89,15 @@ impl BoardContext {
                 .pclk2(84.MHz()),
         );
         let sysclk_hz = rcc.clocks.sysclk().raw();
+        #[cfg(feature = "mpu-lse-reference")]
+        lse::reserve(dp.TIM5);
 
         let gpioa = dp.GPIOA.split(&mut rcc);
         let tx_pin: PA2<Alternate<7>> = gpioa.pa2.into_alternate::<7>();
         let rx_pin: PA3<Alternate<7>> = gpioa.pa3.into_alternate::<7>();
+        #[cfg(not(feature = "mpu-reference"))]
         let cnc_tx_pin: PA9<Alternate<7>> = gpioa.pa9.into_alternate::<7>();
+        #[cfg(not(feature = "mpu-reference"))]
         let cnc_rx_pin: PA10<Alternate<7>> = gpioa.pa10.into_alternate::<7>();
 
         let _serial = Serial::<_, u8>::new(
@@ -61,7 +107,7 @@ impl BoardContext {
             &mut rcc,
         )
         .unwrap();
-        #[cfg(not(feature = "bench"))]
+        #[cfg(not(any(feature = "bench", feature = "mpu-reference")))]
         let _cnc_serial = Serial::<_, u8>::new(
             dp.USART1,
             (cnc_tx_pin, cnc_rx_pin),
@@ -72,19 +118,21 @@ impl BoardContext {
         #[cfg(not(feature = "bench"))]
         {
             uart::init_app_uart();
+            #[cfg(not(feature = "mpu-reference"))]
             uart::init_cnc_uart();
             controls::register_led(gpioa.pa5.into_push_pull_output());
             let (_, (ch1, ..)) = dp.TIM1.pwm_us(100.micros(), &mut rcc);
             let pwm = PwmChannel::new(ch1.with(gpioa.pa8));
             controls::install_pwm(pwm);
             watchdog::register(dp.IWDG);
+            #[cfg(not(feature = "mpu-timing"))]
             let _ = dp.TIM2;
         }
 
         Some(Self {
             reset_reason,
             sysclk_hz,
-            #[cfg(feature = "bench")]
+            #[cfg(any(feature = "bench", feature = "mpu-timing"))]
             tim2: Some(dp.TIM2),
             #[cfg(feature = "bench")]
             rcc: Some(rcc),
@@ -99,27 +147,55 @@ impl BoardContext {
         self.sysclk_hz
     }
 
+    #[cfg(feature = "mpu-timing")]
+    pub fn init_timing(&mut self, dcb: &mut DCB, dwt: &mut DWT) {
+        // Prepare before the TIM2 epoch starts, so LSE startup cannot stale it.
+        #[cfg(feature = "mpu-lse-prepared")]
+        lse::prepare();
+        let timer = self.tim2.take().expect("F411 TIM2 already taken");
+        timing::initialize(timer, self.sysclk_hz, dcb, dwt)
+            .expect("measurement clock startup failed");
+    }
+
+    #[cfg(feature = "mpu")]
+    pub fn interrupt_policy(&self) -> &'static kernel::InterruptPolicy {
+        &interrupt_policy::POLICY
+    }
+
     pub fn emit_boot_banner(&self) {
-        let mut tx = BootWriter;
         let msp_v = cortex_m::register::msp::read();
         let psp_v = cortex_m::register::psp::read();
         let vtor = unsafe { (*cortex_m::peripheral::SCB::PTR).vtor.read() };
         let pendsv_vec = unsafe { *((vtor as *const u32).add(14)) };
         let systick_vec = unsafe { *((vtor as *const u32).add(15)) };
 
-        let _ = writeln!(tx, "boot ok (F411)");
-        let _ = writeln!(tx, "reset={}", self.reset_reason.as_str());
-        let _ = writeln!(
-            tx,
-            "MSP=0x{:08x} PSP=0x{:08x} VTOR=0x{:08x}",
-            msp_v, psp_v, vtor
-        );
-        let _ = writeln!(
-            tx,
-            "VEC PendSV=0x{:08x} SysTick=0x{:08x}",
-            pendsv_vec, systick_vec
-        );
-        let _ = writeln!(tx, "cpu={}Hz", self.sysclk_hz);
+        #[cfg(feature = "mpu")]
+        {
+            let banner = boot_banner::render(self.reset_reason.as_str(), boot_banner::Snapshot {
+                msp: msp_v, psp: psp_v, vtor, pendsv: pendsv_vec, systick: systick_vec,
+                cpu_hz: self.sysclk_hz,
+            }).expect("invalid fixed boot reset label");
+            // Terminate any receiver fragment left across reset before the banner.
+            crate::platform::uart::boot_write_bytes(boot_banner::RECORD_BOUNDARY);
+            crate::platform::uart::boot_write_bytes(banner.as_bytes());
+        }
+        #[cfg(not(feature = "mpu"))]
+        {
+            let mut tx = BootWriter;
+            let _ = writeln!(tx, "boot ok (F411)");
+            let _ = writeln!(tx, "reset={}", self.reset_reason.as_str());
+            let _ = writeln!(
+                tx,
+                "MSP=0x{:08x} PSP=0x{:08x} VTOR=0x{:08x}",
+                msp_v, psp_v, vtor
+            );
+            let _ = writeln!(
+                tx,
+                "VEC PendSV=0x{:08x} SysTick=0x{:08x}",
+                pendsv_vec, systick_vec
+            );
+            let _ = writeln!(tx, "cpu={}Hz", self.sysclk_hz);
+        }
     }
 
     #[cfg(feature = "bench")]
@@ -130,8 +206,10 @@ impl BoardContext {
     }
 }
 
+#[cfg(not(feature = "mpu"))]
 struct BootWriter;
 
+#[cfg(not(feature = "mpu"))]
 impl Write for BootWriter {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
         crate::platform::uart::boot_write_bytes(s.as_bytes());
@@ -164,6 +242,10 @@ fn detect_reset_reason(rcc: &pac::RCC) -> kernel::ResetReason {
 fn clear_reset_flags(rcc: &pac::RCC) {
     rcc.csr().modify(|_, w| w.rmvf().clear());
 }
+
+#[cfg(feature = "mpu")]
+#[path = "f411_fault_uart.rs"]
+pub(crate) mod fault_uart;
 
 pub mod controls {
     use super::*;
@@ -262,13 +344,16 @@ pub mod controls {
     }
 }
 
+#[path = "f411_rx_errors.rs"]
+mod rx_errors;
+
 pub mod uart {
     use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-    use cortex_m::interrupt::free;
+    use crate::task::critical::free;
     use stm32f4xx_hal::pac::interrupt;
 
-    use crate::ipc::ringbuf::SyncRingBuf;
+    use crate::ipc::ringbuf::{SyncRingBuf, SyncRxStream};
     use crate::platform::uart::{UartRole, UartStats};
     use crate::sync::event::{Event, EventError};
 
@@ -278,14 +363,11 @@ pub mod uart {
     const USART_DR_OFFSET: usize = 0x04;
     const USART_CR1_OFFSET: usize = 0x0C;
 
-    const SR_PE: u32 = 1 << 0;
-    const SR_FE: u32 = 1 << 1;
-    const SR_NE: u32 = 1 << 2;
-    const SR_ORE: u32 = 1 << 3;
-    const SR_RXNE: u32 = 1 << 5;
+    const SR_RXNE: u32 = super::rx_errors::RXNE;
     const SR_TXE: u32 = 1 << 7;
     const SR_TC: u32 = 1 << 6;
     const CR1_RXNEIE: u32 = 1 << 5;
+    const CR1_TXEIE: u32 = 1 << 7;
 
     pub const RX_BUF_SIZE: usize = 256;
     pub const TX_BUF_SIZE: usize = 1024;
@@ -293,11 +375,13 @@ pub mod uart {
 
     static APP_UART_READY: AtomicBool = AtomicBool::new(false);
     static CNC_UART_READY: AtomicBool = AtomicBool::new(false);
-    static APP_RX_RING: SyncRingBuf<RX_BUF_SIZE> = SyncRingBuf::new();
+    #[cfg(feature = "mpu")]
+    static PROTECTED_PORTS: AtomicU32 = AtomicU32::new(0);
+    static APP_RX_RING: SyncRxStream<RX_BUF_SIZE> = SyncRxStream::new();
     static APP_TX_RING: SyncRingBuf<TX_BUF_SIZE> = SyncRingBuf::new();
     static APP_RX_EVENT: Event<1> = Event::new();
     static APP_TX_EVENT: Event<1> = Event::new();
-    static CNC_RX_RING: SyncRingBuf<RX_BUF_SIZE> = SyncRingBuf::new();
+    static CNC_RX_RING: SyncRxStream<RX_BUF_SIZE> = SyncRxStream::new();
     static CNC_TX_RING: SyncRingBuf<TX_BUF_SIZE> = SyncRingBuf::new();
     static CNC_RX_EVENT: Event<1> = Event::new();
     static CNC_TX_EVENT: Event<1> = Event::new();
@@ -307,16 +391,30 @@ pub mod uart {
     static APP_RX_OVERFLOWS: AtomicU32 = AtomicU32::new(0);
     static APP_TX_OVERFLOWS: AtomicU32 = AtomicU32::new(0);
     static APP_RX_ERRORS: AtomicU32 = AtomicU32::new(0);
+    static APP_RX_ERROR_DETAIL: super::rx_errors::RxErrorCounters = super::rx_errors::RxErrorCounters::new();
     static CNC_RX_BYTES: AtomicU32 = AtomicU32::new(0);
     static CNC_TX_BYTES: AtomicU32 = AtomicU32::new(0);
     static CNC_RX_OVERFLOWS: AtomicU32 = AtomicU32::new(0);
     static CNC_TX_OVERFLOWS: AtomicU32 = AtomicU32::new(0);
     static CNC_RX_ERRORS: AtomicU32 = AtomicU32::new(0);
+    static CNC_RX_ERROR_DETAIL: super::rx_errors::RxErrorCounters = super::rx_errors::RxErrorCounters::new();
 
     #[derive(Clone, Copy)]
     enum Port {
         App,
         Cnc,
+    }
+
+    fn claimed(port: Port) -> bool {
+        #[cfg(feature = "mpu")]
+        {
+            return PROTECTED_PORTS.load(Ordering::Acquire) & (1 << port as u8) != 0;
+        }
+        #[cfg(not(feature = "mpu"))]
+        {
+            let _ = port;
+            false
+        }
     }
 
     #[inline]
@@ -358,7 +456,7 @@ pub mod uart {
         }
     }
 
-    fn rx_ring(port: Port) -> &'static SyncRingBuf<RX_BUF_SIZE> {
+    fn rx_ring(port: Port) -> &'static SyncRxStream<RX_BUF_SIZE> {
         match port {
             Port::App => &APP_RX_RING,
             Port::Cnc => &CNC_RX_RING,
@@ -421,6 +519,14 @@ pub mod uart {
         }
     }
 
+    fn record_rx_error(port: Port, status: u32) {
+        rx_error_counter(port).fetch_add(1, Ordering::Relaxed);
+        match port {
+            Port::App => APP_RX_ERROR_DETAIL.observe(status),
+            Port::Cnc => CNC_RX_ERROR_DETAIL.observe(status),
+        }
+    }
+
     pub fn init_app_uart() {
         init_port(Port::App, stm32f4xx_hal::pac::Interrupt::USART2);
     }
@@ -448,6 +554,8 @@ pub mod uart {
             let bits = cr1(base).read_volatile();
             cr1(base).write_volatile(bits | CR1_RXNEIE);
             cortex_m::peripheral::NVIC::unmask(irq);
+            #[cfg(feature = "mpu-reference")]
+            cortex_m::peripheral::NVIC::unmask(stm32f4xx_hal::pac::Interrupt::EXTI0);
         }
 
         ready_flag(port).store(true, Ordering::Release);
@@ -463,17 +571,26 @@ pub mod uart {
         let Some(port) = port_from_role(role) else {
             return Err(EventError::NoCurrentTask);
         };
+        if claimed(port) {
+            return Err(EventError::NoCurrentTask);
+        }
         rx_event(port).wait(timeout_ms)
     }
 
     pub fn clear_rx_event(role: UartRole) {
         if let Some(port) = port_from_role(role) {
+            if claimed(port) {
+                return;
+            }
             rx_event(port).clear();
         }
     }
 
     pub fn read_byte(role: UartRole) -> Option<u8> {
         let port = port_from_role(role)?;
+        if claimed(port) {
+            return None;
+        }
         rx_ring(port).pop()
     }
 
@@ -481,11 +598,17 @@ pub mod uart {
         let Some(port) = port_from_role(role) else {
             return Err(EventError::NoCurrentTask);
         };
+        if claimed(port) {
+            return Err(EventError::NoCurrentTask);
+        }
         tx_event(port).wait(timeout_ms)
     }
 
     pub fn clear_tx_event(role: UartRole) {
         if let Some(port) = port_from_role(role) {
+            if claimed(port) {
+                return;
+            }
             tx_event(port).clear();
         }
     }
@@ -494,6 +617,9 @@ pub mod uart {
         let Some(port) = port_from_role(role) else {
             return 0;
         };
+        if claimed(port) {
+            return 0;
+        }
         let written = tx_ring(port).push_slice(bytes);
         let dropped = bytes.len().saturating_sub(written);
         if dropped > 0 {
@@ -509,6 +635,9 @@ pub mod uart {
         let Some(port) = port_from_role(role) else {
             return 0;
         };
+        if claimed(port) {
+            return 0;
+        }
         let mut buf = [0u8; 32];
         let mut total = 0usize;
         let base = port_base(port);
@@ -606,17 +735,113 @@ pub mod uart {
         }
     }
 
+    #[cfg(feature = "mpu")]
+    pub(crate) fn fault_write_bytes(bytes: &[u8], remaining: &mut u32) -> bool {
+        super::fault_uart::write(bytes, remaining)
+    }
+
+    #[cfg(feature = "mpu")]
+    pub fn protected_claim(role: UartRole) {
+        let port = port_from_role(role).expect("preflighted UART role");
+        free(|_| {
+            PROTECTED_PORTS.fetch_or(1 << port as u8, Ordering::Release);
+            protected_kick(role);
+        });
+    }
+
+    #[cfg(feature = "mpu")]
+    pub fn protected_read(role: UartRole, out: &mut [u8]) -> Result<usize, ()> {
+        let Some(port) = port_from_role(role) else {
+            return Ok(0);
+        };
+        // The CNC compatibility endpoint retains its original raw-byte contract.
+        if matches!(role, UartRole::CncUart) {
+            return Ok(rx_ring(port).pop_slice(out));
+        }
+        match rx_ring(port).read(out) {
+            crate::ipc::rx_stream::Read::Bytes(n) => Ok(n),
+            crate::ipc::rx_stream::Read::Gap => Err(()),
+        }
+    }
+
+    #[cfg(feature = "mpu")]
+    pub fn protected_write(role: UartRole, bytes: &[u8]) -> bool {
+        let Some(port) = port_from_role(role) else {
+            return false;
+        };
+        free(|_| {
+            if tx_ring(port).push_exact(bytes).is_err() {
+                return false;
+            }
+            protected_kick(role);
+            true
+        })
+    }
+
+    #[cfg(feature = "mpu")]
+    fn protected_kick(role: UartRole) {
+        let port = port_from_role(role).unwrap();
+        if !tx_ring(port).is_empty() {
+            unsafe {
+                let register = cr1(port_base(port));
+                register.write_volatile(register.read_volatile() | CR1_TXEIE);
+            }
+        }
+    }
+
+    #[cfg(feature = "mpu")]
+    pub fn protected_drain(role: UartRole, budget: usize) -> usize {
+        struct RegisterSink(usize);
+        impl crate::ipc::ringbuf::ByteSink for RegisterSink {
+            fn try_write(&mut self, byte: u8) -> bool {
+                unsafe {
+                    if sr(self.0).read_volatile() & SR_TXE == 0 {
+                        return false;
+                    }
+                    dr(self.0).write_volatile(byte as u32);
+                }
+                true
+            }
+        }
+        let Some(port) = port_from_role(role) else {
+            return 0;
+        };
+        free(|_| {
+            let count = tx_ring(port).drain_to(
+                &mut RegisterSink(port_base(port)),
+                budget.min(TX_DRAIN_BURST_BYTES),
+            );
+            tx_bytes_counter(port).fetch_add(count as u32, Ordering::Relaxed);
+            if tx_ring(port).is_empty() {
+                unsafe {
+                    let register = cr1(port_base(port));
+                    register.write_volatile(register.read_volatile() & !CR1_TXEIE);
+                }
+            } else {
+                protected_kick(role);
+            }
+            count
+        })
+    }
+
     fn handle_uart_irq(port: Port) {
+        #[cfg(feature = "mpu-rx-latency")]
+        let start = if matches!(port, Port::App) { cortexos_timing_runtime::rx_latency::start() } else { 0 };
+        #[cfg(feature = "mpu-rx-latency")]
+        let mut overrun = false;
         let base = port_base(port);
         let mut received = false;
 
-        loop {
+        for _ in 0..RX_BUF_SIZE.min(64) {
             let status = unsafe { sr(base).read_volatile() };
-            let has_error = status & (SR_PE | SR_FE | SR_NE | SR_ORE) != 0;
+            let has_error = status & super::rx_errors::ERROR_MASK != 0;
+            #[cfg(feature = "mpu-rx-latency")]
+            { overrun |= status & (1 << 3) != 0; }
             if status & SR_RXNE == 0 {
                 if has_error {
                     let _ = unsafe { dr(base).read_volatile() };
-                    rx_error_counter(port).fetch_add(1, Ordering::Relaxed);
+                    record_rx_error(port, status);
+                    rx_ring(port).mark_gap_from_isr();
                     continue;
                 }
                 break;
@@ -624,10 +849,11 @@ pub mod uart {
 
             let byte = unsafe { dr(base).read_volatile() as u8 };
             if has_error {
-                rx_error_counter(port).fetch_add(1, Ordering::Relaxed);
+                record_rx_error(port, status);
             }
 
-            if rx_ring(port).push_from_isr(byte).is_ok() {
+            // Tag from initialization, including before a protected consumer claims the port.
+            if rx_ring(port).push_from_isr(byte, has_error).is_ok() {
                 rx_bytes_counter(port).fetch_add(1, Ordering::Relaxed);
                 received = true;
             } else {
@@ -635,8 +861,56 @@ pub mod uart {
             }
         }
 
+        #[cfg(feature = "mpu-rx-latency")]
+        let tail = {
+            cortexos_timing_runtime::rx_latency::finish(1, 0, start);
+            if start != 0 { cortexos_timing_runtime::rx_latency::start() } else { 0 }
+        };
+        #[cfg(feature = "mpu")]
+        if claimed(port) {
+            #[cfg(feature = "mpu-reference")]
+            {
+                // The fast IRQ may preempt any kernel critical section. Do not
+                // touch TX RefCells, waits, scheduler state or service callbacks.
+                unsafe {
+                    let register = cr1(base);
+                    register.write_volatile(register.read_volatile() & !CR1_TXEIE);
+                }
+                cortex_m::peripheral::NVIC::pend(stm32f4xx_hal::pac::Interrupt::EXTI0);
+                #[cfg(feature = "mpu-rx-latency")]
+                {
+                    cortexos_timing_runtime::rx_latency::finish(2, 0, tail);
+                    if overrun && start != 0 { cortexos_timing_runtime::rx_latency::freeze(); }
+                }
+                return;
+            }
+            #[cfg(not(feature = "mpu-reference"))]
+            {
+            let role = match port {
+                Port::App => UartRole::AppUart,
+                Port::Cnc => UartRole::CncUart,
+            };
+            let enabled = unsafe { cr1(base).read_volatile() & CR1_TXEIE != 0 };
+            if enabled {
+                let _ = protected_drain(role, TX_DRAIN_BURST_BYTES);
+            }
+            crate::kernel::uart_irq(role);
+            #[cfg(feature = "mpu-rx-latency")]
+            {
+                cortexos_timing_runtime::rx_latency::finish(2, 0, tail);
+                if overrun && start != 0 { cortexos_timing_runtime::rx_latency::freeze(); }
+            }
+            return;
+            }
+        }
+        #[cfg(not(feature = "mpu-reference"))]
         if received {
             let _ = rx_event(port).set();
+        }
+        #[cfg(feature = "mpu-rx-latency")]
+        {
+            cortexos_timing_runtime::rx_latency::finish(2, 0, tail);
+            if overrun && start != 0 { cortexos_timing_runtime::rx_latency::freeze(); }
         }
     }
 
@@ -649,13 +923,24 @@ pub mod uart {
     fn USART2() {
         handle_uart_irq(Port::App);
     }
+
+    #[cfg(feature = "mpu-reference")] #[cfg(not(context_native_irq))]
+    #[interrupt]
+    fn EXTI0() {
+        // Software-pended only; EXTI line zero is never enabled by this BSP.
+        // Priority 0x20 is masked by every kernel critical section.
+        if claimed(Port::App) {
+            let _ = protected_drain(UartRole::AppUart, TX_DRAIN_BURST_BYTES);
+            crate::kernel::uart_irq(UartRole::AppUart);
+        }
+    }
 }
 
 pub mod watchdog {
     use super::*;
 
     use core::cell::RefCell;
-    use cortex_m::interrupt::free;
+    use crate::task::critical::free;
     use fugit::MillisDurationU32 as MilliSeconds;
     use stm32f4xx_hal::watchdog::IndependentWatchdog;
 
@@ -666,6 +951,16 @@ pub mod watchdog {
         free(|cs| {
             *WATCHDOG.borrow(cs).borrow_mut() = Some(watchdog);
         });
+    }
+
+    #[cfg(feature = "mpu")]
+    pub fn ready() -> bool {
+        // Software binding only; hardware startup/timing still needs validation.
+        free(|cs| {
+            WATCHDOG.borrow(cs).try_borrow()
+                .map(|driver| driver.is_some())
+                .unwrap_or(false)
+        })
     }
 
     pub fn start(timeout_ms: u32) -> bool {

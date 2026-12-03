@@ -1,0 +1,30 @@
+[package]
+name = "cortexos-startup-probe"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = []
+board-f411-nucleo = ["stm32f4xx-hal/stm32f411"]
+mpu = []
+mpu-reference = ["mpu"]
+
+[dependencies]
+cortex-m = { version = "=0.7.7", features = ["critical-section-single-core"] }
+cortex-m-rt = "=0.7.5"
+fugit = "0.3"
+embedded-hal = "1.0.0"
+stm32f4xx-hal = "=0.23.0"
+
+[build-dependencies]
+cc = "1.0"
+
+[profile.dev]
+codegen-units = 1
+debug = true
+lto = false
+
+[profile.release]
+codegen-units = 1
+debug = true
+lto = true

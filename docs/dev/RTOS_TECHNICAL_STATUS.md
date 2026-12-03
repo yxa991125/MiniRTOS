@@ -1,5 +1,7 @@
 ﻿# CortexOS 当前 RTOS 技术总览与模块完成度
 
+> **2026-12-03 状态说明**：本文保留早期无 MPU 多板基础底座与模块设计说明。关于 **F411 原生 MPU 首版（`protected-reference`）已完成终签的最终架构、内存保护、SVC 服务、资源/时序预算与验收状态**，请以 [CortexOS v1.0 最终架构与工程状态](CORTEXOS_V1_ARCHITECTURE_AND_STATUS.md) 与 [原生 MPU 首版最终验收与 N25 终签报告](MPU_FINAL_SIGNOFF_REPORT_2026-12-02.md) 为准。
+
 ## 1. 文档目的
 
 本文档用于系统性说明当前 `CortexOS` 的：

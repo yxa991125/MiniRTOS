@@ -1,4 +1,5 @@
-use cortex_m::interrupt::{free, CriticalSection};
+use cortex_m::interrupt::CriticalSection;
+use crate::task::critical::free;
 
 #[inline]
 pub fn enable() {

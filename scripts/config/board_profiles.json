@@ -17,6 +17,13 @@
       "soak_stat_every": 5,
       "supports": {
         "bench": true,
+        "protected_app": true,
+        "protected_reference": true,
+        "protected_app_timing": true,
+        "app_isolation_probe": true,
+        "mpu_probe": true,
+        "mpu_layout": true,
+        "mpu_entry_layout": true,
         "uart_probe": false
       }
     },

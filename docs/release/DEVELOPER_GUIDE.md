@@ -1,5 +1,7 @@
 ﻿# CortexOS 开发人员技术文档
 
+> **2026-12-03 状态说明**：本文保留既有无 MPU 多板 RTOS 基础结构说明。关于 **F411 原生 MPU 首版（`protected-reference`）的最终架构、任务域布局、受控 SVC 服务、等待协议、资源预算与验收入口**，请先参阅 [CortexOS v1.0 最终架构与工程状态](../dev/CORTEXOS_V1_ARCHITECTURE_AND_STATUS.md) 与 [原生 MPU 首版最终验收与 N25 终签报告](../dev/MPU_FINAL_SIGNOFF_REPORT_2026-12-02.md)。
+
 ## 1. 文档目的
 本文件面向直接维护 `CortexOS` 代码的开发人员，目标是回答四个问题：
 - 工程当前由哪些模块组成。

@@ -10,10 +10,10 @@ mod cnc_gcode;
 mod ringbuf_core;
 
 use app_protocol::{
-    parse_command, CncCommand, CncLinkCommand, LedCommand, LineAssembler, LineAssemblerEvent,
-    ParsedCommand,
+    CncCommand, CncLinkCommand, LedCommand, LineAssembler, LineAssemblerEvent, ParsedCommand,
+    parse_command,
 };
-use cnc_gcode::{preprocess_line, PreprocessError, MAX_GCODE_LINE_LEN};
+use cnc_gcode::{MAX_GCODE_LINE_LEN, PreprocessError, preprocess_line};
 use ringbuf_core::{RingBuf, RingBufError};
 
 #[test]
@@ -26,7 +26,10 @@ fn parse_basic_commands() {
     );
     assert_eq!(parse_command("PWM 100"), Ok(ParsedCommand::Pwm(100)));
     assert_eq!(parse_command("STAT"), Ok(ParsedCommand::Stat));
-    assert_eq!(parse_command("CNC CLEAR"), Ok(ParsedCommand::Cnc(CncCommand::Clear)));
+    assert_eq!(
+        parse_command("CNC CLEAR"),
+        Ok(ParsedCommand::Cnc(CncCommand::Clear))
+    );
     assert_eq!(
         parse_command("CNC LOAD LINE g1 x1.2 y3.4"),
         Ok(ParsedCommand::Cnc(CncCommand::LoadLine("g1 x1.2 y3.4")))
@@ -60,9 +63,15 @@ fn line_assembler_handles_complete_partial_and_sticky_lines() {
     let mut assembler = LineAssembler::<8>::new();
 
     for byte in b"PING\r" {
-        assert!(matches!(assembler.push_byte(*byte), LineAssemblerEvent::None));
+        assert!(matches!(
+            assembler.push_byte(*byte),
+            LineAssemblerEvent::None
+        ));
     }
-    assert!(matches!(assembler.push_byte(b'\n'), LineAssemblerEvent::Line(_)));
+    assert!(matches!(
+        assembler.push_byte(b'\n'),
+        LineAssemblerEvent::Line(_)
+    ));
 
     let mut outputs = [0u8; 2];
     let mut count = 0usize;
@@ -108,7 +117,10 @@ fn line_assembler_reports_partial_line_state() {
     assert!(!assembler.has_partial_line());
     assert_eq!(assembler.push_byte(b'P'), LineAssemblerEvent::None);
     assert!(assembler.has_partial_line());
-    assert!(matches!(assembler.push_byte(b'\n'), LineAssemblerEvent::Line(_)));
+    assert!(matches!(
+        assembler.push_byte(b'\n'),
+        LineAssemblerEvent::Line(_)
+    ));
     assert!(!assembler.has_partial_line());
 
     assembler.drop_current_line();
@@ -147,8 +159,62 @@ fn preprocess_gcode_strips_comments_and_uppercases() {
 #[test]
 fn preprocess_gcode_rejects_empty_and_overlong_lines() {
     let mut out = [0u8; MAX_GCODE_LINE_LEN];
-    assert_eq!(preprocess_line(" ; only comment", &mut out), Err(PreprocessError::Empty));
+    assert_eq!(
+        preprocess_line(" ; only comment", &mut out),
+        Err(PreprocessError::Empty)
+    );
 
     let long = "G1 ".to_string() + &"X".repeat(MAX_GCODE_LINE_LEN + 4);
-    assert_eq!(preprocess_line(&long, &mut out), Err(PreprocessError::TooLong));
+    assert_eq!(
+        preprocess_line(&long, &mut out),
+        Err(PreprocessError::TooLong)
+    );
+}
+
+#[test]
+fn protected_service_contract_preserves_complete_192_byte_commands() {
+    assert_eq!(app_protocol::MAX_LINE_LEN, 192);
+    let mut assembler = LineAssembler::<{ app_protocol::MAX_LINE_LEN }>::new();
+    let mut command = [b'A'; app_protocol::MAX_LINE_LEN];
+    command[..5].copy_from_slice(b"ECHO ");
+    for byte in command {
+        assert_eq!(assembler.push_byte(byte), LineAssemblerEvent::None);
+    }
+    let LineAssemblerEvent::Line(line) = assembler.push_byte(b'\n') else {
+        panic!("maximum-size command was dropped");
+    };
+    assert_eq!(line.as_bytes(), command);
+    assert_eq!(
+        parse_command(core::str::from_utf8(line.as_bytes()).unwrap()),
+        Ok(ParsedCommand::Echo(&"A".repeat(187)))
+    );
+    for byte in command {
+        let _ = assembler.push_byte(byte);
+    }
+    assert_eq!(assembler.push_byte(b'A'), LineAssemblerEvent::Dropped);
+    assert_eq!(assembler.push_byte(b'\n'), LineAssemblerEvent::None);
+    for byte in b"PING" {
+        let _ = assembler.push_byte(*byte);
+    }
+    let LineAssemblerEvent::Line(line) = assembler.push_byte(b'\n') else {
+        panic!("parser did not recover after an overlong command");
+    };
+    assert_eq!(line.as_bytes(), b"PING");
+}
+
+#[cfg(not(board_f103))]
+#[test]
+fn protected_service_contract_keeps_f411_job_budget_and_raw_load_semantics() {
+    assert_eq!(MAX_GCODE_LINE_LEN, 120);
+    assert_eq!(cnc_gcode::MAX_JOB_LINES, 128);
+    assert_eq!(cnc_gcode::JOB_ARENA_BYTES, 8192);
+    let command = "CNC LOAD LINE g1 x1 ; ".to_string() + &"comment".repeat(20);
+    assert!(command.len() <= app_protocol::MAX_LINE_LEN);
+    let Ok(ParsedCommand::Cnc(CncCommand::LoadLine(raw))) = parse_command(&command) else {
+        panic!("load input was not preserved by the protocol parser");
+    };
+    assert!(raw.len() > MAX_GCODE_LINE_LEN);
+    let mut normalized = [0u8; MAX_GCODE_LINE_LEN];
+    let len = preprocess_line(raw, &mut normalized).unwrap();
+    assert_eq!(&normalized[..len], b"G1 X1");
 }

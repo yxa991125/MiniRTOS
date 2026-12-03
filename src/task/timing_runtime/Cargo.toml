@@ -1,0 +1,19 @@
+[package]
+name = "cortexos-timing-runtime"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+test-io = []
+rx-latency = []
+reference-mask = []
+svc-envelope = ["reference-mask"]
+lse-reference = ["svc-envelope"]
+svc-stages = ["svc-envelope"]
+queue-cost = ["svc-envelope"]
+
+[dependencies]
+cortex-m = { version = "=0.7.7", features = ["critical-section-single-core"] }
+
+[lib]
+path = "lib.rs"

@@ -1,3 +1,4 @@
+use crate::task::domain::TaskPrivilege;
 use crate::task::scheduler::MAX_PRIORITY;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,6 +13,7 @@ pub enum TaskState {
 pub struct Tcb {
     pub pid: usize,
     pub sp: *mut u32, // Stack pointer
+    pub privilege: TaskPrivilege,
     pub base_priority: u8,
     pub priority: u8,
     pub priority_boosts: [u8; MAX_PRIORITY],
@@ -51,6 +53,7 @@ impl Tcb {
         Self {
             pid,
             sp,
+            privilege: TaskPrivilege::Trusted,
             base_priority: priority,
             priority,
             priority_boosts: [0; MAX_PRIORITY],

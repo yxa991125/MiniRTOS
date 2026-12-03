@@ -3,11 +3,14 @@ use core::mem;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use cortex_m::interrupt::Mutex;
-use cortex_m::interrupt::free;
+use crate::task::critical::{free, CriticalSection};
 
 use crate::task::diagnostics::{
     TaskDiagnostics, TraceCounters, TraceEvent, TraceEventKind, TraceHook,
 };
+use crate::task::domain::{CreateError, TaskPrivilege, TaskSpec};
+#[path = "../arch/cortex_m/task_frame.rs"]
+mod task_frame;
 use crate::task::tcb::{TaskState, Tcb};
 use crate::timer::{soft_timer, systick};
 
@@ -38,6 +41,16 @@ static mut BENCH_TIMEOUT_TEST_STACK: AlignedStack<BENCH_TIMEOUT_TEST_STACK_WORDS
 
 static TASKS: Mutex<RefCell<[Option<Tcb>; MAX_TASKS]>> =
     Mutex::new(RefCell::new([const { None }; MAX_TASKS]));
+#[cfg(feature = "mpu")]
+static STACK_SAMPLES: Mutex<RefCell<[super::stack_sample::Sample; MAX_TASKS]>> = Mutex::new(
+    RefCell::new([super::stack_sample::Sample::new(); MAX_TASKS]),
+);
+#[cfg(cortexos_uart_fixture)]
+static FULL_STACK_SCANS: AtomicU32 = AtomicU32::new(0);
+#[cfg(cortexos_uart_fixture)]
+pub(crate) fn probe_full_stack_scans() -> u32 {
+    FULL_STACK_SCANS.load(Ordering::Relaxed)
+}
 
 struct ReadyQueues {
     heads: [Option<usize>; MAX_PRIORITY],
@@ -90,6 +103,7 @@ static READY_MASK: AtomicU32 = AtomicU32::new(0);
 static CURRENT_PID: AtomicUsize = AtomicUsize::new(INVALID_PID);
 
 static SCHED_STARTED: AtomicBool = AtomicBool::new(false);
+static BOOT_PENDING: AtomicBool = AtomicBool::new(false);
 #[cfg(feature = "bench")]
 static TRACE_FIRST_SWITCH: AtomicBool = AtomicBool::new(true);
 static TRACE_HOOK: AtomicUsize = AtomicUsize::new(0);
@@ -162,6 +176,11 @@ pub fn init() {
         let mut timeout_wheel = TIMEOUT_WHEEL.borrow(cs).borrow_mut();
 
         tasks.iter_mut().for_each(|slot| *slot = None);
+        #[cfg(feature = "mpu")]
+        STACK_SAMPLES
+            .borrow(cs)
+            .borrow_mut()
+            .fill(super::stack_sample::Sample::new());
         ready_queues.clear();
         timeout_wheel.clear(systick::now());
         READY_MASK.store(0, Ordering::Relaxed);
@@ -204,32 +223,100 @@ pub fn task_diagnostics(pid: usize) -> Option<TaskDiagnostics> {
     free(|cs| {
         let tasks = TASKS.borrow(cs).borrow();
         let task = tasks.get(pid).and_then(|slot| slot.as_ref())?;
-        let stack_size_words = stack_size_words(task);
         let stack_free_low_water_words = stack_free_low_water_words(task);
-        let now = systick::now();
-        let heartbeat_age_ticks = now.wrapping_sub(task.heartbeat_last_seen_tick);
-        let heartbeat_stale =
-            task.heartbeat_registered && heartbeat_age_ticks > task.heartbeat_timeout_ticks;
-
-        Some(TaskDiagnostics {
-            pid: task.pid,
-            state: task.state,
-            base_priority: task.base_priority,
-            priority: task.priority,
-            remaining_slice: task.remaining_slice,
-            wake_tick: task.wake_tick,
-            has_timeout: task.has_timeout,
-            runtime_ticks: task.runtime_ticks,
-            stack_size_words,
-            stack_free_low_water_words,
-            stack_used_high_water_words: stack_size_words
-                .saturating_sub(stack_free_low_water_words),
-            heartbeat_registered: task.heartbeat_registered,
-            heartbeat_timeout_ticks: task.heartbeat_timeout_ticks,
-            heartbeat_age_ticks,
-            heartbeat_stale,
-        })
+        Some(diagnostics_with_free(task, stack_free_low_water_words))
     })
+}
+
+fn diagnostics_with_free(task: &Tcb, stack_free_low_water_words: usize) -> TaskDiagnostics {
+    let stack_size_words = stack_size_words(task);
+    let now = systick::now();
+    let heartbeat_age_ticks = now.wrapping_sub(task.heartbeat_last_seen_tick);
+    let heartbeat_stale =
+        task.heartbeat_registered && heartbeat_age_ticks > task.heartbeat_timeout_ticks;
+
+    TaskDiagnostics {
+        pid: task.pid,
+        state: task.state,
+        privilege: task.privilege,
+        base_priority: task.base_priority,
+        priority: task.priority,
+        remaining_slice: task.remaining_slice,
+        wake_tick: task.wake_tick,
+        has_timeout: task.has_timeout,
+        runtime_ticks: task.runtime_ticks,
+        stack_size_words,
+        stack_free_low_water_words,
+        stack_used_high_water_words: stack_size_words.saturating_sub(stack_free_low_water_words),
+        heartbeat_registered: task.heartbeat_registered,
+        heartbeat_timeout_ticks: task.heartbeat_timeout_ticks,
+        heartbeat_age_ticks,
+        heartbeat_stale,
+    }
+}
+
+#[cfg(feature = "mpu")]
+pub(crate) fn task_diagnostics_cached(pid: usize) -> Option<TaskDiagnostics> {
+    free(|cs| {
+        let tasks = TASKS.borrow(cs).borrow();
+        let task = tasks.get(pid).and_then(Option::as_ref)?;
+        let free = STACK_SAMPLES.borrow(cs).borrow()[pid].free()?;
+        Some(diagnostics_with_free(task, free))
+    })
+}
+
+#[cfg(feature = "mpu")]
+pub(crate) fn sample_task_stack(pid: usize) -> Option<super::stack_sample::Status> {
+    struct Words {
+        start: *const u32,
+        len: usize,
+    }
+    impl super::stack_sample::ReadWords for Words {
+        fn len(&self) -> usize {
+            self.len
+        }
+        fn word(&mut self, index: usize) -> u32 {
+            assert!(index < self.len);
+            // The TCB owns initialized stack words; excludes the MPU guard.
+            unsafe { self.start.add(index).read_volatile() }
+        }
+    }
+    free(|cs| {
+        let tasks = TASKS.borrow(cs).borrow();
+        let task = tasks.get(pid).and_then(Option::as_ref)?;
+        let mut reader = Words {
+            start: task.stack_start,
+            len: stack_size_words(task),
+        };
+        let mut samples = STACK_SAMPLES.borrow(cs).borrow_mut();
+        let mut status = samples[pid].step(&mut reader, STACK_SENTINEL, systick::now())?;
+        status.pid = pid as u32;
+        Some(status)
+    })
+}
+
+#[cfg(feature = "mpu")]
+pub(crate) fn prime_stack_samples() {
+    assert!(
+        !SCHED_STARTED.load(Ordering::Relaxed),
+        "stack priming is boot-only"
+    );
+    free(|cs| {
+        for pid in 0..MAX_TASKS {
+            let rounds = TASKS.borrow(cs).borrow()[pid]
+                .as_ref()
+                .map(|t| stack_size_words(t).div_ceil(super::stack_sample::WORDS_PER_STEP) + 1);
+            let Some(rounds) = rounds else {
+                continue;
+            };
+            for _ in 0..rounds {
+                if sample_task_stack(pid).unwrap().complete() {
+                    break;
+                }
+            }
+            assert!(STACK_SAMPLES.borrow(cs).borrow()[pid].free().is_some());
+        }
+    });
 }
 
 pub fn register_task_heartbeat(pid: usize, timeout_ms: u32) -> bool {
@@ -246,6 +333,25 @@ pub fn register_task_heartbeat(pid: usize, timeout_ms: u32) -> bool {
         task.heartbeat_timeout_ticks = timeout_ticks;
         task.heartbeat_last_seen_tick = now;
         true
+    })
+}
+
+#[cfg(feature = "mpu")]
+pub(crate) fn heartbeat_fresh(pid: usize) -> bool {
+    free(|cs| {
+        TASKS
+            .borrow(cs)
+            .borrow()
+            .get(pid)
+            .and_then(Option::as_ref)
+            .is_some_and(|task| {
+                super::health::heartbeat_fresh(
+                    task.heartbeat_registered,
+                    task.heartbeat_last_seen_tick,
+                    task.heartbeat_timeout_ticks,
+                    systick::now(),
+                )
+            })
     })
 }
 
@@ -288,6 +394,11 @@ pub fn set_trace_hook(hook: Option<TraceHook>) {
     TRACE_HOOK.store(raw, Ordering::Relaxed);
 }
 
+#[inline]
+pub(crate) fn has_trace_hook() -> bool {
+    TRACE_HOOK.load(Ordering::Relaxed) != 0
+}
+
 pub fn task_priority(pid: usize) -> Option<u8> {
     free(|cs| {
         TASKS
@@ -297,6 +408,14 @@ pub fn task_priority(pid: usize) -> Option<u8> {
             .and_then(|slot| slot.as_ref())
             .map(|task| task.priority)
     })
+}
+
+pub(crate) fn task_priorities() -> [u8; MAX_TASKS] {
+    free(task_priorities_in)
+}
+pub(crate) fn task_priorities_in(cs: &CriticalSection) -> [u8; MAX_TASKS] {
+    let tasks = TASKS.borrow(cs).borrow();
+    core::array::from_fn(|pid| tasks[pid].as_ref().map_or(u8::MAX, |task| task.priority))
 }
 
 pub fn current_priority() -> Option<u8> {
@@ -349,12 +468,307 @@ pub fn request_context_switch() {
 }
 
 /// Create a task, place it into the task table, and mark it ready.
+pub fn create_task_spec(spec: TaskSpec) -> Result<usize, CreateError> {
+    if cortex_m::register::control::read()
+        .npriv()
+        .is_unprivileged()
+    {
+        return Err(CreateError::PermissionDenied);
+    }
+    if spec.priority as usize >= MAX_PRIORITY {
+        return Err(CreateError::InvalidPriority);
+    }
+    if spec.stack.len() < 52 || spec.stack.as_ptr() as usize & 7 != 0 {
+        return Err(CreateError::InvalidMemory);
+    }
+    if let TaskPrivilege::Protected(domain) = spec.privilege {
+        #[cfg(not(feature = "mpu"))]
+        {
+            let _ = domain;
+            return Err(CreateError::UnsupportedProtection);
+        }
+        #[cfg(feature = "mpu")]
+        {
+            if SCHED_STARTED.load(Ordering::Relaxed) {
+                return Err(CreateError::PermissionDenied);
+            }
+            if !super::protection::available() {
+                return Err(CreateError::UnsupportedProtection);
+            }
+            if domain.allows_fpu() && !cfg!(target_abi = "eabihf") {
+                return Err(CreateError::UnsupportedProtection);
+            }
+            if !domain.valid()
+                || !super::protection::user_ram().contains(domain.arena.start, domain.arena.size)
+                || spec.stack.as_ptr() as usize != domain.stack.start + 32
+                || spec.stack.len() * 4 != domain.stack.size - 32
+                || !super::protection::flash().contains((spec.entry as usize) & !1, 2)
+            {
+                return Err(CreateError::InvalidMemory);
+            }
+        }
+    }
+    free(|cs| {
+        let stack = crate::task::domain::Region {
+            start: spec.stack.as_ptr() as usize,
+            size: core::mem::size_of_val(spec.stack),
+        };
+        let allocation = match spec.privilege {
+            TaskPrivilege::Trusted => stack,
+            TaskPrivilege::Protected(domain) => domain.arena,
+        };
+        if TASKS.borrow(cs).borrow().iter().flatten().any(|task| {
+            let existing = match task.privilege {
+                TaskPrivilege::Protected(domain) => domain.arena,
+                TaskPrivilege::Trusted => crate::task::domain::Region {
+                    start: task.stack_start as usize,
+                    size: task.stack_end as usize - task.stack_start as usize,
+                },
+            };
+            allocation.overlaps(existing)
+        }) {
+            return Err(CreateError::OverlappingMemory);
+        }
+        create_task_inner(spec.entry, spec.arg, spec.stack, spec.priority, spec.privilege)
+            .ok_or(CreateError::Capacity)
+    })
+}
+
+#[cfg(feature = "mpu")]
+fn boot_context() -> Result<(), super::image::ImageError> {
+    use super::image::ImageError;
+    let exception: u32;
+    unsafe {
+        core::arch::asm!("mrs {0}, ipsr", out(reg) exception, options(nostack));
+    }
+    if exception != 0
+        || cortex_m::register::control::read()
+            .npriv()
+            .is_unprivileged()
+    {
+        return Err(ImageError::PermissionDenied);
+    }
+    if SCHED_STARTED.load(Ordering::Relaxed) {
+        return Err(ImageError::AlreadyStarted);
+    }
+    if !super::protection::available() {
+        return Err(ImageError::UnsupportedProtection);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "mpu")]
+fn plan_boot_locked<const N: usize>(
+    images: &[super::image::BootImage; N],
+    tasks: &[Option<Tcb>; MAX_TASKS],
+) -> Result<[usize; N], super::image::ImageError> {
+    if !cfg!(target_abi = "eabihf") && images.iter().any(|image| image.domain.allows_fpu()) {
+        return Err(super::image::ImageError::UnsupportedProtection);
+    }
+    let allocations = core::array::from_fn(|pid| {
+        tasks[pid].as_ref().map(|task| match task.privilege {
+            TaskPrivilege::Protected(domain) => domain.arena,
+            TaskPrivilege::Trusted => super::domain::Region {
+                start: task.stack_start as usize,
+                size: task.stack_end as usize - task.stack_start as usize,
+            },
+        })
+    });
+    super::image::plan_batch::<N, MAX_TASKS>(
+        images,
+        &allocations,
+        MAX_PRIORITY,
+        super::protection::user_ram(),
+        super::protection::flash(),
+    )
+}
+
+/// Preview identities for boot policy construction, without reserving slots.
+#[cfg(feature = "mpu")]
+pub fn preview_boot_images<const N: usize>(
+    images: &[super::image::BootImage; N],
+) -> Result<[usize; N], super::image::ImageError> {
+    boot_context()?;
+    free(|cs| plan_boot_locked(images, &TASKS.borrow(cs).borrow()))
+}
+
+/// Preflight every image before clearing RAM or publishing any task.
+/// Use protection::create_boot_system for one task/resource transaction.
+#[cfg(feature = "mpu")]
+pub fn create_boot_images<const N: usize>(
+    images: &[super::image::BootImage; N],
+) -> Result<[usize; N], super::image::ImageError> {
+    let pids = create_boot_images_untraced(images)?;
+    trace_boot_images(images, &pids);
+    Ok(pids)
+}
+
+#[cfg(feature = "mpu")]
+pub(super) fn create_boot_images_untraced<const N: usize>(
+    images: &[super::image::BootImage; N],
+) -> Result<[usize; N], super::image::ImageError> {
+    boot_context()?;
+    let pids = free(|cs| {
+        let mut tasks = TASKS.borrow(cs).borrow_mut();
+        let mut ready = READY_QUEUES.borrow(cs).borrow_mut();
+        let pids = plan_boot_locked(images, &tasks)?;
+
+        // No fallible configuration work after this point. Memory belongs to
+        // these preflighted arenas; initialize large state in place, not on MSP.
+        for (image, &pid) in images.iter().zip(&pids) {
+            let stack_start = image.layout.stack.start as *mut u32;
+            let stack_end = image.layout.stack.end().unwrap() as *mut u32;
+            unsafe {
+                image.initialize();
+                for word in 0..image.layout.stack.size / 4 {
+                    stack_start.add(word).write(STACK_SENTINEL);
+                }
+            }
+            let sp = init_stack_frame(
+                stack_start,
+                stack_end,
+                image.trampoline,
+                image.layout.header.start,
+                TaskPrivilege::Protected(image.domain),
+            );
+            let mut task = Tcb::init(
+                pid,
+                sp,
+                image.priority,
+                DEFAULT_TIME_SLICE_TICKS,
+                stack_start,
+                stack_end,
+                image.trampoline,
+                image.layout.header.start,
+            );
+            task.privilege = TaskPrivilege::Protected(image.domain);
+            tasks[pid] = Some(task);
+            STACK_SAMPLES.borrow(cs).borrow_mut()[pid] = super::stack_sample::Sample::new();
+            assert!(
+                ready_push_back(&mut ready, &mut tasks, pid),
+                "boot ready invariant"
+            );
+        }
+        Ok(pids)
+    })?;
+    Ok(pids)
+}
+
+#[cfg(feature = "mpu")]
+pub(super) fn trace_boot_images<const N: usize>(
+    images: &[super::image::BootImage; N],
+    pids: &[usize; N],
+) {
+    for (image, &pid) in images.iter().zip(pids) {
+        emit_trace(TraceEventKind::TaskCreate, pid, image.priority as usize);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn __cortexos_validate_bootstrap() {
+    assert!(
+        !cortex_m::register::control::read()
+            .npriv()
+            .is_unprivileged()
+    );
+    assert!(
+        BOOT_PENDING.swap(false, Ordering::SeqCst),
+        "invalid bootstrap SVC"
+    );
+    super::context::startup::on_bootstrap_svc();
+    #[cfg(feature="mpu-timing")]
+    super::timing::runtime();
+}
+
+pub fn current_privilege() -> Option<TaskPrivilege> {
+    task_privilege(CURRENT_PID.load(Ordering::Relaxed))
+}
+
+#[cfg(feature = "mpu-timing")]
+pub(super) fn current_waiting() -> bool {
+    free(current_waiting_in)
+}
+#[cfg(feature = "mpu-timing")]
+pub(crate) fn current_waiting_in(cs: &CriticalSection) -> bool {
+    TASKS.borrow(cs).borrow().get(CURRENT_PID.load(Ordering::Relaxed)).and_then(|t| t.as_ref())
+        .is_some_and(|t| matches!(t.state, TaskState::Blocked | TaskState::Sleeping))
+}
+
+pub fn task_privilege(pid: usize) -> Option<TaskPrivilege> {
+    free(|cs| task_privilege_in(cs, pid))
+}
+pub(crate) fn task_privilege_in(cs: &CriticalSection, pid: usize) -> Option<TaskPrivilege> {
+    if pid >= MAX_TASKS {
+        return None;
+    }
+    TASKS
+        .borrow(cs)
+        .try_borrow()
+        .ok()?
+        .get(pid)?
+        .as_ref()
+        .map(|t| t.privilege)
+}
+
+pub fn current_stack_contains(address: usize, len: usize) -> bool {
+    let pid = CURRENT_PID.load(Ordering::Relaxed);
+    if pid >= MAX_TASKS {
+        return false;
+    }
+    free(|cs| {
+        let Ok(tasks) = TASKS.borrow(cs).try_borrow() else {
+            return false;
+        };
+        let Some(t) = tasks.get(pid).and_then(|t| t.as_ref()) else {
+            return false;
+        };
+        address >= t.stack_start as usize
+            && address
+                .checked_add(len)
+                .is_some_and(|end| end <= t.stack_end as usize)
+    })
+}
+
+#[cfg(feature = "mpu")]
+#[inline(never)]
+pub(super) fn current_frame_privilege(
+    cs: &crate::task::critical::CriticalSection,
+    address: usize,
+    len: usize,
+) -> Option<TaskPrivilege> {
+    let tasks = TASKS.borrow(cs).try_borrow().ok()?;
+    let task = tasks.get(CURRENT_PID.load(Ordering::Relaxed))?.as_ref()?;
+    if address < task.stack_start as usize
+        || address.checked_add(len)? > task.stack_end as usize
+    {
+        return None;
+    }
+    // Return a copy so service dispatch can mutably borrow the task table.
+    Some(task.privilege)
+}
+
 pub fn create_task(
     entry: fn(usize) -> !,
     arg: usize,
     stack: &'static mut [u32],
     priority: u8,
 ) -> Option<usize> {
+    create_task_inner(entry, arg, stack, priority, TaskPrivilege::Trusted)
+}
+
+fn create_task_inner(
+    entry: fn(usize) -> !,
+    arg: usize,
+    stack: &'static mut [u32],
+    priority: u8,
+    privilege: TaskPrivilege,
+) -> Option<usize> {
+    if cortex_m::register::control::read()
+        .npriv()
+        .is_unprivileged()
+    {
+        return None;
+    }
     if priority as usize >= MAX_PRIORITY {
         return None;
     }
@@ -370,9 +784,9 @@ pub fn create_task(
             // Stack grows downwards: end points to the current top (empty stack).
             let stack_start = stack.as_mut_ptr();
             let stack_end = unsafe { stack_start.add(stack.len()) };
-            let sp = init_stack_frame(stack_start, stack_end, entry, arg);
+            let sp = init_stack_frame(stack_start, stack_end, entry, arg, privilege);
 
-            tasks[pid] = Some(Tcb::init(
+            let mut task = Tcb::init(
                 pid,
                 sp,
                 priority,
@@ -381,7 +795,13 @@ pub fn create_task(
                 stack_end,
                 entry,
                 arg,
-            ));
+            );
+            task.privilege = privilege;
+            tasks[pid] = Some(task);
+            #[cfg(feature = "mpu")]
+            {
+                STACK_SAMPLES.borrow(cs).borrow_mut()[pid] = super::stack_sample::Sample::new();
+            }
             let _ = ready_push_back(&mut ready_queues, &mut tasks, pid);
             created_pid = Some(pid);
         }
@@ -399,6 +819,8 @@ pub fn tick() {
     tick_at(now);
 }
 
+// Keep timing-only scheduler temporaries out of earlier SysTick stages.
+#[cfg_attr(all(feature = "mpu-reference", feature = "mpu-timing"), inline(never))]
 pub fn tick_at(now: u32) {
     if !SCHED_STARTED.load(Ordering::Relaxed) {
         return;
@@ -421,7 +843,6 @@ pub fn tick_at(now: u32) {
                 &mut ready_queues,
                 &mut tasks,
                 processed_tick,
-                &mut pend_switch,
             );
         }
         timeout_wheel.last_tick = now;
@@ -432,7 +853,7 @@ pub fn tick_at(now: u32) {
         if let Some(current) = tasks.get_mut(current_pid).and_then(|t| t.as_mut()) {
             if current.state == TaskState::Running {
                 if current_pid == IDLE_PID {
-                    if !pend_switch && READY_MASK.load(Ordering::Relaxed) != 0 {
+                    if READY_MASK.load(Ordering::Relaxed) != 0 {
                         pend_switch = true;
                     }
                 } else {
@@ -445,7 +866,7 @@ pub fn tick_at(now: u32) {
                         current.state = TaskState::Ready;
                         requeue_current = true;
                         pend_switch = true;
-                    } else if !pend_switch {
+                    } else {
                         if let Some(best_prio) =
                             highest_ready_priority(READY_MASK.load(Ordering::Relaxed))
                         {
@@ -467,6 +888,8 @@ pub fn tick_at(now: u32) {
         if requeue_current {
             let _ = ready_push_back(&mut ready_queues, &mut tasks, current_pid);
         }
+        #[cfg(feature="mpu-timing")]
+        super::timing::tick_masked();
     });
 
     if pend_switch {
@@ -476,6 +899,19 @@ pub fn tick_at(now: u32) {
 
 /// 启动第一个任务：选择一个 Ready 任务，切到 PSP，并进入 Thread mode 执行该任务。
 pub fn start_first_task() -> ! {
+    let prepared = super::context::startup::prepare(super::context::startup::ClockStart::Unchanged)
+        .expect("invalid first-task boot context");
+    start_prepared(prepared)
+}
+
+/// Start a preconfigured, stopped SysTick in the one-shot first-task SVC.
+pub fn start_first_task_with_systick() -> ! {
+    let prepared = super::context::startup::prepare(super::context::startup::ClockStart::StartConfigured)
+        .expect("invalid configured SysTick boot");
+    start_prepared(prepared)
+}
+
+pub(crate) fn start_prepared(prepared: super::context::startup::Prepared) -> ! {
     // 从任务表里选出的首任务 sp（指向软件帧起点 R4..R11）
     let mut first_sp: *mut u32 = core::ptr::null_mut();
 
@@ -518,9 +954,8 @@ pub fn start_first_task() -> ! {
     }
 
     unsafe {
-        // first_sp 指向软件帧起点（R4..R11 共 8 words）
-        // 硬件帧起点在 sw 之上 8 words
-        let hw = first_sp.add(8);
+        // Initial integer frame follows the common prefix and optional S16-S31.
+        let hw = first_sp.add(if first_sp.add(9).read() & 0x10 == 0 { 26 } else { 10 });
 
         let pc = hw.add(6).read(); // 异常返回后将跳转的 PC
         let xpsr = hw.add(7).read(); // xPSR，要求 T-bit = 1
@@ -537,7 +972,11 @@ pub fn start_first_task() -> ! {
         }
 
         // 标记调度器已启动：允许 SysTick 触发 PendSV
+        prepared.arm();
         SCHED_STARTED.store(true, Ordering::Relaxed);
+        BOOT_PENDING.store(true, Ordering::SeqCst);
+        #[cfg(feature = "mpu")]
+        super::protection::activate(current_privilege().unwrap());
 
         // 跳入首任务：该函数应通过 SVC/异常返回方式切 PSP 并进入 Thread mode
         __start_first_task(first_sp)
@@ -576,8 +1015,8 @@ pub fn context_switch(save_sp: *mut u32) -> *mut u32 {
             let _ = ready_push_back(&mut ready_queues, &mut tasks, current_pid);
         }
 
-        let mut pid = ready_pop_highest(&mut ready_queues, &mut tasks).unwrap_or(IDLE_PID);
-        let mut sp = tasks
+        let pid = ready_pop_highest(&mut ready_queues, &mut tasks).unwrap_or(IDLE_PID);
+        let sp = tasks
             .get(pid)
             .and_then(|task| task.as_ref())
             .map(|task| task.sp)
@@ -589,14 +1028,40 @@ pub fn context_switch(save_sp: *mut u32) -> *mut u32 {
             .map(|task| stack_pointer_is_sane(task, sp))
             .unwrap_or(false);
 
+        #[cfg(feature = "mpu")]
+        #[cfg(cortexos_uart_fixture)]
         if !selected_sane {
-            pid = IDLE_PID;
-            sp = tasks
-                .get(IDLE_PID)
-                .and_then(|task| task.as_ref())
-                .map(|task| task.sp)
-                .unwrap_or(save_sp);
+            let task = tasks[pid].as_ref().unwrap();
+            crate::log::emergency_write_fmt(format_args!(
+                "MPU_BAD_CONTEXT pid={} sp={:#x} stack={:#x}..{:#x}\r\n",
+                pid, sp as usize, task.stack_start as usize, task.stack_end as usize
+            ));
+            if sp as usize >= task.stack_start as usize
+                && (sp as usize).checked_add(40).is_some_and(|end| end <= task.stack_end as usize)
+                && sp as usize & 3 == 0
+            {
+                // Only inspect the bounded software prefix, never an untrusted frame.
+                let (control, exc_return) = unsafe { (sp.add(8).read(), sp.add(9).read()) };
+                crate::log::emergency_write_fmt(format_args!(
+                    "MPU_BAD_PREFIX control={:#x} exc_return={:#x}\r\n", control, exc_return
+                ));
+            }
         }
+        #[cfg(feature = "mpu")]
+        assert!(selected_sane, "invalid saved task context pid={}", pid);
+        #[cfg(not(feature = "mpu"))]
+        let (pid, sp) = if selected_sane {
+            (pid, sp)
+        } else {
+            (
+                IDLE_PID,
+                tasks
+                    .get(IDLE_PID)
+                    .and_then(|task| task.as_ref())
+                    .map(|task| task.sp)
+                    .unwrap_or(save_sp),
+            )
+        };
 
         if let Some(task) = tasks.get_mut(pid).and_then(|t| t.as_mut()) {
             task.state = TaskState::Running;
@@ -626,6 +1091,24 @@ pub fn context_switch(save_sp: *mut u32) -> *mut u32 {
 
     emit_trace(TraceEventKind::ContextSwitch, switched_to, switched_from);
 
+    #[cfg(all(feature = "mpu-reference", feature = "mpu-timing"))]
+    {
+        activate_context(next_sp)
+    }
+    #[cfg(not(all(feature = "mpu-reference", feature = "mpu-timing")))]
+    {
+        #[cfg(feature = "mpu")]
+        super::protection::activate(current_privilege().unwrap());
+        next_sp
+    }
+}
+
+// Let the completed selection frame end before the final MPU lookup/install.
+#[cfg(all(feature = "mpu-reference", feature = "mpu-timing"))]
+#[inline(never)]
+#[unsafe(export_name = "__cortexos_activate_context")]
+extern "C" fn activate_context(next_sp: *mut u32) -> *mut u32 {
+    super::protection::activate(current_privilege().unwrap());
     next_sp
 }
 
@@ -655,8 +1138,11 @@ pub fn sleep_ms(ms: u32) {
 }
 
 pub fn block_current(timeout_ms: Option<u32>) {
+    free(|cs| block_current_in(cs, timeout_ms));
+}
+pub(crate) fn block_current_in(cs: &CriticalSection, timeout_ms: Option<u32>) {
     let current_pid = CURRENT_PID.load(Ordering::Relaxed);
-    free(|cs| {
+    {
         let mut tasks = TASKS.borrow(cs).borrow_mut();
         let mut timeout_wheel = TIMEOUT_WHEEL.borrow(cs).borrow_mut();
         let now = systick::now();
@@ -677,7 +1163,7 @@ pub fn block_current(timeout_ms: Option<u32>) {
         if queue_timeout {
             let _ = timeout_push(&mut timeout_wheel, &mut tasks, current_pid, now);
         }
-    });
+    }
 
     emit_trace(
         TraceEventKind::TaskBlock,
@@ -688,8 +1174,39 @@ pub fn block_current(timeout_ms: Option<u32>) {
 }
 
 pub fn unblock(pid: usize) -> bool {
+    let unblocked = unblock_deferred(pid);
+    if unblocked && SCHED_STARTED.load(Ordering::Relaxed) {
+        request_preemption_if_needed();
+    }
+    unblocked
+}
+
+pub fn unblock_deferred(pid: usize) -> bool {
+    free(|cs| unblock_deferred_in(cs, pid))
+}
+
+pub fn request_preemption_if_needed() {
+    free(request_preemption_if_needed_in);
+}
+pub(crate) fn request_preemption_if_needed_in(cs: &CriticalSection) {
+    let needed = {
+        let tasks = TASKS.borrow(cs).borrow();
+        let current = CURRENT_PID.load(Ordering::Relaxed);
+        let best = highest_ready_priority(READY_MASK.load(Ordering::Relaxed));
+        tasks.get(current).and_then(|t| t.as_ref()).is_none_or(|t| {
+            t.state != TaskState::Running
+                || (best.is_some_and(|p| p < t.priority))
+                || (current == IDLE_PID && best.is_some())
+        })
+    };
+    if needed {
+        request_context_switch();
+    }
+}
+
+pub(crate) fn unblock_deferred_in(cs: &CriticalSection, pid: usize) -> bool {
     let mut unblocked = false;
-    free(|cs| {
+    {
         let mut tasks = TASKS.borrow(cs).borrow_mut();
         let mut ready_queues = READY_QUEUES.borrow(cs).borrow_mut();
         let mut timeout_wheel = TIMEOUT_WHEEL.borrow(cs).borrow_mut();
@@ -716,17 +1233,33 @@ pub fn unblock(pid: usize) -> bool {
             }
             let _ = ready_push_back(&mut ready_queues, &mut tasks, pid);
         }
-    });
+    }
 
     if unblocked && SCHED_STARTED.load(Ordering::Relaxed) {
         emit_trace(TraceEventKind::TaskUnblock, pid, 0);
-        request_context_switch();
     }
 
     unblocked
 }
 
 pub fn delete_task(pid: usize) -> bool {
+    if cortex_m::register::control::read()
+        .npriv()
+        .is_unprivileged()
+    {
+        return false;
+    }
+    #[cfg(feature = "mpu")]
+    if free(|cs| {
+        TASKS
+            .borrow(cs)
+            .borrow()
+            .get(pid)
+            .and_then(|t| t.as_ref())
+            .is_some_and(|t| matches!(t.privilege, TaskPrivilege::Protected(_)))
+    }) {
+        return false;
+    }
     if pid == IDLE_PID {
         return false;
     }
@@ -759,6 +1292,10 @@ pub fn delete_task(pid: usize) -> bool {
         }
 
         tasks[pid] = None;
+        #[cfg(feature = "mpu")]
+        {
+            STACK_SAMPLES.borrow(cs).borrow_mut()[pid] = super::stack_sample::Sample::new();
+        }
         removed = true;
 
         if CURRENT_PID.load(Ordering::Relaxed) == pid {
@@ -965,7 +1502,8 @@ fn update_effective_priority_locked(
     need_switch
 }
 
-#[inline]
+#[cfg_attr(all(feature = "mpu-reference", feature = "mpu-timing"), inline(never))]
+#[cfg_attr(not(all(feature = "mpu-reference", feature = "mpu-timing")), inline)]
 fn ready_push_back(
     ready_queues: &mut ReadyQueues,
     tasks: &mut [Option<Tcb>; MAX_TASKS],
@@ -981,6 +1519,10 @@ fn ready_push_back(
     }
 
     let prev_tail = ready_queues.tails[prio];
+    #[cfg(feature="mpu-timing")]
+    let timing_key=super::timing::key(&task.privilege);
+    #[cfg(feature="mpu-timing")]
+    let timing_since=super::timing::ready_start(timing_key);
 
     if let Some(task) = tasks.get_mut(pid).and_then(|slot| slot.as_mut()) {
         task.ready_prev = prev_tail;
@@ -1001,6 +1543,8 @@ fn ready_push_back(
     if ready_queues.counts[prio] == 1 {
         READY_MASK.fetch_or(1u32 << prio, Ordering::Relaxed);
     }
+    #[cfg(feature="mpu-timing")]
+    super::timing::ready_commit(timing_key,timing_since);
 
     true
 }
@@ -1063,6 +1607,8 @@ fn ready_pop_highest(
     let prio = highest_ready_priority(READY_MASK.load(Ordering::Relaxed))? as usize;
     let pid = ready_queues.heads[prio]?;
     let removed = ready_remove(ready_queues, tasks, pid);
+    #[cfg(feature="mpu-timing")]
+    if removed {super::timing::selected(super::timing::key(&tasks[pid].as_ref().unwrap().privilege));}
     if removed { Some(pid) } else { None }
 }
 
@@ -1179,7 +1725,6 @@ fn process_timeout_slot(
     ready_queues: &mut ReadyQueues,
     tasks: &mut [Option<Tcb>; MAX_TASKS],
     tick: u32,
-    pend_switch: &mut bool,
 ) {
     let bucket = timeout_bucket_index(tick);
     let mut cursor = timeout_wheel.heads[bucket];
@@ -1226,9 +1771,9 @@ fn process_timeout_slot(
             }
 
             if became_ready {
+                // tick_at decides preemption after all expired tasks are ready.
                 let _ = ready_push_back(ready_queues, tasks, pid);
                 emit_trace(TraceEventKind::TimeoutExpire, pid, tick as usize);
-                *pend_switch = true;
             }
         }
 
@@ -1264,7 +1809,7 @@ pub fn bench_validate_timeout_wraparound() -> bool {
             fill_stack_pattern(stack);
             let stack_start = stack.as_mut_ptr();
             let stack_end = unsafe { stack_start.add(stack.len()) };
-            let sp = init_stack_frame(stack_start, stack_end, bench_timeout_test_entry, 0);
+            let sp = init_stack_frame(stack_start, stack_end, bench_timeout_test_entry, 0, TaskPrivilege::Trusted);
 
             let now = u32::MAX - 2;
             let wake_tick = now.wrapping_add(5);
@@ -1293,17 +1838,10 @@ pub fn bench_validate_timeout_wraparound() -> bool {
                 return false;
             }
 
-            let mut pend_switch = false;
             let mut tick = now;
             while tick != wake_tick {
                 tick = tick.wrapping_add(1);
-                process_timeout_slot(
-                    &mut timeout_wheel,
-                    &mut ready_queues,
-                    &mut tasks,
-                    tick,
-                    &mut pend_switch,
-                );
+                process_timeout_slot(&mut timeout_wheel, &mut ready_queues, &mut tasks, tick);
             }
 
             let Some(task) = tasks[pid].as_ref() else {
@@ -1343,6 +1881,8 @@ fn stack_size_words(task: &Tcb) -> usize {
 
 #[inline]
 fn stack_free_low_water_words(task: &Tcb) -> usize {
+    #[cfg(cortexos_uart_fixture)]
+    FULL_STACK_SCANS.fetch_add(1, Ordering::Relaxed);
     let mut cursor = task.stack_start;
     while cursor < task.stack_end {
         let word = unsafe { cursor.read() };
@@ -1364,7 +1904,7 @@ fn init_idle_task(tasks: &mut [Option<Tcb>; MAX_TASKS], _ready_queues: &mut Read
     fill_stack_pattern(stack);
     let stack_start = stack.as_mut_ptr();
     let stack_end = unsafe { stack_start.add(stack.len()) };
-    let sp = init_stack_frame(stack_start, stack_end, idle_task, 0);
+    let sp = init_stack_frame(stack_start, stack_end, idle_task, 0, TaskPrivilege::Trusted);
 
     tasks[IDLE_PID] = Some(Tcb::init(
         IDLE_PID,
@@ -1389,6 +1929,14 @@ fn ready_count(ready_queues: &ReadyQueues, prio: u8) -> u8 {
     }
 }
 
+#[cfg(feature = "mpu-idle-read-diagnostic")]
+core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/idle_read_wait.S")));
+
+#[cfg(feature = "mpu-idle-read-diagnostic")]
+unsafe extern "C" {
+    fn cortexos_idle_read_wait();
+}
+
 fn idle_task(_arg: usize) -> ! {
     loop {
         soft_timer::dispatch();
@@ -1400,14 +1948,45 @@ fn idle_task(_arg: usize) -> ! {
                 cortex_m::asm::nop();
             }
         }
-        #[cfg(not(feature = "bench"))]
+        #[cfg(all(not(feature = "bench"), not(feature = "mpu-idle-read-diagnostic")))]
         {
             cortex_m::asm::wfi();
+        }
+        // Identical diagnostic call paths; only the wait instruction differs.
+        #[cfg(feature = "mpu-idle-read-diagnostic")]
+        unsafe {
+            cortexos_idle_read_wait();
         }
     }
 }
 
 const INITIAL_XPSR: u32 = 0x0100_0000;
+
+fn context_policy_accepts(task: &Tcb, control: u32, exc_return: u32) -> bool {
+    match task.privilege {
+        TaskPrivilege::Protected(domain) => task_frame::Layout::new(true, domain.allows_fpu())
+            .accepts_protected(control, exc_return),
+        TaskPrivilege::Trusted => control & !4 == 2 && matches!(exc_return, 0xFFFF_FFFD | 0xFFFF_FFED),
+    }
+}
+
+#[cfg(feature = "mpu")]
+pub(super) fn validate_outgoing(psp: usize, exc_return: u32, control: u32) -> u32 {
+    free(|cs| {
+        let Ok(tasks) = TASKS.borrow(cs).try_borrow() else { return 0; };
+        let pid = CURRENT_PID.load(Ordering::Relaxed);
+        if pid == INVALID_PID && SCHED_STARTED.load(Ordering::Relaxed)
+            && control & !4 == 2 && matches!(exc_return, 0xFFFF_FFFD | 0xFFFF_FFED) {
+            return 2;
+        }
+        let Some(task) = tasks.get(pid).and_then(|task| task.as_ref()) else { return 0; };
+        if !context_policy_accepts(task, control, exc_return) { return 0; }
+        let Some(bounds) = task_frame::Bounds::outgoing(psp, exc_return,
+            task.stack_start as usize, task.stack_end as usize) else { return 0; };
+        // Geometry proves the whole hardware frame readable before this first load.
+        if bounds.complete(unsafe { (bounds.xpsr as *const u32).read_volatile() }) { 1 } else { 0 }
+    })
+}
 
 #[inline]
 fn stack_pointer_is_sane(task: &Tcb, sp: *mut u32) -> bool {
@@ -1415,10 +1994,17 @@ fn stack_pointer_is_sane(task: &Tcb, sp: *mut u32) -> bool {
     let start = task.stack_start as usize;
     let end = task.stack_end as usize;
 
-    !sp.is_null()
+    let prefix_valid = !sp.is_null()
         && (sp_v & 0x7) == 0
         && sp_v >= start
-        && sp_v + (16 * core::mem::size_of::<u32>()) <= end
+        && sp_v.checked_add(10 * 4).is_some_and(|v| v <= end);
+    if !prefix_valid {
+        return false;
+    }
+    let exc_return = unsafe { sp.add(9).read() };
+    if !context_policy_accepts(task, unsafe { sp.add(8).read() }, exc_return) { return false; }
+    let Some(bounds) = task_frame::Bounds::restored(sp_v, exc_return, start, end) else { return false; };
+    bounds.complete(unsafe { (bounds.xpsr as *const u32).read_volatile() })
 }
 
 #[cfg(feature = "bench")]
@@ -1429,7 +2015,7 @@ fn stack_frame_signature(sp: *mut u32) -> (u32, u32) {
     }
 
     unsafe {
-        let hw = sp.add(8);
+        let hw = sp.add(if sp.add(9).read() & 0x10 == 0 { 26 } else { 10 });
         (hw.add(6).read(), hw.add(7).read())
     }
 }
@@ -1444,41 +2030,49 @@ fn init_stack_frame(
     stack_end: *mut u32,
     entry: fn(usize) -> !,
     arg: usize,
+    privilege: TaskPrivilege,
 ) -> *mut u32 {
     let mut sp = stack_end as usize;
     sp &= !0x7;
     let sp = sp as *mut u32;
 
-    let pc = (entry as usize as u32) | 1;
-    let lr = (task_exit_trap as usize as u32) | 1;
-
+    let (unprivileged, floating) = match privilege {
+        TaskPrivilege::Trusted => (false, false),
+        TaskPrivilege::Protected(domain) => (true, domain.allows_fpu()),
+    };
+    let layout = task_frame::Layout::new(unprivileged, floating);
+    assert!(sp as usize >= stack_start as usize + layout.words() * 4);
     unsafe {
-        // 1) 先为“硬件帧”预留 8 words（R0..xPSR），放在靠近 stack_end 的位置
-        let hw = sp.sub(8);
-        let sw = hw.sub(8);
-
-        if sw < stack_start {
-            loop {
-                cortex_m::asm::bkpt();
-            }
-        }
-
-        hw.add(0).write(arg as u32); // R0
-        hw.add(1).write(0); // R1
-        hw.add(2).write(0); // R2
-        hw.add(3).write(0); // R3
-        hw.add(4).write(0); // R12
-        hw.add(5).write(lr); // LR
-        hw.add(6).write(pc); // PC  (必须是 0x0800_xxxx)
-        hw.add(7).write(INITIAL_XPSR); // xPSR (必须是 0x0100_0000)
-
-        // 2) 再为“软件帧”预留 8 words（R4..R11），放在更低地址处
-        let sw = hw.sub(8);
-        for i in 0..8 {
-            sw.add(i).write(0);
-        }
-
-        // 返回 sp(sw)：boot.S 会先 pop R4..R11，然后 PSP 正好指向 hw(R0)
+        let sw = sp.sub(layout.words());
+        let frame = core::slice::from_raw_parts_mut(sw, layout.words());
+        assert!(layout.initialize(frame, entry as usize as u32, arg as u32, task_exit_trap as usize as u32));
         sw
     }
+}
+
+#[cfg(feature="mpu-svc-envelope")]
+pub(crate) fn svc_frame_privilege(address:usize,bytes:usize)->Option<TaskPrivilege> {
+    if !super::context::startup::svc_kernel_exclusion() {return None}
+    if address&7!=0 || !matches!(bytes,32|104) {return None}
+    // Active SVC at priority 0x10 excludes the same kernel-aware IRQs as
+    // critical::free's BASEPRI=0x10. Priority-zero capture remains atomic-only.
+    let cs=unsafe{crate::task::critical::CriticalSection::new()};
+    let tasks=TASKS.borrow(&cs).try_borrow().ok()?;
+    let task=tasks.get(CURRENT_PID.load(Ordering::Relaxed))?.as_ref()?;
+    if address<task.stack_start as usize || address.checked_add(bytes)? > task.stack_end as usize {
+        return None
+    }
+    let privilege=task.privilege;
+    #[cfg(cortexos_uart_fixture)]
+    crate::reference_fixture::probe_svc_view_borrowed();
+    drop(tasks);
+    #[cfg(cortexos_uart_fixture)]
+    crate::reference_fixture::svc_view_released();
+    Some(privilege)
+}
+
+#[cfg(feature = "mpu-svc-envelope")]
+#[inline(always)]
+pub(crate) fn envelope_switch_count() -> u32 {
+    TRACE_COUNTERS.context_switches.load(Ordering::Relaxed)
 }

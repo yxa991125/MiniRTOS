@@ -1,6 +1,7 @@
 use core::cell::RefCell;
 
-use cortex_m::interrupt::{Mutex, free};
+use cortex_m::interrupt::Mutex;
+use crate::task::critical::free;
 
 use crate::task::scheduler;
 

@@ -9,6 +9,7 @@ dependencies = [
  "cc",
  "cortex-m",
  "cortex-m-rt",
+ "cortexos-timing-runtime",
  "embedded-hal 1.0.0",
  "fugit",
  "panic-halt",
@@ -91,6 +92,13 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn",
+]
+
+[[package]]
+name = "cortexos-timing-runtime"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
 ]
 
 [[package]]

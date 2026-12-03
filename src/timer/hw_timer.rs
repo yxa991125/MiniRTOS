@@ -1,6 +1,7 @@
 use core::cell::RefCell;
 
-use cortex_m::interrupt::{Mutex, free};
+use cortex_m::interrupt::Mutex;
+use crate::task::critical::free;
 use stm32f4xx_hal::pac;
 use stm32f4xx_hal::pac::interrupt;
 

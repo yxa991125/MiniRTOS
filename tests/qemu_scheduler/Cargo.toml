@@ -1,0 +1,18 @@
+[package]
+name = "cortexos-qemu-scheduler"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+contract = []
+
+[dependencies]
+cortex-m = { version = "=0.7.7", features = ["critical-section-single-core"] }
+cortex-m-rt = "=0.7.5"
+cortex-m-semihosting = "0.5"
+
+[build-dependencies]
+cc = "=1.2.49"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("bench", "mpu"))'] }

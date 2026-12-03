@@ -2,6 +2,15 @@
 
 use crate::platform::uart;
 
+#[cfg(feature = "mpu")]
+#[allow(unused_imports)]
+pub mod services {
+    pub use crate::kernel::{
+        health_list_tasks, health_sample_stack, health_snapshot, health_task_info, health_trace,
+        heartbeat_own,
+    };
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct IoHealthSnapshot {
     pub uart_rx_bytes: u32,
@@ -21,3 +30,12 @@ pub fn io_health() -> IoHealthSnapshot {
         uart_rx_errors: stats.rx_errors,
     }
 }
+#[cfg(feature = "mpu-timing")]
+pub(crate) fn timing_checkpoint() { crate::bsp::current::timing_checkpoint(); }
+#[cfg(feature = "mpu-lse-prepared")]
+pub(crate) fn timing_capture_start() { crate::bsp::current::timing_capture_start(); }
+#[cfg(feature = "mpu-lse-prepared")]
+pub(crate) fn timing_witness_clock_valid() -> bool {
+    crate::bsp::current::timing_witness_clock_valid()
+}
+

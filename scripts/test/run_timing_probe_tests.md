@@ -1,0 +1,7 @@
+# Trusted Clock Fixture Offline Tests
+
+Run `run_timing_probe_tests.py` with the reviewed Python environment, four `--build-meta` arguments in fixed order (`wfi`, `stopped`, `prescaler`, `sleep-gate`), and explicit `--openocd`, `--openocd-scripts`, `--probe-rs`, `--powershell` file paths. The tool paths are hashed or used in injected backend checks; only PowerShell early-rejection children actually execute. Those children receive an empty PATH, never enumerate probes, open serial ports or flash hardware.
+
+The suite binds all four real ELF identities, symbol sizes/ranges and DWARF field offsets. It checks receipt/source corruption, incorrect role/case, each record header, per-sample boundaries and missing sleep evidence, live clock/debug/fault/watchdog rejection, the real APB1LPENR address, fixed two reads, stability, deadlines and no retry. Backend tests cover fixture/calibration dispatch isolation, current input pins, a read-only watchdog/debug precondition before formal flashing, and reset-vector/debug validation before resume. The fixture-only reset cannot fall back to acquisition after an incomplete marker or error.
+
+Results, source snapshots and raw test logs are saved under `runs/timing-probe-tests/`. A successful suite is an offline result only, not WFI or hardware rejection acceptance. Existing `run_timing_hil_tests.py` covers shared endpoint/Flash/reset/observer/error cleanup; rerun it after changing that shared backend. Required hardware execution remains the explicit `run_mpu_hil.ps1 -TimingProbe` entry and current connection/safety checks.

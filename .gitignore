@@ -1,3 +1,9 @@
 ﻿/target
 /host_tests/target
+/tests/qemu_mpu/target
+/tests/qemu_scheduler/target
 /runs/
+__pycache__/
+*.pyc
+/.omo/
+/.codex-handoff/

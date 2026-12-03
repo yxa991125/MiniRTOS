@@ -1383,7 +1383,12 @@ fn ensure_scale_workers() -> usize {
             core::slice::from_raw_parts_mut(ptr, SCALE_STACK_WORDS)
         };
 
-        if let Some(pid) = kernel::create_task(scale_worker, created + 1, stack, 1) {
+        if let Ok(pid) = kernel::create_task(kernel::TaskSpec::trusted(
+            scale_worker,
+            created + 1,
+            stack,
+            1,
+        )) {
             SCALE_WORKER_PIDS.lock(|pids| {
                 if created < pids.len() {
                     pids[created] = pid;

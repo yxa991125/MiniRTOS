@@ -2,6 +2,45 @@
 
 `cnc_bridge.ps1` 用于 Phase 2A 的 CNC/GRBL bridge 测试。
 
+## 显式保护模式
+
+默认 `-Mode app` 保留可信兼容路径。保护模式必须显式 `-Board f411-nucleo -Mode protected-app -BuildMeta <成功构建回执> -FakeGrbl`，只连接 PC Fake Bridge，拒绝真实 GRBL、旧 F103 复位别名及只读探测旁路。镜像预检与 smoke/soak 相同，不烧录、不证明设备正在运行该镜像；复位前仍须核对探针、串口及断开运动设备。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/cnc_bridge.ps1 `
+  -Board f411-nucleo -ControllerPort COM6 -Mode protected-app `
+  -BuildMeta runs/build/<successful-build>/build_meta.json `
+  -FakeGrbl -AutoSafeJob -RunMs 6000
+```
+
+- 保护模式固定每命令一次尝试，正 ACK 截止及最终快照窗口；不以重试修饰丢失/未知完成。`CNC LOAD LINE` 不具有一般幂等性，可信旧重试策略不作为保护契约。
+- 每条命令及每条 `CNC RX` 分别登记 FIFO 回复令牌；`CNCOUT`/健康行不能代替 ACK。`CNC STAT` 必须收齐三条有序、字段合法的快照行，自动作业还核对 completed/idle、发送确认守恒、零在途/错误。最多 64 个 PC 在途令牌不是修改固件容量。
+- `ERR outcome_unknown`、回复截止、损坏/旧/重复回复使本次会话停止，不再自动重放。未知完成不等于业务未执行或没有副作用；自动只读协调尚未实现，保留待核查状态。
+- `runs/bridge/` 保存来源与工具快照、`bridge_meta.json`、`summary.json` 和 `serial.jsonl`。记录完整解码读行及写入尝试/本地成功/回复归属，不含未完成读残片；不替代线路分析仪。注册命令数不等于已成功传输数。
+- 原始JSONL使用有界会话writer，逐条AutoFlush并在退出时释放，避免每行重新打开文件拖慢协议处理；不丢弃/延迟成异步日志。保护启动阶段只记录，不转发旧CNCOUT；唯一ECHO确认FIFO新会话边界后才开始协议令牌及输出序列。
+- `run_app_protocol_tests.ps1` 仅作离线协议/CLI 边界验证；真实固件 Fake Bridge、容量、错误恢复、压力、隔离、资源和时延须另行验收。
+
+## 保护模式容量与拒绝恢复
+
+`-CapacityFixture <json>` 是独立保护模式场景，只允许 F411/PC Fake GRBL；不能与真实/旧设备端口、AutoSafeJob、自定义自动作业或定时控制混合。夹具来自协议测试调用现有 `capacity_program.rs` 的宿主导出器，并经生产 G-code 预处理确认；不是新的固件模型。夹具包含 G1 数据，严禁转发运动设备，也不签物理运动。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/cnc_bridge.ps1 `
+  -Board f411-nucleo -ControllerPort COM6 -Mode protected-app `
+  -BuildMeta runs/build/<successful-build>/build_meta.json `
+  -FakeGrbl -CapacityFixture runs/app-protocol-tests/<passed-run>/capacity-lines.json `
+  -RunMs 10000 -BridgeResponseDelayMs 0 -ControllerRxGapMs 0 `
+  -ResetController -Probe <verified-probe> -Speed 1800
+```
+
+另一次独立复位改用 `capacity-bytes.json`。每次都须先核对实际设备、安全条件与板上候选；来源回执不能代替设备镜像核验。固定命令间隙120 ms、原ACK800 ms/单次尝试、Fake响应/RX间隙0、容量窗口10000 ms、新作业恢复窗口6000 ms，不用于慢ACK或目标性能验收。
+
+- 128行/1024 B与69行/8192 B独立先耗尽不同边界；夹具字段/类型/ASCII/归一化/唯一性/几何在串口前校验，读取及归档期间保持只读lease。
+- 确认bridge传输后，验证空作业START、未装载写行、121字节行及满后额外一字节分别拒绝。只有明确登记给当前命令的四种业务拒绝可以完成自己的令牌，`OK`错代拒绝或意外ERR仍停止；默认模式仍拒绝所有ERR。
+- 满后前后完整快照一致，随后原作业全部流送/ACK；逐字比较每个独特CNCOUT载荷顺序和总字节。再清空并完成一个新 `$I` 作业，检查存储/会话可复用。
+- `capacity_fixture.json`、`capacity_summary.json`保留夹具哈希、满后/完成/恢复快照和输出守恒；`summary.json`单列预期业务拒绝数。完成回复数包含这些明确拒绝，不等于业务成功数。未知完成/超时绝不登记为预期成功、不自动重放。
+- 本场景不代表所有协议/暂停恢复/中止/错误注入、并发公平/压力、权限/资源/性能/watchdog/一小时验收。
+
 
 ## 板卡无关命名
 
@@ -212,6 +251,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/cnc_bridge.ps1 
 - `-NoResetOnStart` 使用 `CNC START NORESET`，避免 `0x18` 软复位退出 check mode。
 - `-AllowMotion` 只放开脚本安全门；真实运动由 GRBL check mode 阻止。
 - 退出时使用 `-DisableCheckModeAfter` 发送 `$C`，恢复正常解析模式。
+
+## 确定性保护 APP 控制场景
+
+`-ControlFixture <capacity-control.json> -ControlCase hold-abort|grbl-error` 仅允许显式 `protected-app`、归档 `BuildMeta` 与 PC `-FakeGrbl`，禁止真实GRBL及其他作业/定时/check模式混用。夹具由协议测试入口导出，直接复用既有QEMU程序生成器及生产预处理；固定32行、每行64字节，最多一行在途。必须显式 `-RunMs 10000 -BridgeResponseDelayMs 0 -ControllerRxGapMs 0`，保持命令间隔120 ms、ACK800 ms及保护模式单次尝试。
+
+`hold-abort` 暂存首行ACK，暂停后才确认首行，检查至少500 ms无新行；恢复后确认第二行、暂存第三行，再中止。`grbl-error` 对首行回复 `error:7`，检查Faulted及至少500 ms静止。两例都注入两条Hold状态，要求中止发出的软复位在1000 ms内被观察到，取得Aborting快照后才给启动banner；Idle后再检查500 ms无旧作业输出，清空并完成新 `$I` 作业。这里控制的是PC对端响应，不代替Sender状态机。
+
+`acked` 是终结响应数，包含 `error:7`，不是业务成功数；错误累计值不会因CLEAR/中止而归零，`last_error` 在运行态重置后为0。`control_summary.json` 分别记录成功/错误响应、被中止的未确认行、RT顺序、快照及恢复结果。超时、额外输出、未知完成或不匹配立即失败，不自动重放。仅这些功能断言通过不代表完整协议、隔离、资源、性能或长稳通过。
 
 ## 定时 Controller 控制命令
 

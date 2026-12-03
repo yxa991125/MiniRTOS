@@ -1,0 +1,102 @@
+//! Privileged, bounded MSP observations; never a user-memory service.
+use core::cell::RefCell;
+use cortex_m::interrupt::Mutex;
+use crate::task::critical::free;
+use crate::task::stack_sample::{self, ReadWords, Sample};
+
+#[path = "msp_state.rs"]
+mod state;
+pub(crate) use state::Error;
+use state::{COOKIE, Layout, SENTINEL, STACK_BYTES};
+
+unsafe extern "C" {
+    static _stack_start: u8;
+    static _stack_end: u8;
+    static __cortexos_msp_paint_cookie: u32;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Observation {
+    pub total_words: u32,
+    pub free_low_words: u32,
+    pub cursor: u32,
+    pub tick: u32,
+    pub passes: u32,
+    pub positions: u32,
+    pub flags: u32,
+    pub observer_boundary: bool,
+}
+impl Observation {
+    pub fn valid(self) -> bool { self.flags & stack_sample::VALID != 0 }
+}
+struct State {
+    sample: Sample,
+    last: Option<Observation>,
+    observer_boundary: bool,
+}
+static STATE: Mutex<RefCell<State>> = Mutex::new(RefCell::new(State {
+    sample: Sample::new(), last: None, observer_boundary: false,
+}));
+
+fn check_context() -> Result<(), Error> {
+    let (exception, control): (u32, u32);
+    unsafe {
+        core::arch::asm!("mrs {0}, ipsr", "mrs {1}, control", out(reg) exception, out(reg) control, options(nostack, nomem));
+    }
+    if exception == 0 && control & 1 != 0 { Err(Error::WrongContext) } else { Ok(()) }
+}
+fn layout() -> Result<Layout, Error> {
+    let layout = Layout::new(core::ptr::addr_of!(_stack_end) as usize,
+        core::ptr::addr_of!(_stack_start) as usize)?;
+    let cookie = unsafe { core::ptr::addr_of!(__cortexos_msp_paint_cookie).read_volatile() };
+    if cookie != COOKIE { return Err(Error::NotPainted); }
+    if !layout.contains_sp(cortex_m::register::msp::read() as usize) { return Err(Error::InvalidStack); }
+    Ok(layout)
+}
+struct Reader {
+    layout: Layout,
+    clipped: bool,
+}
+impl ReadWords for Reader {
+    fn len(&self) -> usize { STACK_BYTES / 4 }
+    fn word(&mut self, index: usize) -> u32 {
+        let address = self.layout.word_address(index).expect("MSP sample index");
+        let (value, sp, loaded): (u32, u32, u32);
+        // The comparison and load cannot be separated by a compiler stack
+        // allocation. Normal IRQs are masked; fatal/NMI handlers never return.
+        unsafe {
+            core::arch::asm!(
+                "mrs {sp}, msp", "cmp {address}, {sp}", "bhs 2f",
+                "ldr {value}, [{address}]", "movs {loaded}, #1", "b 3f",
+                "2:", "movs {value}, #0", "movs {loaded}, #0", "3:",
+                sp = out(reg) sp, value = out(reg) value, loaded = out(reg) loaded,
+                address = in(reg) address, options(nostack, readonly),
+            );
+        }
+        let _ = sp;
+        self.clipped |= loaded == 0;
+        value
+    }
+}
+
+#[inline(never)]
+pub(crate) fn step(now: u32) -> Result<(), Error> {
+    check_context()?;
+    let layout = layout()?;
+    free(|cs| {
+        let mut state = STATE.borrow(cs).try_borrow_mut().map_err(|_| Error::Busy)?;
+        let mut reader = Reader { layout, clipped: false };
+        let result = state.sample.step(&mut reader, SENTINEL, now).ok_or(Error::InvalidLayout)?;
+        state.observer_boundary |= reader.clipped;
+        state.last = Some(Observation { total_words: result.total, free_low_words: result.free,
+            cursor: result.cursor, tick: result.tick, passes: result.passes, positions: result.words_read,
+            flags: result.flags, observer_boundary: state.observer_boundary });
+        Ok(())
+    })
+}
+pub(crate) fn snapshot() -> Result<Option<Observation>, Error> {
+    check_context()?;
+    free(|cs| STATE.borrow(cs).try_borrow().map(|s| s.last).map_err(|_| Error::Busy))
+}
+#[inline(never)]
+pub(crate) fn on_tick(now: u32) { let _ = step(now); }

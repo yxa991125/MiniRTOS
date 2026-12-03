@@ -26,6 +26,14 @@ pub fn boot_write_bytes(bytes: &[u8]) {
     current::uart::boot_write_bytes(bytes);
 }
 
+#[cfg(feature = "mpu")]
+pub(crate) fn fault_write_bytes(bytes: &[u8], remaining: &mut u32) -> bool {
+    #[cfg(feature = "board-f411-nucleo")]
+    { current::uart::fault_write_bytes(bytes, remaining) }
+    #[cfg(not(feature = "board-f411-nucleo"))]
+    { let _ = (bytes, remaining); false }
+}
+
 pub fn is_ready(role: UartRole) -> bool {
     current::uart::is_ready(role)
 }
@@ -111,4 +119,68 @@ pub fn log_bytes(bytes: &[u8]) -> usize {
         boot_write_bytes(bytes);
         bytes.len()
     }
+}
+
+// Privileged fixed operations, not task entry points or caller callbacks.
+#[cfg(feature = "mpu")]
+pub(crate) mod kernel {
+    use super::{UartRole, UartStats};
+    pub fn supported() -> bool {
+        cfg!(feature = "board-f411-nucleo")
+    }
+    pub fn ready(role: UartRole) -> bool {
+        super::is_ready(role)
+    }
+    pub fn stats(role: UartRole) -> UartStats {
+        super::stats(role)
+    }
+    pub fn claim(role: UartRole) {
+        #[cfg(feature = "board-f411-nucleo")]
+        super::current::uart::protected_claim(role);
+        #[cfg(not(feature = "board-f411-nucleo"))]
+        {
+            let _ = role;
+            unreachable!("unsupported protected UART");
+        }
+    }
+    pub fn read(role: UartRole, out: &mut [u8]) -> Result<usize, ()> {
+        #[cfg(feature = "board-f411-nucleo")]
+        {
+            return super::current::uart::protected_read(role, out);
+        }
+        #[cfg(not(feature = "board-f411-nucleo"))]
+        {
+            let _ = (role, out);
+            Ok(0)
+        }
+    }
+    pub fn write(role: UartRole, bytes: &[u8]) -> bool {
+        #[cfg(feature = "board-f411-nucleo")]
+        {
+            return super::current::uart::protected_write(role, bytes);
+        }
+        #[cfg(not(feature = "board-f411-nucleo"))]
+        {
+            let _ = (role, bytes);
+            false
+        }
+    }
+    pub fn drain(role: UartRole, budget: usize) -> usize {
+        #[cfg(feature = "board-f411-nucleo")]
+        {
+            return super::current::uart::protected_drain(role, budget);
+        }
+        #[cfg(not(feature = "board-f411-nucleo"))]
+        {
+            let _ = (role, budget);
+            0
+        }
+    }
+}
+
+#[cfg(feature = "mpu")]
+pub mod services {
+    pub use crate::kernel::{
+        uart_drain, uart_read, uart_stats, uart_wait_rx, uart_wait_tx, uart_write,
+    };
 }

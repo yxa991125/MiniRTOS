@@ -1,6 +1,8 @@
 use core::cell::RefCell;
+use core::sync::atomic::{AtomicBool, Ordering};
 
-use cortex_m::interrupt::{Mutex, free};
+use cortex_m::interrupt::Mutex;
+use crate::task::critical::free;
 
 use super::systick;
 
@@ -21,6 +23,7 @@ struct SoftTimer {
 static TIMERS: Mutex<RefCell<[Option<SoftTimer>; MAX_TIMERS]>> =
     Mutex::new(RefCell::new([const { None }; MAX_TIMERS]));
 static PENDING: Mutex<RefCell<PendingQueue>> = Mutex::new(RefCell::new(PendingQueue::new()));
+static PENDING_READY: AtomicBool = AtomicBool::new(false);
 
 pub fn init() {
     free(|cs| {
@@ -29,6 +32,7 @@ pub fn init() {
             *slot = None;
         }
         PENDING.borrow(cs).borrow_mut().clear();
+        PENDING_READY.store(false, Ordering::Release);
     });
 }
 
@@ -79,12 +83,31 @@ pub fn on_tick(now_tick: u32) {
                 }
             }
         }
+        if pending.len != 0 {
+            PENDING_READY.store(true, Ordering::Release);
+        }
     });
 }
 
 pub fn dispatch() {
+    // Queue changes and this hint are published together under the same mask.
+    if !PENDING_READY.load(Ordering::Acquire) {
+        return;
+    }
+    dispatch_ready();
+}
+
+#[inline(never)]
+fn dispatch_ready() {
     loop {
-        let next = free(|cs| PENDING.borrow(cs).borrow_mut().pop());
+        let next = free(|cs| {
+            let mut pending = PENDING.borrow(cs).borrow_mut();
+            let next = pending.pop();
+            if pending.len == 0 {
+                PENDING_READY.store(false, Ordering::Release);
+            }
+            next
+        });
         let Some((callback, arg)) = next else {
             break;
         };

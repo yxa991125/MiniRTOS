@@ -2,6 +2,12 @@
 
 use crate::bsp::current;
 
+#[cfg(feature = "mpu")]
+#[allow(unused_imports)]
+pub mod services {
+    pub use crate::kernel::{control_led as led, control_pwm as pwm};
+}
+
 pub fn led_available() -> bool {
     current::controls::led_available()
 }

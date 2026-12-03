@@ -1,9 +1,11 @@
+use crate::task::domain::TaskPrivilege;
 use crate::task::tcb::TaskState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TaskDiagnostics {
     pub pid: usize,
     pub state: TaskState,
+    pub privilege: TaskPrivilege,
     pub base_priority: u8,
     pub priority: u8,
     pub remaining_slice: u32,

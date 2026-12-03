@@ -4,10 +4,16 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
+mpu-timing = []
+mpu-reference = []
+lse-reference = []
+mpu-lse-prepared = []
+queue-cost = []
+mpu-queue-cost = []
 board-f103c8-bluepill = []
 board-f103rct6-generic = []
 
 [dependencies]
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(board_f103)'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(board_f103)', 'cfg(cortexos_rpc_identity_fixture)', 'cfg(feature, values("mpu", "mpu-timing", "mpu-reference", "mpu-rx-latency"))'] }

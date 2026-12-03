@@ -74,6 +74,13 @@ pub enum LineAssemblerEvent<const N: usize> {
     Dropped,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum BorrowedLineEvent<'a> {
+    None,
+    Line(&'a [u8]),
+    Dropped,
+}
+
 pub struct LineAssembler<const N: usize> {
     bytes: [u8; N],
     len: usize,
@@ -98,43 +105,57 @@ impl<const N: usize> LineAssembler<N> {
         self.len != 0 || self.dropping
     }
 
+    pub fn is_dropping(&self) -> bool {
+        self.dropping
+    }
+
     pub fn push_byte(&mut self, byte: u8) -> LineAssemblerEvent<N> {
+        let len = match self.push_byte_borrowed(byte) {
+            BorrowedLineEvent::None => return LineAssemblerEvent::None,
+            BorrowedLineEvent::Dropped => return LineAssemblerEvent::Dropped,
+            BorrowedLineEvent::Line(bytes) => bytes.len(),
+        };
+        LineAssemblerEvent::Line(CompleteLine::new(self.bytes, len))
+    }
+
+    // The caller must finish copying a completed line before advancing again.
+    pub fn push_byte_borrowed(&mut self, byte: u8) -> BorrowedLineEvent<'_> {
         match byte {
-            b'\r' => LineAssemblerEvent::None,
+            b'\r' => BorrowedLineEvent::None,
             b'\n' => {
                 if self.dropping {
                     self.dropping = false;
                     self.len = 0;
-                    return LineAssemblerEvent::None;
+                    return BorrowedLineEvent::None;
                 }
 
                 if self.len == 0 {
-                    return LineAssemblerEvent::None;
+                    return BorrowedLineEvent::None;
                 }
 
-                let line = CompleteLine::new(self.bytes, self.len);
+                let len = self.len;
                 self.len = 0;
-                LineAssemblerEvent::Line(line)
+                BorrowedLineEvent::Line(&self.bytes[..len])
             }
             _ => {
                 // Ignore non-printable bytes to make the line parser resilient
                 // to occasional UART noise on low-cost USB-UART links.
                 if !(byte.is_ascii_graphic() || byte == b' ') {
-                    return LineAssemblerEvent::None;
+                    return BorrowedLineEvent::None;
                 }
 
                 if self.dropping {
-                    return LineAssemblerEvent::None;
+                    return BorrowedLineEvent::None;
                 }
 
                 if self.len < N {
                     self.bytes[self.len] = byte;
                     self.len += 1;
-                    LineAssemblerEvent::None
+                    BorrowedLineEvent::None
                 } else {
                     self.len = 0;
                     self.dropping = true;
-                    LineAssemblerEvent::Dropped
+                    BorrowedLineEvent::Dropped
                 }
             }
         }

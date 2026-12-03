@@ -16,8 +16,24 @@ board-f303vct6-generic = [
 ]
 bench = []
 uart-probe = []
+mpu = []
+mpu-reference = ["mpu"]
+mpu-rx-latency = ["mpu-reference", "dep:cortexos-timing-runtime", "cortexos-timing-runtime/rx-latency"]
+mpu-timing = ["mpu", "dep:cortexos-timing-runtime"]
+mpu-reference-timing = ["mpu-reference", "mpu-timing", "cortexos-timing-runtime/reference-mask"]
+mpu-svc-envelope = ["mpu-reference-timing", "cortexos-timing-runtime/svc-envelope"]
+mpu-lse-reference = ["mpu-svc-envelope", "cortexos-timing-runtime/lse-reference"]
+mpu-lse-prepared = ["mpu-lse-reference"]
+mpu-idle-read-diagnostic = ["mpu-lse-prepared"]
+mpu-svc-stages = ["mpu-svc-envelope", "cortexos-timing-runtime/svc-stages"]
+mpu-queue-cost = ["mpu-svc-envelope", "cortexos-timing-runtime/queue-cost"]
+mpu-queue-cost-fine = ["mpu-queue-cost", "mpu-svc-stages"]
+mpu-probe = ["mpu"]
+mpu-layout = ["mpu"]
+mpu-entry-layout = ["mpu-layout"]
 
 [dependencies]
+cortexos-timing-runtime = { path = "src/task/timing_runtime", optional = true }
 cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
 cortex-m-rt = "0.7"
 panic-halt = "1.0.0"
@@ -45,6 +61,9 @@ cc = "1.0"
 codegen-units = 1
 debug = true
 lto = false
+
+[profile.dev.package.cortexos-timing-runtime]
+opt-level = 3
 
 [profile.release]
 codegen-units = 1

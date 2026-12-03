@@ -3,6 +3,11 @@ pub enum RingBufError {
     Full,
 }
 
+/// Trusted, nonblocking sink. False means the byte was not accepted.
+pub trait ByteSink {
+    fn try_write(&mut self, byte: u8) -> bool;
+}
+
 /// Fixed-size ring buffer for bytes.
 pub struct RingBuf<const N: usize> {
     buf: [u8; N],
@@ -80,14 +85,39 @@ impl<const N: usize> RingBuf<N> {
 
     /// Push as many bytes as possible, return count pushed.
     pub fn push_slice(&mut self, data: &[u8]) -> usize {
-        let mut pushed = 0;
-        for &b in data {
-            if self.push(b).is_err() {
+        let count = data.len().min(N - self.len());
+        if count == 0 {
+            return 0;
+        }
+        // A ring write spans at most the tail of storage and its beginning.
+        let to_end = N - self.head;
+        let first = count.min(to_end);
+        self.buf[self.head..self.head + first].copy_from_slice(&data[..first]);
+        self.buf[..count - first].copy_from_slice(&data[first..count]);
+        self.head = if count < to_end { self.head + count } else { count - to_end };
+        self.full = self.head == self.tail;
+        count
+    }
+
+    pub fn push_exact(&mut self, data: &[u8]) -> Result<(), RingBufError> {
+        if data.len() > N - self.len() {
+            return Err(RingBufError::Full);
+        }
+        let count = self.push_slice(data);
+        debug_assert_eq!(count, data.len());
+        Ok(())
+    }
+
+    pub fn drain_to(&mut self, sink: &mut impl ByteSink, budget: usize) -> usize {
+        let mut sent = 0;
+        while sent < budget.min(N) && !self.is_empty() {
+            if !sink.try_write(self.buf[self.tail]) {
                 break;
             }
-            pushed += 1;
+            let _ = self.pop();
+            sent += 1;
         }
-        pushed
+        sent
     }
 
     /// Pop into `out`, return count popped.
