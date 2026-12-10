@@ -8,6 +8,8 @@ pub(crate) const REFERENCE_POLICY: InterruptPolicy = InterruptPolicy {
         IrqPriority { number: 6, priority: 0x20 },
         #[cfg(feature = "mpu-lse-reference")]
         IrqPriority { number: 50, priority: 0 },
+        #[cfg(feature = "mpu-bench")]
+        IrqPriority { number: 28, priority: 0x20 },
     ],
 };
 #[cfg(feature = "mpu-reference")]

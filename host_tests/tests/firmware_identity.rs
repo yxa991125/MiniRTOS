@@ -40,15 +40,16 @@ fn exact_little_endian_schema_and_flags_distinguish_runnable_and_audit() {
     assert_eq!(id::flags(id::STARTUP_PROBE), Some(7));
     assert_eq!(id::flags(id::UART_DEADLINE_PROBE), Some(7));
     assert_eq!(id::flags(id::QUEUE_COST_PROBE), Some(7));
-    assert_eq!(id::flags(19), None);
+    assert_eq!(id::flags(id::PROTECTED_BENCH), Some(7));
+    assert_eq!(id::flags(20), None);
 }
 
 #[test]
 fn board_and_probe_variant_combinations_are_explicit() {
     for board in 0..=6 {
-        for role in 0..=19 {
+        for role in 0..=20 {
             for variant in 0..=70 {
-                let supported = (1..=5).contains(&board) && (1..=18).contains(&role)
+                let supported = (1..=5).contains(&board) && (1..=19).contains(&role)
                     && (role == 1 || board == 1 && role != 3 || board != 1 && role == 3)
                     && match role { 4 => (1..=9).contains(&variant), 9 => (1..=6).contains(&variant), 10 => (1..=30).contains(&variant), 14 => (1..=69).contains(&variant), 15 => (1..=10).contains(&variant), 16 => (1..=10).contains(&variant), 17 => (1..=12).contains(&variant), 18 => (1..=3).contains(&variant), _ => variant == 0 };
                 assert_eq!(id::encode(board, role, variant).is_some(), supported,

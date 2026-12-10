@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Unit tests for scripts/bench/analyze_tcb_profile.py."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from analyze_tcb_profile import (
+    classify_symbol,
+    parse_lld_map,
+    scan_feature_coupling,
+    scan_unsafe,
+)
+
+SAMPLE_MAP = """     VMA      LMA     Size Align Out     In      Symbol
+ 8000000  8000000      10     4 .vector_table
+ 8000000  8000000      10     4         app.o:(.vector_table.reset)
+ 8000000  8000000      10     1                 __RESET_VECTOR
+ 8000010  8000010      30     4 .text
+ 8000010  8000010      14     2         app.o:(.text.sched)
+ 8000010  8000010       0     1                 $t
+ 8000011  8000011      14     1                 CortexOS::task::scheduler::tick::h1
+ 8000028  8000028      18     4         app.o:(.text.mpu)
+ 8000028  8000028      18     1                 CortexOS::arch::cortex_m::mpu::apply::h2
+20000000  8000040      20     4 .data
+20000000  8000040      20     4         app.o:(.data.channels)
+20000000  8000040      20     1                 CortexOS::task::protection::channels::STATE::h3
+20000024 20000024      40     4 .bss
+20000024 20000024      40     4         app.o:(.bss.cnc)
+20000024 20000024      40     1                 CortexOS::bsp::f411_nucleo::uart::CNC_RX_RING::h4
+       0        0     100     1 .debug_info
+       0        0     100     1         app.o:(.debug_info)
+"""
+
+
+class AnalyzeTcbProfileTest(unittest.TestCase):
+    def test_map_reconciliation_and_dual_data_accounting(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            mp = Path(td) / "test.map"
+            mp.write_text(SAMPLE_MAP, encoding="utf-8")
+            res = parse_lld_map(mp)
+
+        # Flash = .vector_table(16) + .text(48, incl 4B padding) + .data(32) = 96
+        self.assertEqual(res["totals"]["flash_bytes"], 0x10 + 0x30 + 0x20)
+        # RAM sections = .data(32) + .bss(64) = 96; inter-section gap = 4B -> span = 100
+        self.assertEqual(res["totals"]["ram_section_bytes"], 0x20 + 0x40)
+        self.assertEqual(res["totals"]["ram_inter_section_padding_bytes"], 4)
+        self.assertEqual(res["totals"]["kernel_static_ram_span_bytes"], 0x64)
+        # Child symbols must NOT double-count against input section sizes
+        self.assertEqual(res["flash_by_bucket"]["core-sched"], 0x14)
+        self.assertEqual(res["flash_by_bucket"]["arch-cm-mpu"], 0x10 + 0x18)
+        self.assertEqual(res["flash_by_bucket"]["services-ipc-wait"], 0x20)
+        self.assertEqual(res["flash_by_bucket"]["other"], 4)  # alignment padding in .text
+        self.assertEqual(res["ram_by_bucket"]["services-ipc-wait"], 0x20)
+        self.assertEqual(res["ram_by_bucket"]["cnc-legacy-residue"], 0x40)
+
+    def test_malformed_map_fails_fast(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            mp = Path(td) / "bad.map"
+            mp.write_text("not a map\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                parse_lld_map(mp)
+
+    def test_classification_rules(self) -> None:
+        self.assertEqual(classify_symbol("CortexOS::task::protection::COPIES::h1"), "services-ipc-wait")
+        self.assertEqual(classify_symbol("CortexOS::task::protection::SERVICES::h1"), "isolation-svc")
+        self.assertEqual(classify_symbol("CortexOS::task::protection::health::STATE::h1"), "services-health-diag")
+        self.assertEqual(classify_symbol("CortexOS::bsp::f411_nucleo::uart::CNC_TX_RING::h1"), "cnc-legacy-residue")
+
+    def test_unsafe_and_feature_scanners_on_repo(self) -> None:
+        repo = Path(__file__).resolve().parents[2]
+        u = scan_unsafe(repo / "src")
+        self.assertGreater(u["totals"]["rs_files"], 100)
+        self.assertGreater(u["totals"]["forbid_unsafe_files"], 60)
+        self.assertGreater(u["totals"]["unsafe_constructs"], 200)
+
+        f = scan_feature_coupling(repo / "Cargo.toml", repo / "src" / "main.rs")
+        self.assertGreaterEqual(f["feature_count"], 17)
+        self.assertGreater(f["cfg_gated_mod_count"], 25)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -110,6 +110,8 @@ mod reference_app_config;
 mod reference_app;
 #[cfg(feature = "mpu-reference")]
 mod reference_boot;
+#[cfg(feature = "mpu-bench")]
+mod protected_bench;
 #[cfg(feature = "mpu-queue-cost")]
 mod queue_cost_fixture;
 #[cfg(all(feature = "mpu", not(feature = "bench"), not(feature = "uart-probe")))]

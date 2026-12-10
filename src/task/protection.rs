@@ -45,6 +45,10 @@ pub fn is_unprivileged_thread() -> bool {
 pub fn activate(privilege: TaskPrivilege) {
     hardware::activate(privilege);
 }
+#[cfg(feature = "mpu-bench")]
+pub(crate) fn activate_production_3region(privilege: TaskPrivilege) {
+    hardware::activate_production_3region(privilege);
+}
 
 pub const DENIED: u32 = 0xFFFF_FFFF;
 pub const BAD_ADDRESS: u32 = 0xFFFF_FFFE;
@@ -938,6 +942,24 @@ fn wait_on_signal(cs: &CriticalSection, slot: usize, wait: Wait, context: usize)
 #[cfg(feature = "mpu-probe")]
 fn give_to_signal(slot: usize) {
     free(|cs| give_to_signal_in(cs, slot));
+}
+
+#[cfg(feature = "mpu-bench")]
+pub(crate) fn bench_signal_give_from_irq(slot: usize) -> bool {
+    free(|cs| {
+        let mut waits = WAITS.borrow(cs).borrow_mut();
+        let now = crate::timer::systick::now();
+        let priorities = scheduler::task_priorities_in(cs);
+        let key = signal_key(slot);
+        let Some(ticket) = waits.select(key, now, &priorities) else {
+            return false;
+        };
+        let completion = waits.finish(ticket, key, Outcome::Granted, now).unwrap();
+        assert_eq!(completion.outcome(), Outcome::Granted);
+        complete(cs, completion);
+        scheduler::request_preemption_if_needed_in(cs);
+        true
+    })
 }
 
 fn give_to_signal_in(cs: &CriticalSection, slot: usize) {

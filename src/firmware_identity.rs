@@ -21,6 +21,7 @@ pub const CONTEXT_PROBE: u32 = 15;
 pub const STARTUP_PROBE: u32 = 16;
 pub const UART_DEADLINE_PROBE: u32 = 17;
 pub const QUEUE_COST_PROBE: u32 = 18;
+pub const PROTECTED_BENCH: u32 = 19;
 
 #[derive(Clone, Copy, Default)]
 pub struct Features {
@@ -64,7 +65,7 @@ pub fn flags(role: u32) -> Option<u32> {
     // runnable, hardware protection requested, dedicated fixture, link-only.
     Some(match role {
         TRUSTED_APP | BENCH | UART_PROBE => 1,
-        MPU_PROBE | PROTECTED_APP_TIMING | APP_ISOLATION_PROBE | REFERENCE_RX_LATENCY | REFERENCE_TIMING | REFERENCE_FAULT_PROBE | CONTEXT_PROBE | STARTUP_PROBE | UART_DEADLINE_PROBE | QUEUE_COST_PROBE => 1 | 2 | 4,
+        MPU_PROBE | PROTECTED_APP_TIMING | APP_ISOLATION_PROBE | REFERENCE_RX_LATENCY | REFERENCE_TIMING | REFERENCE_FAULT_PROBE | CONTEXT_PROBE | STARTUP_PROBE | UART_DEADLINE_PROBE | QUEUE_COST_PROBE | PROTECTED_BENCH => 1 | 2 | 4,
         TIMING_PROBE => 1 | 4,
         MPU_LAYOUT | MPU_ENTRY_LAYOUT => 2 | 4 | 8,
         PROTECTED_APP | PROTECTED_REFERENCE => 1 | 2,

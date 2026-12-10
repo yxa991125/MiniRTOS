@@ -58,13 +58,13 @@ function Read-FirmwareIdentity {
         throw 'Unknown or malformed firmware identity schema'
     }
     $boards=@('','f411-nucleo','f407vet6-c63a','f303vct6-generic','f103c8-bluepill','f103rct6-generic')
-    $modes=@('','app','bench','uart-probe','mpu-probe','mpu-layout','mpu-entry-layout','protected-app','protected-app-timing','timing-probe','app-isolation-probe','protected-reference','protected-reference-rx-latency','protected-reference-timing','reference-fault-probe','context-probe','startup-probe','uart-deadline-probe','queue-cost-probe')
-    $expectedFlags=@(0,1,1,1,7,14,14,3,7,5,7,3,7,7,7,7,7,7,7)
+    $modes=@('','app','bench','uart-probe','mpu-probe','mpu-layout','mpu-entry-layout','protected-app','protected-app-timing','timing-probe','app-isolation-probe','protected-reference','protected-reference-rx-latency','protected-reference-timing','reference-fault-probe','context-probe','startup-probe','uart-deadline-probe','queue-cost-probe','protected-bench')
+    $expectedFlags=@(0,1,1,1,7,14,14,3,7,5,7,3,7,7,7,7,7,7,7,7)
     $cases=@('','core','kernel','cross-domain','peripheral','guard','execute','stale-region','rpc','sender')
     $timingCases=@('','wfi','stopped','prescaler','sleep-gate','reference-capture','lse-capture')
     $limits=@(0,512KB,1MB,256KB,64KB,256KB)
     $board=$word[3]; $role=$word[4]; $variant=$word[5]
-    if ($board -lt 1 -or $board -gt 5 -or $role -lt 1 -or $role -gt 18) { throw 'Unknown firmware identity board or mode' }
+    if ($board -lt 1 -or $board -gt 5 -or $role -lt 1 -or $role -gt 19) { throw 'Unknown firmware identity board or mode' }
     if ($word[6] -ne $expectedFlags[$role] -or (($role -eq 2 -or $role -ge 4) -and $board -ne 1) -or
         ($role -eq 3 -and $board -eq 1) -or
         $(if($role -eq 4){$variant -lt 1 -or $variant -gt 9}elseif($role -eq 9){$variant -lt 1 -or $variant -gt 6}elseif($role -eq 10){$variant -lt 1 -or $variant -gt 30}elseif($role -eq 14){$variant -lt 1 -or $variant -gt 69}elseif($role -eq 15){$variant -lt 1 -or $variant -gt 10}elseif($role -eq 16){$variant -lt 1 -or $variant -gt 10}elseif($role -eq 17){$variant -lt 1 -or $variant -gt 12}elseif($role -eq 18){$variant -lt 1 -or $variant -gt 3}else{$variant -ne 0}) -or

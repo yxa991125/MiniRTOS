@@ -6,6 +6,7 @@ edition = "2024"
 [features]
 mpu-timing = []
 mpu-reference = []
+mpu-bench = []
 lse-reference = []
 mpu-lse-prepared = []
 queue-cost = []

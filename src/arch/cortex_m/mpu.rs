@@ -103,8 +103,44 @@ pub fn activate(privilege: TaskPrivilege) {
         if let TaskPrivilege::Protected(domain) = privilege {
             region(1, domain.arena, Access::ReadWrite);
             region(2, domain.guard(), Access::NoAccess);
+            #[cfg(feature = "mpu-bench")]
+            region(
+                3,
+                Region { start: 0x4000_0000, size: 1024 },
+                Access::PrivRwUnprivRoDevice,
+            );
         }
         write(4, 5); // ENABLE | PRIVDEFENA; background access is privileged only.
+        #[cfg(target_abi = "eabihf")]
+        {
+            let access = match privilege {
+                TaskPrivilege::Protected(domain) if !domain.allows_fpu() => 0x5,
+                _ => 0xF,
+            };
+            let cpacr = 0xE000_ED88 as *mut u32;
+            cpacr.write_volatile((cpacr.read_volatile() & !(0xF << 20)) | (access << 20));
+        }
+        cortex_m::asm::dsb();
+        cortex_m::asm::isb();
+    });
+}
+
+#[cfg(feature = "mpu-bench")]
+pub fn activate_production_3region(privilege: TaskPrivilege) {
+    assert!(available(), "MPU not initialized");
+    crate::task::critical::free(|_| unsafe {
+        cortex_m::asm::dsb();
+        write(4, 0);
+        for index in 0..((read(0) >> 8) & 255) {
+            write(8, index);
+            write(16, 0);
+        }
+        region(0, FLASH, Access::ReadExecute);
+        if let TaskPrivilege::Protected(domain) = privilege {
+            region(1, domain.arena, Access::ReadWrite);
+            region(2, domain.guard(), Access::NoAccess);
+        }
+        write(4, 5);
         #[cfg(target_abi = "eabihf")]
         {
             let access = match privilege {

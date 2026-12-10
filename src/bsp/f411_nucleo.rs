@@ -2,7 +2,7 @@
 use core::fmt::Write;
 
 use cortex_m::interrupt::Mutex;
-#[cfg(any(feature = "bench", feature = "mpu-timing"))]
+#[cfg(any(feature = "bench", feature = "mpu-timing", feature = "mpu-bench"))]
 use cortex_m::peripheral::{DCB, DWT};
 #[cfg(feature = "bench")]
 use stm32f4xx_hal::rcc::Rcc;
@@ -47,6 +47,8 @@ const _: () = {
     assert!(pac::Interrupt::EXTI0 as u16 == interrupt_policy::REFERENCE_POLICY.irqs[1].number);
     #[cfg(feature = "mpu-lse-reference")]
     assert!(pac::Interrupt::TIM5 as u16 == interrupt_policy::REFERENCE_POLICY.irqs[2].number);
+    #[cfg(feature = "mpu-bench")]
+    assert!(pac::Interrupt::TIM2 as u16 == interrupt_policy::REFERENCE_POLICY.irqs[2].number);
     #[cfg(not(feature = "mpu-reference"))]
     {
         assert!(pac::Interrupt::USART1 as u16 == interrupt_policy::POLICY.irqs[0].number);
@@ -57,7 +59,7 @@ const _: () = {
 pub struct BoardContext {
     reset_reason: kernel::ResetReason,
     sysclk_hz: u32,
-    #[cfg(any(feature = "bench", feature = "mpu-timing"))]
+    #[cfg(any(feature = "bench", feature = "mpu-timing", feature = "mpu-bench"))]
     tim2: Option<pac::TIM2>,
     #[cfg(feature = "bench")]
     rcc: Option<Rcc>,
@@ -125,14 +127,14 @@ impl BoardContext {
             let pwm = PwmChannel::new(ch1.with(gpioa.pa8));
             controls::install_pwm(pwm);
             watchdog::register(dp.IWDG);
-            #[cfg(not(feature = "mpu-timing"))]
+            #[cfg(not(any(feature = "mpu-timing", feature = "mpu-bench")))]
             let _ = dp.TIM2;
         }
 
         Some(Self {
             reset_reason,
             sysclk_hz,
-            #[cfg(any(feature = "bench", feature = "mpu-timing"))]
+            #[cfg(any(feature = "bench", feature = "mpu-timing", feature = "mpu-bench"))]
             tim2: Some(dp.TIM2),
             #[cfg(feature = "bench")]
             rcc: Some(rcc),
@@ -155,6 +157,12 @@ impl BoardContext {
         let timer = self.tim2.take().expect("F411 TIM2 already taken");
         timing::initialize(timer, self.sysclk_hz, dcb, dwt)
             .expect("measurement clock startup failed");
+    }
+
+    #[cfg(feature = "mpu-bench")]
+    pub fn init_mpu_bench(&mut self, dcb: &mut DCB, dwt: &mut DWT) {
+        let timer = self.tim2.take().expect("F411 TIM2 already taken");
+        crate::protected_bench::init_hardware(timer, self.sysclk_hz, dcb, dwt);
     }
 
     #[cfg(feature = "mpu")]

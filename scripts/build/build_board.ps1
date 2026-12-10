@@ -3,7 +3,7 @@ param(
     [string]$Board,
     [ValidateSet('debug', 'release')]
     [string]$Profile = 'debug',
-    [ValidateSet('app', 'protected-app', 'protected-reference', 'protected-reference-rx-latency', 'protected-reference-timing', 'protected-app-timing', 'timing-probe', 'app-isolation-probe', 'reference-fault-probe', 'context-probe', 'startup-probe', 'uart-deadline-probe', 'queue-cost-probe', 'bench', 'uart-probe', 'mpu-probe', 'mpu-layout', 'mpu-entry-layout')]
+    [ValidateSet('app', 'protected-app', 'protected-reference', 'protected-bench', 'protected-reference-rx-latency', 'protected-reference-timing', 'protected-app-timing', 'timing-probe', 'app-isolation-probe', 'reference-fault-probe', 'context-probe', 'startup-probe', 'uart-deadline-probe', 'queue-cost-probe', 'bench', 'uart-probe', 'mpu-probe', 'mpu-layout', 'mpu-entry-layout')]
     [string]$Mode = 'app',
     [ValidateSet('core', 'kernel', 'cross-domain', 'peripheral', 'guard', 'execute', 'stale-region', 'rpc', 'sender')]
     [string]$MpuCase = 'core',
@@ -98,11 +98,11 @@ if ($Mode -eq 'bench') {
         throw "board '$($boardConfig.name)' does not support mode 'uart-probe'"
     }
     $features += 'uart-probe'
-} elseif ($Mode -in @('protected-reference','protected-reference-rx-latency','protected-reference-timing','queue-cost-probe')) {
+} elseif ($Mode -in @('protected-reference','protected-bench','protected-reference-rx-latency','protected-reference-timing','queue-cost-probe')) {
     if ($boardConfig.name -ne 'f411-nucleo' -or $null -eq $boardConfig.supports.PSObject.Properties['protected_reference'] -or -not [bool]$boardConfig.supports.protected_reference) {
         throw 'protected-reference requires the supported F411 protection platform'
     }
-    $features += $(if ($Mode -eq 'protected-reference-rx-latency') { 'mpu-rx-latency' } elseif ($Mode -in @('protected-reference-timing','queue-cost-probe')) {'mpu-reference-timing'} else { 'mpu-reference' })
+    $features += $(if ($Mode -eq 'protected-bench') { 'mpu-bench' } elseif ($Mode -eq 'protected-reference-rx-latency') { 'mpu-rx-latency' } elseif ($Mode -in @('protected-reference-timing','queue-cost-probe')) {'mpu-reference-timing'} else { 'mpu-reference' })
 } elseif ($Mode -in @('protected-app', 'protected-app-timing')) {
     $capability = if ($Mode -eq 'protected-app-timing') { 'protected_app_timing' } else { 'protected_app' }
     if ($null -eq $boardConfig.supports.PSObject.Properties[$capability] -or -not [bool]$boardConfig.supports.$capability) {

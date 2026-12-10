@@ -66,6 +66,12 @@ pub fn init_tim3(
 
 #[interrupt]
 fn TIM2() {
+    #[cfg(feature = "mpu-bench")]
+    {
+        crate::protected_bench::on_tim2_irq();
+        return;
+    }
+    #[cfg(not(feature = "mpu-bench"))]
     free(|cs| {
         if let Some(state) = TIM2_STATE.borrow(cs).borrow_mut().as_mut() {
             if state.timer.wait().is_ok() {

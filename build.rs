@@ -68,6 +68,12 @@ fn main() {
         reference: feature("MPU_REFERENCE"),
         rx_latency: feature("MPU_RX_LATENCY"),
     }).expect("incompatible firmware modes");
+    if feature("MPU_BENCH") {
+        assert!(board == "f411-nucleo" && role == firmware_identity::PROTECTED_REFERENCE
+            && !feature("MPU_TIMING") && !feature("MPU_RX_LATENCY") && !feature("MPU_QUEUE_COST"),
+            "mpu-bench requires F411 protected-reference without other measurement modes");
+        role = firmware_identity::PROTECTED_BENCH;
+    }
     if feature("MPU_QUEUE_COST") {
         assert!(board == "f411-nucleo" && role == firmware_identity::REFERENCE_TIMING
             && feature("MPU_SVC_ENVELOPE"), "queue-cost requires F411 reference envelope");
