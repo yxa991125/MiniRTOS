@@ -41,9 +41,8 @@ fn main() {
     );
     println!("cargo:rustc-cfg=cortexos_uart_fixture");
     for cfg in [
-        "board_f103",
         "cortexos_uart_fixture",
-        "cortexos_timing_fixture",
+        "cortexos_mpu_probe",
         "context_native_irq",
     ] {
         println!("cargo:rustc-check-cfg=cfg({cfg})");

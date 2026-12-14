@@ -7,10 +7,6 @@ use crate::timer::{soft_timer, systick};
 #[path = "../arch/cortex_m/startup.rs"]
 pub(crate) mod startup;
 
-#[cfg(feature = "mpu-timing")]
-#[allow(unused_imports)]
-pub(crate) use cortexos_timing_runtime::clock as timing_clock;
-
 #[cfg(feature = "mpu")]
 #[path = "../arch/cortex_m/msp.rs"]
 pub(crate) mod msp;
@@ -63,8 +59,6 @@ fn dump_fault_context(tag: &str, ef: Option<&ExceptionFrame>) {
 /// SysTick 中断：系统节拍
 #[exception]
 fn SysTick() {
-    #[cfg(feature = "mpu-timing")]
-    crate::platform::diagnostics::timing_checkpoint();
     let now = systick::on_tick();
     #[cfg(feature = "bench")]
     crate::bench::on_systick_edge(now);
@@ -92,7 +86,6 @@ pub extern "C" fn __cortexos_validate_outgoing(psp: usize, exc_return: u32, cont
 }
 
 #[unsafe(no_mangle)]
-#[cfg(not(feature="mpu-timing"))]
 pub unsafe extern "C" fn __cortexos_syscall(sp: *mut u32, exc_return: u32) {
     #[cfg(feature="mpu")]
     unsafe {
@@ -103,20 +96,6 @@ pub unsafe extern "C" fn __cortexos_syscall(sp: *mut u32, exc_return: u32) {
         let _ = (sp, exc_return);
         panic!("system calls require MPU runtime");
     }
-}
-
-#[cfg(feature="mpu-timing")]
-#[unsafe(no_mangle)]
-#[unsafe(naked)]
-pub unsafe extern "C" fn __cortexos_syscall(_sp:*mut u32,_exc_return:u32) {
-    core::arch::naked_asm!("b {timed}",timed=sym cortexos_timing_runtime::timed_syscall);
-}
-
-#[cfg(feature="mpu-timing")]
-#[unsafe(no_mangle)]
-#[unsafe(naked)]
-pub unsafe extern "C" fn __cortexos_timing_dispatch(_sp:*mut u32,_exc_return:u32) {
-    core::arch::naked_asm!("b {dispatch}",dispatch=sym super::protection::dispatch);
 }
 
 #[cfg(not(feature = "mpu"))]

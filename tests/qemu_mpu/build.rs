@@ -5,16 +5,16 @@ fn main() {
     let case = env::var("CORTEXOS_MPU_CASE").unwrap_or("core".into());
     if env::var_os("CARGO_FEATURE_REFERENCE_AUTHORIZATION").is_some() {
         assert_eq!(case, "reference-app", "Reference authorization requires the reference binary");
-        for feature in ["MPU_PROBE", "MPU_TIMING", "REFERENCE_PRESSURE", "REFERENCE_ISOLATION", "REFERENCE_PREFLIGHT"] {
+        for feature in ["MPU_PROBE", "REFERENCE_PRESSURE", "REFERENCE_ISOLATION", "REFERENCE_PREFLIGHT"] {
             assert!(env::var_os(format!("CARGO_FEATURE_{feature}")).is_none(),
-                "Reference authorization is an exclusive non-timing fixture");
+                "Reference authorization is an exclusive fixture");
         }
     }
     if env::var_os("CARGO_FEATURE_REFERENCE_ISOLATION").is_some() {
         assert_eq!(case, "reference-app", "Reference isolation requires the reference binary");
-        for feature in ["MPU_PROBE", "MPU_TIMING", "REFERENCE_PRESSURE"] {
+        for feature in ["MPU_PROBE", "REFERENCE_PRESSURE"] {
             assert!(env::var_os(format!("CARGO_FEATURE_{feature}")).is_none(),
-                "Reference isolation cannot mix prototype, timing or pressure fixtures");
+                "Reference isolation cannot mix prototype or pressure fixtures");
         }
     }
     assert!(env::var_os("CARGO_FEATURE_UART_PRESSURE").is_none() || case == "uart-wrap",
@@ -31,25 +31,12 @@ fn main() {
         "Output pressure is an explicit tx-worker-only fixture");
     if env::var_os("CARGO_FEATURE_REFERENCE_PRESSURE").is_some(){
         assert_eq!(case,"reference-app","Reference pressure requires the reference binary");
-        assert!(env::var_os("CARGO_FEATURE_MPU_PROBE").is_none()&&env::var_os("CARGO_FEATURE_MPU_TIMING").is_none(),
-            "Reference pressure cannot enable prototype dispatch or timing instrumentation");
+        assert!(env::var_os("CARGO_FEATURE_MPU_PROBE").is_none(),
+            "Reference pressure cannot enable prototype dispatch");
     }
     if case == "protected-startup" {
         assert!(env::var_os("CARGO_FEATURE_MPU_PROBE").is_none(),
             "production startup fixture must not compile prototype dispatch");
-    }
-    println!("cargo:rustc-check-cfg=cfg(cortexos_timing_fixture)");
-    let timing = env::var_os("CARGO_FEATURE_TIMING_HOOKS").is_some();
-    let reference_timing=env::var_os("CARGO_FEATURE_MPU_REFERENCE_TIMING").is_some();
-    let svc_envelope=env::var_os("CARGO_FEATURE_MPU_SVC_ENVELOPE").is_some();
-    assert!(!svc_envelope || reference_timing,"SVC envelope requires reference timing test I/O");
-    let svc_entry_scratch=env::var_os("CARGO_FEATURE_SVC_ENTRY_SCRATCH").is_some();
-    assert!(!svc_entry_scratch || svc_envelope,"SVC scratch fixture requires reference envelope test I/O");
-    assert_eq!(timing,env::var_os("CARGO_FEATURE_MPU_TIMING").is_some(),"timing hooks require the fixture feature");
-    if timing {
-        assert_eq!(case,if reference_timing{"reference-app"}else{"protected-startup"},"timing hooks require the selected production startup");
-        assert!(env::var_os("CARGO_FEATURE_MPU_PROBE").is_none(),"timing fixture must use normal authorization");
-        println!("cargo:rustc-cfg=cortexos_timing_fixture");
     }
     let cases = [
         "core",
@@ -65,7 +52,6 @@ fn main() {
         "rpc-wrap",
         "rpc-accept",
         "rpc-submit",
-        "sender",
         "uart",
         "uart-wrap",
         "queue-wrap",
@@ -80,7 +66,6 @@ fn main() {
         "rx-stats",
         "health-worker",
         "tx-worker",
-        "sender-worker",
         "rx-worker",
         "command-worker",
         "boot-pending",
@@ -93,7 +78,6 @@ fn main() {
         "fault-matrix",
         "irq-context",
         "msp-watermark",
-        "timing-epoch",
         "reference-app",
     ];
     assert!(cases.contains(&case.as_str()), "unsupported QEMU MPU case");
@@ -107,16 +91,9 @@ fn main() {
         println!("cargo:rustc-link-arg=--wrap=__cortexos_memory_fault");
         println!("cargo:rustc-link-arg=--wrap=__cortexos_switch_context");
     }
-    assert_eq!(env::var_os("CARGO_FEATURE_TIMING_EPOCH").is_some(), case == "timing-epoch",
-        "timing epoch requires its own binary and case");
-    if case == "timing-epoch" {
-        assert!(env::var_os("CARGO_FEATURE_MPU").is_none(), "clock component fixture is not an MPU firmware");
-    }
     println!("cargo:rerun-if-changed=src/case_kind.rs");
     println!("cargo:rustc-check-cfg=cfg(cortexos_success_fixture)");
     if case_kind::reports_success(&case){println!("cargo:rustc-cfg=cortexos_success_fixture");}
-    assert!(env::var_os("CARGO_FEATURE_JOINT_LOAD").is_none() || case == "protected-startup",
-        "joint load is a protected-startup-only fixture family");
     if case == "normal-abi" {
         assert!(env::var_os("CARGO_FEATURE_NORMAL_ABI").is_some(), "normal ABI binary required");
         assert!(env::var_os("CARGO_FEATURE_MPU_PROBE").is_none(), "normal ABI must not compile prototype dispatch");
@@ -144,7 +121,10 @@ fn main() {
     if matches!(case.as_str(), "rpc-deadline" | "rpc-wrap") {
         println!("cargo:rustc-cfg=cortexos_rpc_deadline_fixture");
     }
-    println!("cargo:rustc-check-cfg=cfg(board_f103)");
+    println!("cargo:rustc-check-cfg=cfg(cortexos_mpu_probe)");
+    if env::var_os("CARGO_FEATURE_MPU_PROBE").is_some() {
+        println!("cargo:rustc-cfg=cortexos_mpu_probe");
+    }
     println!("cargo:rustc-check-cfg=cfg(cortexos_uart_fixture)");
     println!("cargo:rustc-check-cfg=cfg(cortexos_rx_worker_fixture)");
     println!("cargo:rustc-check-cfg=cfg(cortexos_command_worker_fixture)");
@@ -164,7 +144,6 @@ fn main() {
             | "execute"
             | "stale-region"
             | "rpc"
-            | "sender"
     ) {
         println!("cargo:rustc-cfg=cortexos_base_fixture");
     }
@@ -184,31 +163,12 @@ fn main() {
     println!("cargo:rerun-if-changed=../../memory/f411-protected.x");
     println!("cargo:rerun-if-env-changed=CORTEXOS_MPU_CASE");
     println!("cargo:rustc-env=CORTEXOS_MPU_CASE={}", case);
-    if case == "timing-epoch" { return; }
     let mut asm = cc::Build::new();
     if env::var_os("CARGO_FEATURE_MPU").is_some() { asm.define("CORTEXOS_MPU", None); }
-    if timing { asm.define("CORTEXOS_MPU_TIMING", None); }
-    if svc_envelope { asm.define("CORTEXOS_SVC_ENVELOPE", None); }
-    if svc_entry_scratch {
-        asm.file("src/svc_entry_scratch.S");
-        println!("cargo:rerun-if-changed=src/svc_entry_scratch.S");
-        println!("cargo:rustc-link-arg=--wrap=SVCall");
-    }
     let map = env::var_os("CORTEXOS_QEMU_MAP_PATH").map(PathBuf::from)
         .unwrap_or_else(|| out.join("firmware.map"));
     println!("cargo:rerun-if-env-changed=CORTEXOS_QEMU_MAP_PATH");
     println!("cargo:rustc-link-arg=-Map={}", map.display());
-    if timing {
-        let file=if reference_timing{"../../src/arch/cortex_m/timing_mask_reference.S"}else{"../../src/arch/cortex_m/timing_mask.S"};
-        asm.file(file);
-        println!("cargo:rerun-if-changed={file}");
-        println!("cargo:rustc-link-arg=--wrap=__cpsid");
-        println!("cargo:rustc-link-arg=--wrap=__cpsie");
-        if reference_timing {
-            println!("cargo:rustc-link-arg=--wrap=__basepri_max");
-            println!("cargo:rustc-link-arg=--wrap=__basepri_w");
-        }
-    }
     if matches!(case.as_str(),"data-context"|"data-errors"){println!("cargo:rerun-if-changed=src/data_context.S");asm.file("src/data_context.S");}
     if case=="snapshot-context"{
         println!("cargo:rerun-if-changed=src/snapshot_context.S");

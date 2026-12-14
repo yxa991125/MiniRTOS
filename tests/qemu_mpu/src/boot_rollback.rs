@@ -1,6 +1,6 @@
 //! Trusted, fixed resource failures around the unchanged production APP register.
 use crate::{
-    protected_app_config::{CHANNELS, Manifest, TaskIds, UARTS},
+    fixture_policy::{CHANNELS, Manifest, TaskIds, UARTS},
     task::{domain::F411_DOMAINS, protection as gate, scheduler},
     uart_io::{self, UartRole},
 };
@@ -37,12 +37,12 @@ fn mask() -> u32 {
 }
 #[inline(never)]
 fn preview() -> [usize; 5] {
-    let images = crate::protected_boot::images().unwrap();
+    let images = crate::fixture_boot::images().unwrap();
     crate::kernel::plan_protected_images(&images).unwrap()
 }
 #[inline(never)]
 fn invalid_health() -> Result<(), gate::BootError> {
-    let images = crate::protected_boot::images().unwrap();
+    let images = crate::fixture_boot::images().unwrap();
     let pids = crate::kernel::plan_protected_images(&images).unwrap();
     let ids = TaskIds::new(pids).unwrap();
     let manifest = Manifest::new(ids);
@@ -51,7 +51,7 @@ fn invalid_health() -> Result<(), gate::BootError> {
         Err(_) => panic!("valid policy"),
     };
     let mut health = manifest.health;
-    health.members &= !(1 << ids.sender());
+    health.members &= !(1 << ids.peer());
     crate::kernel::create_protected_health_system(
         &images,
         &pids,
@@ -66,7 +66,7 @@ fn invalid_health() -> Result<(), gate::BootError> {
 
 #[inline(never)]
 fn invalid_resources(case: usize) -> Result<(), gate::BootError> {
-    let images = crate::protected_boot::images().unwrap();
+    let images = crate::fixture_boot::images().unwrap();
     let pids = crate::kernel::plan_protected_images(&images).unwrap();
     let manifest = Manifest::new(TaskIds::new(pids).unwrap());
     let mut channels = CHANNELS;
@@ -100,7 +100,7 @@ pub fn before_mpu() {
     assert!(!gate::available());
     arenas(true);
     let before = scheduler::trace_counters();
-    let images = crate::protected_boot::images().unwrap();
+    let images = crate::fixture_boot::images().unwrap();
     assert_eq!(
         crate::kernel::plan_protected_images(&images),
         Err(crate::task::image::ImageError::UnsupportedProtection)
@@ -153,7 +153,7 @@ pub fn reject_configs() {
     for case in 0..CASES {
         match case {
             0 => uart_io::set_ready(UartRole::AppUart, false),
-            1 => uart_io::set_ready(UartRole::CncUart, false),
+            1 => uart_io::set_ready(UartRole::AuxUart, false),
             3 | 4 => crate::health_io::set_watchdog_ready(false),
             5 => crate::health_io::set_controls_ready(false, true),
             6 => crate::health_io::set_controls_ready(true, false),
@@ -171,8 +171,8 @@ pub fn reject_configs() {
             assert_eq!(invalid_resources(case), Err(error));
         } else {
             assert_eq!(
-                crate::protected_boot::register(),
-                Err(crate::protected_boot::Error::Boot(error))
+                crate::fixture_boot::register(),
+                Err(crate::fixture_boot::Error::Boot(error))
             );
         }
         arenas(false);
@@ -213,7 +213,7 @@ pub fn reject_configs() {
         }
         match case {
             0 => uart_io::set_ready(UartRole::AppUart, true),
-            1 => uart_io::set_ready(UartRole::CncUart, true),
+            1 => uart_io::set_ready(UartRole::AuxUart, true),
             4 => crate::health_io::set_watchdog_ready(true),
             5 | 6 => crate::health_io::set_controls_ready(true, true),
             _ => {}

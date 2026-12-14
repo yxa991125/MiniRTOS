@@ -179,16 +179,6 @@ impl<const TASKS: usize> WaitTable<TASKS> {
     }
     pub const fn has_pending(&self) -> bool { self.pending_mask != 0 }
     pub const fn pending_mask(&self) -> u32 { self.pending_mask }
-    #[cfg(feature = "mpu-queue-cost")]
-    pub(crate) fn cost_counts(&self, key: WaitKey, now: u32) -> (u32, u32) {
-        let mut live = 0;
-        let mut due = 0;
-        for p in self.pending.iter().flatten().filter(|p| p.key == key) {
-            if p.deadline.is_some_and(|d| reached(now, d)) { due += 1; }
-            else { live += 1; }
-        }
-        (live, due)
-    }
     pub const fn stats(&self) -> WaitStats {
         self.stats
     }

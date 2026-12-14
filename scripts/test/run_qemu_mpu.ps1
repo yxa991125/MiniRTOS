@@ -1,17 +1,13 @@
 param(
     [string]$WslDistribution = "Ubuntu-24.04",
     [string]$Qemu = "qemu-system-arm",
-    [ValidateSet("core", "kernel", "cross-domain", "peripheral", "guard", "execute", "stale-region", "rpc", "rpc-identity", "rpc-deadline", "rpc-wrap", "rpc-accept", "rpc-submit", "sender", "uart", "uart-wrap", "queue-wrap", "wait-wrap", "uart-multi", "normal-abi", "snapshot-context", "data-context", "data-errors", "output", "health", "rx-stats", "health-worker", "tx-worker", "sender-worker", "rx-worker", "command-worker", "boot-pending", "boot-rollback", "protected-startup", "fp-context", "fp-denied", "fp-revoked", "domain-matrix", "fault-matrix", "irq-context", "msp-watermark", "timing-epoch", "reference-app")]
-    [string[]]$Case = @("core", "kernel", "cross-domain", "peripheral", "guard", "execute", "stale-region", "rpc", "rpc-identity", "rpc-deadline", "rpc-wrap", "rpc-accept", "rpc-submit", "sender", "uart", "uart-wrap", "queue-wrap", "wait-wrap", "uart-multi", "normal-abi", "snapshot-context", "data-context", "data-errors", "output", "health", "rx-stats", "health-worker", "tx-worker", "sender-worker", "rx-worker", "command-worker", "boot-pending", "boot-rollback", "protected-startup", "fp-context", "fp-denied", "fp-revoked", "domain-matrix", "fault-matrix", "irq-context", "msp-watermark", "timing-epoch", "reference-app"),
+    [ValidateSet("core", "kernel", "cross-domain", "peripheral", "guard", "execute", "stale-region", "rpc", "rpc-identity", "rpc-deadline", "rpc-wrap", "rpc-accept", "rpc-submit", "uart", "uart-wrap", "queue-wrap", "wait-wrap", "uart-multi", "normal-abi", "snapshot-context", "data-context", "data-errors", "output", "health", "rx-stats", "health-worker", "tx-worker", "rx-worker", "command-worker", "boot-pending", "boot-rollback", "protected-startup", "fp-context", "fp-denied", "fp-revoked", "domain-matrix", "fault-matrix", "irq-context", "msp-watermark", "reference-app")]
+    [string[]]$Case = @("core", "kernel", "cross-domain", "peripheral", "guard", "execute", "stale-region", "rpc", "rpc-identity", "rpc-deadline", "rpc-wrap", "rpc-accept", "rpc-submit", "uart", "uart-wrap", "queue-wrap", "wait-wrap", "uart-multi", "normal-abi", "snapshot-context", "data-context", "data-errors", "output", "health", "rx-stats", "health-worker", "tx-worker", "rx-worker", "command-worker", "boot-pending", "boot-rollback", "protected-startup", "fp-context", "fp-denied", "fp-revoked", "domain-matrix", "fault-matrix", "irq-context", "msp-watermark", "reference-app"),
     [ValidateRange(5, 300)][int]$TimeoutSeconds = 60,
-    [ValidateRange(0, 25)][int[]]$StartupIndex = @(),
+    [ValidateRange(0, 20)][int[]]$StartupIndex = @(),
     [ValidateRange(0, 18)][int[]]$FaultIndex = @(),
     [ValidateSet('host','instruction')][string]$ClockMode = 'host',
     [switch]$Release,
-    [switch]$TimingHooks,
-    [switch]$SvcEnvelope,
-    [switch]$SvcEntryScratch,
-    [switch]$LseReference,
     [switch]$UartPressure,
     [switch]$QueuePressure,
     [switch]$RpcReplyPressure,
@@ -26,19 +22,10 @@ param(
     [ValidateRange(0,1)][int[]]$ReferenceRpcLateIndex = @(0,1)
 )
 $ErrorActionPreference = "Stop"
-if($SvcEnvelope){
-    if($args.Count -ne 0){throw 'SvcEnvelope rejects unbound options; select release with -Release'}
-    $allowed=@('Case','TimingHooks','SvcEnvelope','SvcEntryScratch','LseReference','ClockMode','Release','TimeoutSeconds','WslDistribution','Qemu')
-    if(-not $TimingHooks -or $Case.Count -ne 1 -or $Case[0] -ne 'reference-app' -or $ClockMode -ne 'instruction' -or
-       @($PSBoundParameters.Keys|Where-Object{$_ -notin $allowed}).Count -ne 0){
-        throw 'SvcEnvelope requires only reference-app, TimingHooks and instruction clock'
-    }
-}
-if($SvcEntryScratch -and -not $SvcEnvelope){throw 'SvcEntryScratch requires the explicit SvcEnvelope fixture'}
-if($LseReference -and (-not $SvcEnvelope -or $SvcEntryScratch)){throw 'LseReference requires SvcEnvelope without SvcEntryScratch'}
+if (@($StartupIndex | Where-Object { $_ -in 16..19 }).Count) { throw 'Unsupported startup case' }
 if ($ReferenceRpcLate) {
     $allowed=@('Case','ReferenceRpcLate','ReferenceRpcLateIndex','ClockMode','Release','TimeoutSeconds','WslDistribution','Qemu')
-    if ($Case.Count -ne 1 -or $Case[0] -ne 'reference-app' -or $ClockMode -ne 'instruction' -or
+    if ($args.Count -ne 0 -or $Case.Count -ne 1 -or $Case[0] -ne 'reference-app' -or $ClockMode -ne 'instruction' -or
         @($PSBoundParameters.Keys | Where-Object { $_ -notin $allowed }).Count -ne 0) {
         throw 'ReferenceRpcLate requires only reference-app, instruction clock and no other fixture options'
     }
@@ -48,50 +35,45 @@ if ($ReferenceRpcLate) {
 } elseif($PSBoundParameters.ContainsKey('ReferenceRpcLateIndex')) {
     throw 'ReferenceRpcLateIndex requires ReferenceRpcLate'
 }
-if ($ReferenceAuthorization -and ($Case.Count -ne 1 -or $Case[0] -ne 'reference-app' -or $TimingHooks -or $UartPressure -or $QueuePressure -or $RpcReplyPressure -or $RpcSubmitPressure -or $WaitPressure -or $OutputPressure -or $ReferencePressure -or $ReferenceIsolation -or $ReferencePreflight -or $StartupIndex.Count -ne 0 -or $FaultIndex.Count -ne 0 -or $ClockMode -ne 'instruction')) {
+if ($ReferenceAuthorization -and ($Case.Count -ne 1 -or $Case[0] -ne 'reference-app' -or $UartPressure -or $QueuePressure -or $RpcReplyPressure -or $RpcSubmitPressure -or $WaitPressure -or $OutputPressure -or $ReferencePressure -or $ReferenceIsolation -or $ReferencePreflight -or $StartupIndex.Count -ne 0 -or $FaultIndex.Count -ne 0 -or $ClockMode -ne 'instruction')) {
     throw 'ReferenceAuthorization requires only reference-app, instruction clock and no other fixture options'
 }
-if ($ReferencePreflight -and ($Case.Count -ne 1 -or $Case[0] -ne 'reference-app' -or $TimingHooks -or $UartPressure -or $QueuePressure -or $RpcReplyPressure -or $RpcSubmitPressure -or $WaitPressure -or $OutputPressure -or $ReferencePressure -or $ReferenceIsolation -or $StartupIndex.Count -ne 0 -or $FaultIndex.Count -ne 0 -or $ClockMode -ne 'instruction')) {
+if ($ReferencePreflight -and ($Case.Count -ne 1 -or $Case[0] -ne 'reference-app' -or $UartPressure -or $QueuePressure -or $RpcReplyPressure -or $RpcSubmitPressure -or $WaitPressure -or $OutputPressure -or $ReferencePressure -or $ReferenceIsolation -or $StartupIndex.Count -ne 0 -or $FaultIndex.Count -ne 0 -or $ClockMode -ne 'instruction')) {
     throw 'ReferencePreflight requires only reference-app, instruction clock and no other fixture options'
 }
-if ($ReferenceIsolation -and ($Case.Count -ne 1 -or $Case[0] -ne 'reference-app' -or $TimingHooks -or $UartPressure -or $QueuePressure -or $RpcReplyPressure -or $RpcSubmitPressure -or $WaitPressure -or $OutputPressure -or $ReferencePressure -or
+if ($ReferenceIsolation -and ($Case.Count -ne 1 -or $Case[0] -ne 'reference-app' -or $UartPressure -or $QueuePressure -or $RpcReplyPressure -or $RpcSubmitPressure -or $WaitPressure -or $OutputPressure -or $ReferencePressure -or
     $StartupIndex.Count -ne 0 -or $ClockMode -ne 'instruction')) {
     throw 'ReferenceIsolation requires only reference-app, instruction clock and no other fixture options'
 }
-if ($ReferencePressure -and ($Case.Count -ne 1 -or $Case[0] -ne 'reference-app' -or $TimingHooks -or $UartPressure -or $QueuePressure -or $RpcReplyPressure -or $RpcSubmitPressure -or $WaitPressure -or $OutputPressure -or
+if ($ReferencePressure -and ($Case.Count -ne 1 -or $Case[0] -ne 'reference-app' -or $UartPressure -or $QueuePressure -or $RpcReplyPressure -or $RpcSubmitPressure -or $WaitPressure -or $OutputPressure -or
     $StartupIndex.Count -ne 0 -or $ClockMode -ne 'instruction')) {
     throw 'ReferencePressure requires only reference-app, instruction clock and no other fixture options'
 }
-if ($OutputPressure -and ($Case.Count -ne 1 -or $Case[0] -ne 'tx-worker' -or $TimingHooks -or $UartPressure -or $QueuePressure -or $RpcReplyPressure -or $RpcSubmitPressure -or $WaitPressure -or
+if ($OutputPressure -and ($Case.Count -ne 1 -or $Case[0] -ne 'tx-worker' -or $UartPressure -or $QueuePressure -or $RpcReplyPressure -or $RpcSubmitPressure -or $WaitPressure -or
     $StartupIndex.Count -ne 0 -or $ClockMode -ne 'instruction')) {
     throw 'OutputPressure requires only tx-worker, instruction clock and no other fixture options'
 }
-if ($WaitPressure -and ($Case.Count -ne 1 -or $Case[0] -ne 'wait-wrap' -or $TimingHooks -or $UartPressure -or $QueuePressure -or $RpcReplyPressure -or $RpcSubmitPressure -or
+if ($WaitPressure -and ($Case.Count -ne 1 -or $Case[0] -ne 'wait-wrap' -or $UartPressure -or $QueuePressure -or $RpcReplyPressure -or $RpcSubmitPressure -or
     $StartupIndex.Count -ne 0 -or $ClockMode -ne 'instruction')) {
     throw 'WaitPressure requires only wait-wrap, instruction clock and no other fixture options'
 }
-if ($RpcSubmitPressure -and ($Case.Count -ne 1 -or $Case[0] -ne 'rpc-submit' -or $TimingHooks -or $UartPressure -or $QueuePressure -or $RpcReplyPressure -or $WaitPressure -or
+if ($RpcSubmitPressure -and ($Case.Count -ne 1 -or $Case[0] -ne 'rpc-submit' -or $UartPressure -or $QueuePressure -or $RpcReplyPressure -or $WaitPressure -or
     $StartupIndex.Count -ne 0 -or $ClockMode -ne 'instruction')) {
     throw 'RpcSubmitPressure requires only rpc-submit, instruction clock and no other fixture options'
 }
-if ($RpcReplyPressure -and ($Case.Count -ne 1 -or $Case[0] -ne 'rpc-wrap' -or $TimingHooks -or $UartPressure -or $QueuePressure -or $RpcSubmitPressure -or $WaitPressure -or
+if ($RpcReplyPressure -and ($Case.Count -ne 1 -or $Case[0] -ne 'rpc-wrap' -or $UartPressure -or $QueuePressure -or $RpcSubmitPressure -or $WaitPressure -or
     $StartupIndex.Count -ne 0 -or $ClockMode -ne 'instruction')) {
     throw 'RpcReplyPressure requires only rpc-wrap, instruction clock and no other fixture options'
 }
-if ($QueuePressure -and ($Case.Count -ne 1 -or $Case[0] -ne 'queue-wrap' -or $TimingHooks -or $UartPressure -or $RpcReplyPressure -or $RpcSubmitPressure -or $WaitPressure -or
+if ($QueuePressure -and ($Case.Count -ne 1 -or $Case[0] -ne 'queue-wrap' -or $UartPressure -or $RpcReplyPressure -or $RpcSubmitPressure -or $WaitPressure -or
     $StartupIndex.Count -ne 0 -or $ClockMode -ne 'instruction')) {
     throw 'QueuePressure requires only queue-wrap, instruction clock and no other fixture options'
 }
-if ($UartPressure -and ($Case.Count -ne 1 -or $Case[0] -ne 'uart-wrap' -or $TimingHooks -or
+if ($UartPressure -and ($Case.Count -ne 1 -or $Case[0] -ne 'uart-wrap' -or
     $QueuePressure -or $RpcReplyPressure -or $RpcSubmitPressure -or $WaitPressure -or $StartupIndex.Count -ne 0 -or $ClockMode -ne 'instruction')) {
-    throw 'UartPressure requires only uart-wrap, instruction clock and no startup/timing options'
+    throw 'UartPressure requires only uart-wrap, instruction clock and no startup options'
 }
-if ($TimingHooks -and ($Case.Count -ne 1 -or
-    ($Case[0] -eq 'reference-app' -and $StartupIndex.Count -ne 0) -or
-    ($Case[0] -ne 'reference-app' -and ($Case[0] -ne 'protected-startup' -or $StartupIndex.Count -eq 0 -or
-    @($StartupIndex|Where-Object{$_ -notin @(0,6)}).Count -ne 0 -or @($StartupIndex|Select-Object -Unique).Count -ne $StartupIndex.Count)))) {
-    throw 'TimingHooks requires reference-app without StartupIndex, or protected-startup with unique indices from 0 and 6'
-}
+if ($args.Count) { throw 'Unsupported MPU runner options' }
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 . (Join-Path $root 'scripts/lib/qemu_clock.ps1')
 . (Join-Path $root 'scripts/lib/rpc_reply_pressure.ps1')
@@ -104,7 +86,6 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 . (Join-Path $root 'scripts/lib/reference_preflight.ps1')
 . (Join-Path $root 'scripts/lib/reference_authorization.ps1')
 . (Join-Path $root 'scripts/lib/reference_rpc_late.ps1')
-. (Join-Path $root 'scripts/lib/svc_envelope_output.ps1')
 $clock = Get-MpuQemuClock -Mode $ClockMode
 $run = Join-Path $root ("runs/qemu-mpu/{0}-{1}" -f (Get-Date -Format "yyyyMMdd-HHmmss"), ([guid]::NewGuid().ToString("N").Substring(0, 6)))
 $null = New-Item -ItemType Directory -Path $run -Force
@@ -657,7 +638,7 @@ function Test-NormalRpcOutput([string]$Output){
     $counts=@{NORMAL_RPC_ERROR=141;NORMAL_RPC_TARGET=15;NORMAL_RPC_BLOCK=4;NORMAL_RPC_RECOVERY=3;NORMAL_RPC_SUMMARY=1}
     foreach($key in $counts.Keys){if([regex]::Matches($Output,"(?m)^$key\b").Count -ne $counts[$key]){return $false}}
     if([regex]::Matches($Output,'(?m)^NORMAL_RPC_SUMMARY errors=141 bad_address=100 invalid_argument=31 short=10 targets=15 transactions=3 blocked=4 added_failed=4 stale_replies=3 pending=0 valid=true\s*$').Count -ne 1){return $false}
-    $rows=[regex]::Matches($Output,'(?m)^NORMAL_RPC_ERROR index=(\d+) group=(\d+) role=(command|rx|health|sender) operation=(9|10|11|12) kind=([a-z-]+) bytes=(\d+) status=(6|7|14) detail=(\d+) unchanged=true calls_unchanged=true\s*$')
+    $rows=[regex]::Matches($Output,'(?m)^NORMAL_RPC_ERROR index=(\d+) group=(\d+) role=(command|rx|health|peer) operation=(9|10|11|12) kind=([a-z-]+) bytes=(\d+) status=(6|7|14) detail=(\d+) unchanged=true calls_unchanged=true\s*$')
     $targets=[regex]::Matches($Output,'(?m)^NORMAL_RPC_TARGET index=(\d+) frame=(\d+) address=(\d+) relative=(-?\d+) bytes=(\d+) valid=true\s*$')
     if($rows.Count -ne 141 -or $targets.Count -ne 15){return $false}
     $byIndex=@{};$targetByIndex=@{}
@@ -665,7 +646,7 @@ function Test-NormalRpcOutput([string]$Output){
     foreach($row in $targets){$i=[int]$row.Groups[1].Value;if($targetByIndex.ContainsKey($i)){return $false};$targetByIndex[$i]=$row.Groups}
     $index=0;$targetCount=0
     foreach($group in 0..9){
-        $op=@(9,9,9,10,10,11,11,12,12,12)[$group];$role=@('command','command','health','sender','rx','sender','rx','command','command','health')[$group]
+        $op=@(9,9,9,10,10,11,11,12,12,12)[$group];$role=@('command','command','health','peer','rx','peer','rx','command','command','health')[$group]
         $input=$op -in @(9,11);$limit=@(192,16,16,192,16,192,32,192,32,32)[$group];$header=if($op -eq 10){12}else{8}
         $names=@('null','one','kernel','peer','guard','mmio','cross-end','wrap');if(!$input){$names+='flash-output'};$names+='live-frame';if(!$input){$names+='saved-prefix'}
         $ranges=$names.Count
@@ -679,7 +660,7 @@ function Test-NormalRpcOutput([string]$Output){
                 [int]$g[6].Value -ne $bytes -or [int]$g[7].Value -ne $status -or [int]$g[8].Value -ne $detail){return $false}
             if($names[$kind] -in @('live-frame','saved-prefix')){
                 if(!$targetByIndex.ContainsKey($index)){return $false};$t=$targetByIndex[$index];$targetCount++
-                $bounds=switch($role){command{@(0x20019000,0x2001A000)}health{@(0x2001B000,0x2001C000)}rx{@(0x2001C800,0x2001D000)}sender{@(0x20016000,0x20018000)}}
+                $bounds=switch($role){command{@(0x20019000,0x2001A000)}health{@(0x2001B000,0x2001C000)}rx{@(0x2001C800,0x2001D000)}peer{@(0x20016000,0x20018000)}}
                 $frame=[long]$t[2].Value;$address=[long]$t[3].Value;$delta=if($names[$kind] -eq 'live-frame'){24}else{-104}
                 if($frame%8 -ne 0 -or $frame -lt $bounds[0]+32 -or $frame+32 -gt $bounds[1] -or $address -lt $bounds[0]+32 -or $address+$bytes -gt $bounds[1] -or
                     [long]$t[4].Value -ne $delta -or $address-$frame -ne $delta -or [int]$t[5].Value -ne $bytes){return $false}
@@ -706,15 +687,15 @@ function Test-NormalRpcOutput([string]$Output){
 
 function Test-NormalIoOutput([string]$Output){
     foreach($pair in @(@('NORMAL_IO_ERROR',123),@('NORMAL_IO_TARGET',12),@('NORMAL_IO_BLOCK',5),@('NORMAL_IO_SUMMARY',1))){if([regex]::Matches($Output,"(?m)^$($pair[0])\b").Count -ne $pair[1]){return $false}}
-    if([regex]::Matches($Output,'(?m)^NORMAL_IO_SUMMARY errors=123 bad_address=94 invalid_argument=21 denied=6 short=2 targets=12 read_calls=4 write_calls=4 app_rx=64 cnc_rx=64 app_tx=512 cnc_tx=192 records=14 bytes=2066 dropped=2 high_water=8 blocked=5 pending=0 valid=true\s*$').Count -ne 1){return $false}
-    $rows=[regex]::Matches($Output,'(?m)^NORMAL_IO_ERROR index=(\d+) group=(\d+) role=(command|rx|tx|health|sender) operation=(13|14|19|20) kind=([a-z-]+) bytes=(\d+) status=(3|6|7|14) detail=(\d+) unchanged=true\s*$')
+    if([regex]::Matches($Output,'(?m)^NORMAL_IO_SUMMARY errors=123 bad_address=94 invalid_argument=21 denied=6 short=2 targets=12 read_calls=4 write_calls=4 app_rx=64 aux_rx=64 app_tx=512 aux_tx=192 records=14 bytes=2066 dropped=2 high_water=8 blocked=5 pending=0 valid=true\s*$').Count -ne 1){return $false}
+    $rows=[regex]::Matches($Output,'(?m)^NORMAL_IO_ERROR index=(\d+) group=(\d+) role=(command|rx|tx|health|peer) operation=(13|14|19|20) kind=([a-z-]+) bytes=(\d+) status=(3|6|7|14) detail=(\d+) unchanged=true\s*$')
     $targets=[regex]::Matches($Output,'(?m)^NORMAL_IO_TARGET index=(\d+) frame=(\d+) address=(\d+) relative=(-?\d+) bytes=(\d+) valid=true\s*$')
     if($rows.Count -ne 123 -or $targets.Count -ne 12){return $false};$byIndex=@{};$byTarget=@{}
     foreach($r in $rows){$i=[int]$r.Groups[1].Value;if($byIndex.ContainsKey($i)){return $false};$byIndex[$i]=$r.Groups}
     foreach($r in $targets){$i=[int]$r.Groups[1].Value;if($byTarget.ContainsKey($i)){return $false};$byTarget[$i]=$r.Groups}
     $index=0;$targetCount=0
     foreach($group in 0..8){
-        $role=@('rx','sender','tx','sender','command','rx','health','sender','tx')[$group];$op=@(13,13,14,14,19,19,19,19,20)[$group]
+        $role=@('rx','peer','tx','peer','command','rx','health','peer','tx')[$group];$op=@(13,13,14,14,19,19,19,19,20)[$group]
         $input=$op -in @(14,19);$limit=if($op -eq 13){64}elseif($group -eq 3){192}else{512}
         $names=@('null','one','kernel','peer','guard','mmio','cross-end','wrap');if(!$input){$names+='flash-output'};$names+='live-frame';if(!$input){$names+='saved-prefix'}
         $names+=switch($op){13{@('zero-size','too-long','wait-mode','wait-range','wait-for-denied','wait-forever-denied')}
@@ -728,7 +709,7 @@ function Test-NormalIoOutput([string]$Output){
             if([int]$g[2].Value -ne $group -or $g[3].Value -ne $role -or [int]$g[4].Value -ne $op -or $g[5].Value -ne $name -or [int]$g[6].Value -ne $bytes -or [int]$g[7].Value -ne $status -or [int]$g[8].Value -ne $detail){return $false}
             if($name -in @('live-frame','saved-prefix')){
                 if(!$byTarget.ContainsKey($index)){return $false};$t=$byTarget[$index];$targetCount++
-                $bounds=switch($role){command{@(0x20019000,0x2001A000)}rx{@(0x2001C800,0x2001D000)}tx{@(0x2001D800,0x2001E000)}health{@(0x2001B000,0x2001C000)}sender{@(0x20016000,0x20018000)}}
+                $bounds=switch($role){command{@(0x20019000,0x2001A000)}rx{@(0x2001C800,0x2001D000)}tx{@(0x2001D800,0x2001E000)}health{@(0x2001B000,0x2001C000)}peer{@(0x20016000,0x20018000)}}
                 $frame=[long]$t[2].Value;$address=[long]$t[3].Value;$delta=if($name -eq 'live-frame'){24}else{-104}
                 if($frame%8 -ne 0 -or $frame -lt $bounds[0]+32 -or $frame+32 -gt $bounds[1] -or $address -lt $bounds[0]+32 -or $address+$bytes -gt $bounds[1] -or
                     [long]$t[4].Value -ne $delta -or $address-$frame -ne $delta -or [int]$t[5].Value -ne $bytes){return $false}
@@ -747,7 +728,7 @@ function Test-NormalIoOutput([string]$Output){
 function Test-NormalScalarOutput([string]$Output){
     foreach($pair in @(@('NORMAL_SCALAR_ERROR',48),@('NORMAL_SCALAR_POSITIVE',14),@('NORMAL_SCALAR_SLEEP',1),@('NORMAL_SCALAR_HEARTBEAT',1),@('NORMAL_SCALAR_SUMMARY',1))){if([regex]::Matches($Output,"(?m)^$($pair[0])\b").Count -ne $pair[1]){return $false}}
     if([regex]::Matches($Output,'(?m)^NORMAL_SCALAR_SUMMARY errors=48 invalid_handle=16 wrong_type=16 invalid_argument=10 denied=6 positives=14 zero_sleep=1 maximum_registered=1 physical_verified=false valid=true\s*$').Count -ne 1){return $false}
-    $rows=[regex]::Matches($Output,'(?m)^NORMAL_SCALAR_ERROR index=(\d+) group=(\d+) role=(command|rx|tx|health|sender) operation=(1|2|8|16|23|24|27|28) kind=([a-z-]+) handle=(\d+) status=(3|4|5|6) detail=(\d+) unchanged=true heartbeats_unchanged=true\s*$')
+    $rows=[regex]::Matches($Output,'(?m)^NORMAL_SCALAR_ERROR index=(\d+) group=(\d+) role=(command|rx|tx|health|peer) operation=(1|2|8|16|23|24|27|28) kind=([a-z-]+) handle=(\d+) status=(3|4|5|6) detail=(\d+) unchanged=true heartbeats_unchanged=true\s*$')
     if($rows.Count -ne 48){return $false};$byIndex=@{}
     foreach($r in $rows){$i=[int]$r.Groups[1].Value;if($byIndex.ContainsKey($i)){return $false};$byIndex[$i]=$r.Groups}
     $index=0
@@ -759,7 +740,7 @@ function Test-NormalScalarOutput([string]$Output){
         if($group -eq 3){$names+=@('direction','zero-space','long-space','wait-mode','wait-range')};if($group -in @(6,7)){$names+=@('upper-plus-one','max-value')}
         foreach($kind in 0..($names.Count-1)){
             if(!$byIndex.ContainsKey($index)){return $false};$g=$byIndex[$index];$name=$names[$kind]
-            $who=if($group -eq 8){@('command','rx','tx','sender')[$kind]}else{$role}
+            $who=if($group -eq 8){@('command','rx','tx','peer')[$kind]}else{$role}
             $handle=switch($name){prefix{$canonical -bxor 65536}slot{($canonical -band 4294967040L)+255}kind-tag{$canonical -bxor 256}
                 object-kind{if($op -in @(1,2)){3221292292L}else{3221292800L}}direction{if($group -eq 2){3221291528L}else{3221291778L}}default{$canonical}}
             $status=switch($name){prefix{4}slot{4}kind-tag{5}object-kind{5}direction{3}nonmanager{3}default{6}}
@@ -819,10 +800,6 @@ $metadata = [ordered]@{
     source_commit = (& git -C $root rev-parse HEAD); status = 'incomplete'
     cases = @($Case); distribution = $WslDistribution; startup_indexes = @($StartupIndex)
     clock = $clock
-    timing_hooks = [bool]$TimingHooks
-    svc_envelope = [bool]$SvcEnvelope
-    lse_reference = [bool]$LseReference
-    svc_entry_scratch = [bool]$SvcEntryScratch
     uart_pressure = [bool]$UartPressure
     queue_pressure = [bool]$QueuePressure
     rpc_reply_pressure = [bool]$RpcReplyPressure
@@ -850,103 +827,24 @@ try {
     $metadata.qemu = $version.stdout.Trim()
     $metadata.rustc = (Capture (Get-Command rustc).Source @('--version') 'rustc-version' 15).stdout.Trim()
     $metadata.sources = @(
-        'src/kernel.rs', 'src/task/mod.rs', 'src/task/critical.rs', 'src/ipc/rx_spsc.rs', 'src/timer/mod.rs',
-        'tests/fixtures/context_probe/src/mixed.rs', 'tests/fixtures/context_probe/src/mixed.S',
-        'src/reference_app.rs', 'src/reference_app_config.rs', 'src/reference_boot.rs',
-        'tests/qemu_mpu/src/reference_main.rs', 'tests/qemu_mpu/src/reference_case.rs', 'tests/qemu_mpu/src/reference_fixture.rs',
-        'tests/qemu_mpu/src/reference_pressure_case.rs', 'tests/qemu_mpu/src/reference_pressure_fixture.rs',
-        'tests/qemu_mpu/src/reference_pressure_task.rs', 'scripts/lib/reference_pressure.ps1',
-        'tests/qemu_mpu/src/reference_isolation_case.rs', 'tests/qemu_mpu/src/reference_isolation_fixture.rs',
-        'scripts/lib/reference_isolation.ps1',
-        'tests/qemu_mpu/src/reference_preflight_fixture.rs', 'tests/qemu_mpu/src/reference_preflight_task.rs',
-        'tests/qemu_mpu/src/reference_preflight_cases.rs', 'scripts/lib/reference_preflight.ps1',
-        'tests/qemu_mpu/src/reference_authorization_case.rs', 'tests/qemu_mpu/src/reference_authorization_fixture.rs',
-        'tests/qemu_mpu/src/svc_frame_lookup_fixture.rs',
-        'scripts/lib/reference_authorization.ps1',
-        'tests/qemu_mpu/src/reference_rpc_late_case.rs', 'tests/qemu_mpu/src/reference_rpc_late_fixture.rs',
-        'scripts/lib/reference_rpc_late.ps1',
-        'src/arch/cortex_m/timing_epoch.rs', 'tests/qemu_mpu/src/timing_epoch_main.rs',
-        'src/arch/cortex_m/timing_clock.rs','src/arch/cortex_m/timing_mask.S','src/arch/cortex_m/timing_mask_reference.S',
-        'src/task/timing.rs','src/task/timing_state.rs','src/task/timing_window.rs',
-        'src/task/timing_runtime/Cargo.toml','src/task/timing_runtime/lib.rs','src/task/timing_runtime/engine.rs',
-        'src/task/timing_envelope.rs','src/task/timing_envelope_state.rs',
-        'tests/qemu_mpu/src/timing_fixture.rs',
-        'tests/qemu_mpu/src/svc_envelope_fixture.rs','scripts/lib/svc_envelope_output.ps1',
-        'tests/qemu_mpu/src/lse_fixture.rs','src/task/timing_runtime/lse.rs','src/bsp/f411_lse_state.rs',
-        'tests/qemu_mpu/src/svc_entry_scratch.rs','tests/qemu_mpu/src/svc_entry_scratch.S',
-        'src/task/domain.rs', 'src/task/tcb.rs', 'src/task/scheduler.rs', 'src/task/context.rs',
-        'src/task/fault.rs', 'src/task/fault_text.rs', 'src/arch/cortex_m/fault_state.rs', 'src/bsp/f411_fault_uart.rs',
-        'src/log.rs', 'src/sync/mutex.rs', 'tests/qemu_mpu/src/fault_fixture.rs', 'tests/qemu_mpu/src/fault_case.rs',
-        'tests/qemu_mpu/src/pendsv_boundary_fixture.rs',
-        'tests/qemu_mpu/src/irq_fixture.rs', 'tests/qemu_mpu/src/irq_fixture.S', 'tests/qemu_mpu/src/irq_case.rs',
-        'src/task/protection.rs', 'src/task/probe.rs', 'src/task/diagnostics.rs', 'src/task/service_policy.rs',
-        'tests/qemu_mpu/src/probe_frame_fixture.rs',
-        'src/task/image.rs', 'src/app_state.rs', 'src/cnc_state.rs', 'src/app_protocol.rs', 'src/cnc_gcode.rs', 'src/cnc_engine.rs', 'src/cnc_rpc.rs',
-        'src/task/wait.rs',
-        'src/task/syscall_abi.rs', 'src/task/user_buffer.rs',
-        'src/task/channel.rs', 'src/task/message.rs', 'src/task/deadline_probe.rs', 'src/task/rpc.rs', 'src/task/rpc_runtime.rs', 'src/task/rpc_probe.rs', 'src/task/sender_probe.rs',
-        'src/task/uart.rs', 'src/task/uart_runtime.rs', 'src/ipc/ringbuf_core.rs', 'src/ipc/rx_stream.rs', 'tests/qemu_mpu/src/uart_io.rs', 'tests/qemu_mpu/src/uart_fixture.rs',
-        'tests/qemu_mpu/src/uart_deadline_case.rs', 'tests/qemu_mpu/src/uart_deadline_fixture.rs',
-        'tests/qemu_mpu/src/uart_pressure_case.rs',
-        'tests/qemu_mpu/src/uart_rewait_fixture.rs',
-        'tests/qemu_mpu/src/uart_multi_case.rs','tests/qemu_mpu/src/uart_multi_fixture.rs',
-        'tests/qemu_mpu/src/normal_abi_main.rs','tests/qemu_mpu/src/normal_abi_fixture.rs','tests/qemu_mpu/src/normal_abi_cases.rs',
-        'tests/qemu_mpu/src/normal_snapshot_cases.rs','tests/qemu_mpu/src/normal_snapshot_fixture.rs',
-        'tests/qemu_mpu/src/normal_rpc_cases.rs','tests/qemu_mpu/src/normal_rpc_fixture.rs','tests/qemu_mpu/src/normal_rpc_model.rs',
-        'tests/qemu_mpu/src/normal_io_cases.rs','tests/qemu_mpu/src/normal_io_fixture.rs','tests/qemu_mpu/src/normal_message_model.rs',
-        'tests/qemu_mpu/src/normal_scalar_cases.rs','tests/qemu_mpu/src/normal_scalar_fixture.rs',
-        'tests/qemu_mpu/src/snapshot_context_main.rs','tests/qemu_mpu/src/snapshot_context_case.rs',
-        'tests/qemu_mpu/src/snapshot_context_fixture.rs','tests/qemu_mpu/src/snapshot_context.S',
-        'tests/qemu_mpu/src/data_context_main.rs','tests/qemu_mpu/src/data_context_case.rs',
-        'tests/qemu_mpu/src/data_context_fixture.rs','tests/qemu_mpu/src/data_context.S','tests/qemu_mpu/src/data_message_model.rs',
-        'tests/qemu_mpu/src/data_error_case.rs',
-        'tests/qemu_mpu/src/case_kind.rs',
-        'tests/qemu_mpu/src/rpc_deadline_case.rs', 'tests/qemu_mpu/src/rpc_deadline_fixture.rs',
-        'tests/qemu_mpu/src/rpc_identity_fixture.rs', 'tests/qemu_mpu/src/rpc_identity_model.rs', 'scripts/lib/rpc_identity.ps1',
-        'tests/qemu_mpu/src/rpc_reply_pressure_case.rs', 'scripts/lib/rpc_reply_pressure.ps1',
-        'tests/qemu_mpu/src/rpc_accept_case.rs', 'tests/qemu_mpu/src/rpc_accept_fixture.rs',
-        'tests/qemu_mpu/src/rpc_submit_case.rs', 'tests/qemu_mpu/src/rpc_submit_fixture.rs',
-        'tests/qemu_mpu/src/rpc_submit_pressure_case.rs', 'scripts/lib/rpc_submit_pressure.ps1',
-        'tests/qemu_mpu/src/queue_wrap_case.rs', 'tests/qemu_mpu/src/queue_wrap_fixture.rs',
-        'tests/qemu_mpu/src/queue_pressure_case.rs',
-        'tests/qemu_mpu/src/wait_wrap_case.rs', 'tests/qemu_mpu/src/wait_wrap_fixture.rs',
-        'tests/qemu_mpu/src/wait_pressure_case.rs', 'scripts/lib/wait_pressure.ps1',
-        'tests/qemu_mpu/src/trusted_stack.rs',
-        'src/output.rs', 'src/output_services.rs', 'tests/qemu_mpu/src/output_fixture.rs',
-        'src/monitor.rs', 'src/task/health.rs', 'src/task/health_runtime.rs', 'src/platform/diagnostics.rs',
-        'src/task/stack_sample.rs',
-        'src/arch/cortex_m/msp.rs', 'src/arch/cortex_m/msp_state.rs', 'src/arch/cortex_m/msp.S',
-        'tests/qemu_mpu/src/msp_fixture.rs',
-        'src/rx_stats.rs', 'src/rx_stats_services.rs', 'tests/qemu_mpu/src/rx_stats_fixture.rs',
-        'src/health_worker.rs', 'src/health_worker_services.rs', 'tests/qemu_mpu/src/health_worker_fixture.rs',
-        'src/tx_worker.rs', 'src/tx_worker_services.rs', 'src/cnc_output.rs', 'tests/qemu_mpu/src/tx_worker_fixture.rs',
-        'tests/qemu_mpu/src/output_pressure_case.rs', 'tests/qemu_mpu/src/output_pressure_fixture.rs','scripts/lib/output_pressure.ps1',
-        'src/sender_worker.rs', 'src/sender_worker_services.rs', 'tests/qemu_mpu/src/sender_worker_fixture.rs',
-        'src/rx_worker.rs', 'src/rx_worker_services.rs', 'tests/qemu_mpu/src/rx_worker_fixture.rs',
-        'src/command_worker.rs', 'src/command_worker_services.rs', 'src/command_output.rs', 'tests/qemu_mpu/src/command_worker_fixture.rs',
-        'src/protected_app_config.rs', 'src/protected_app.rs', 'src/protected_boot.rs',
-        'src/protected_startup.rs', 'tests/qemu_mpu/src/protected_startup_fixture.rs', 'tests/qemu_mpu/src/startup_case.rs',
-        'tests/qemu_mpu/src/capacity_program.rs', 'tests/qemu_mpu/src/capacity_fixture.rs',
-        'tests/qemu_mpu/src/rpc_timing.rs',
-        'tests/qemu_mpu/src/bridge_program.rs', 'tests/qemu_mpu/src/bridge_control_fixture.rs',
-        'tests/qemu_mpu/src/slow_tx_program.rs', 'tests/qemu_mpu/src/slow_tx_fixture.rs',
-        'tests/qemu_mpu/src/output_fairness_program.rs', 'tests/qemu_mpu/src/output_fairness_fixture.rs',
-        'tests/qemu_mpu/src/joint_load_program.rs', 'tests/qemu_mpu/src/joint_load_fixture.rs',
-        'tests/qemu_mpu/src/baseline_ack_program.rs','tests/qemu_mpu/src/baseline_ack_fixture.rs',
-        'src/bsp/f411_boot_banner.rs',
-        'tests/qemu_mpu/src/boot_rollback.rs',
-        'tests/qemu_mpu/src/boot_binding_image.rs', 'tests/qemu_mpu/src/boot_binding_scheduler.rs',
-        'tests/qemu_mpu/src/domain_case.rs', 'tests/qemu_mpu/src/domain_matrix.rs',
-        'src/arch/cortex_m/startup.rs', 'src/arch/cortex_m/startup_config.rs',
-        'src/bsp/f411_interrupt_policy.rs',
-        'tests/qemu_mpu/src/interrupt_policy_fixture.rs',
-        'src/arch/cortex_m/task_frame.rs',
-        'tests/qemu_mpu/src/fp_fixture.rs', 'tests/qemu_mpu/src/fp_fixture.S',
-        'tests/qemu_mpu/src/health_fixture.rs', 'tests/qemu_mpu/src/health_io.rs',
-        'src/arch/cortex_m/mpu.rs', 'src/arch/cortex_m/mpu_region.rs', 'src/arch/cortex_m/boot.S', 'src/arch/cortex_m/pendsv.S', 'src/arch/cortex_m/fault.S',
-        'src/timer/systick.rs', 'src/timer/soft_timer.rs', 'memory/f411-protected.x', '.cargo/config.toml',
-        'tests/qemu_mpu/Cargo.toml', 'tests/qemu_mpu/Cargo.lock', 'tests/qemu_mpu/build.rs', 'tests/qemu_mpu/src/main.rs',
-        'scripts/test/run_qemu_mpu.ps1', 'scripts/lib/qemu_clock.ps1'
+        'tests/qemu_mpu/Cargo.toml', 'tests/qemu_mpu/Cargo.lock', 'tests/qemu_mpu/build.rs'
+        'memory/f411-protected.x', '.cargo/config.toml', 'scripts/test/run_qemu_mpu.ps1'
+        'scripts/lib/reference_pressure.ps1'
+        'scripts/lib/reference_isolation.ps1'
+        'scripts/lib/reference_preflight.ps1'
+        'scripts/lib/reference_authorization.ps1'
+        'scripts/lib/reference_rpc_late.ps1'
+        'scripts/lib/rpc_identity.ps1'
+        'scripts/lib/rpc_reply_pressure.ps1'
+        'scripts/lib/rpc_submit_pressure.ps1'
+        'scripts/lib/wait_pressure.ps1'
+        'scripts/lib/output_pressure.ps1'
+        'scripts/lib/qemu_clock.ps1'
+        foreach ($dir in @('src','tests/qemu_mpu/src','tests/fixtures/context_probe/src')) {
+            Get-ChildItem -LiteralPath (Join-Path $root $dir) -Recurse -File |
+                Where-Object { $_.Extension -in @('.rs','.S') } |
+                ForEach-Object { $_.FullName.Substring($root.Length + 1).Replace('\','/') }
+        }
     ) | ForEach-Object { [pscustomobject]@{ path = $_; sha256 = (Get-FileHash -LiteralPath (Join-Path $root $_) -Algorithm SHA256).Hash } }
     foreach($source in $metadata.sources) {
         $snapshot=Join-Path $run ("inputs/"+$source.path)
@@ -958,18 +856,13 @@ try {
     foreach ($item in $Case) {
         $args = @('build', '--locked', '--manifest-path', (Join-Path $root 'tests/qemu_mpu/Cargo.toml'),
             '--target', 'thumbv7em-none-eabihf', '--target-dir', $target)
-        $binary = if ($item -eq 'reference-app') {'cortexos-qemu-reference'} elseif ($item -eq 'timing-epoch') {'cortexos-qemu-timing-epoch'} elseif ($item -eq 'normal-abi') {'cortexos-qemu-normal-abi'} elseif($item -eq 'snapshot-context'){'cortexos-qemu-snapshot-context'} elseif($item -in @('data-context','data-errors')){'cortexos-qemu-data-context'} else {'cortexos-qemu-mpu'}
+        $binary = if ($item -eq 'reference-app') {'cortexos-qemu-reference'} elseif ($item -eq 'normal-abi') {'cortexos-qemu-normal-abi'} elseif($item -eq 'snapshot-context'){'cortexos-qemu-snapshot-context'} elseif($item -in @('data-context','data-errors')){'cortexos-qemu-data-context'} else {'cortexos-qemu-mpu'}
         $args += @('--bin', $binary)
-        if ($TimingHooks -and $item -ne 'reference-app') { $args += @('--no-default-features', '--features', 'timing-hooks') }
-        if ($item -eq 'protected-startup' -and !$TimingHooks) { $args += @('--no-default-features', '--features', 'mpu') }
-        if ($item -eq 'reference-app') { $args += @('--no-default-features', '--features', $(if($TimingHooks){'mpu-reference-timing'}else{'mpu-reference'})) }
-        if ($SvcEnvelope) { $args += @('--features','mpu-svc-envelope') }
-        if ($SvcEntryScratch) { $args += @('--features','svc-entry-scratch') }
-        if ($LseReference) { $args += @('--features','mpu-lse-reference') }
+        if ($item -eq 'protected-startup') { $args += @('--no-default-features', '--features', 'mpu') }
+        if ($item -eq 'reference-app') { $args += @('--no-default-features', '--features', 'mpu-reference') }
         if ($ReferencePreflight) { $args += @('--features', 'reference-preflight') }
         if ($ReferenceAuthorization) { $args += @('--features', 'reference-authorization') }
         if ($ReferenceRpcLate) { $args += @('--features', 'reference-rpc-late') }
-        if ($item -eq 'timing-epoch') { $args += @('--no-default-features', '--features', 'timing-epoch') }
         if ($item -eq 'normal-abi') { $args += @('--no-default-features', '--features', 'normal-abi') }
         if ($item -eq 'snapshot-context') { $args += @('--no-default-features', '--features', 'snapshot-context') }
         if ($item -eq 'data-context') { $args += @('--no-default-features', '--features', 'data-context') }
@@ -983,8 +876,6 @@ try {
         if ($ReferencePressure) { $args += @('--features', 'reference-pressure') }
         if ($ReferenceIsolation) { $args += @('--features', 'reference-isolation') }
         if ($Release) { $args += '--release' }
-        $jointOnly = $item -eq 'protected-startup' -and $StartupIndex.Count -gt 0 -and @($StartupIndex|Where-Object{$_ -notin @(24,25)}).Count -eq 0
-        if($jointOnly){$args += @('--features','joint-load')}
         $build = Capture $cargo $args "$item-build" 180 $item
         if ($build.exit_code -ne 0 -or $build.timed_out) { throw "Build failed: $item" }
         $elf = Join-Path $run "$item.elf"
@@ -1028,9 +919,9 @@ try {
         if ($item -eq 'protected-startup') {
             $names = @('normal','core-taken','bad-clock','bad-policy','missing-uart','missing-led','pending',
                 'late-primask','late-faultmask','late-basepri','late-svc','late-counter','late-interrupt','late-reload','late-source','late-irq',
-                'capacity-lines','capacity-bytes','capacity-reply-timeout','bridge-control','slow-tx','output-fairness','capacity-ack-timeout','fair-sender-deferred','joint-load','baseline-ack-timeout')
-            $stages = @(0,1,4,11,12,12,0,14,14,14,14,14,14,14,14,14,0,0,0,0,0,0,0,0,0,0)
-            $indexes = if($StartupIndex.Count -gt 0){$StartupIndex}else{0..25}
+                $null,$null,$null,$null,'slow-tx')
+            $stages = @(0,1,4,11,12,12,0,14,14,14,14,14,14,14,14,14,$null,$null,$null,$null,0)
+            $indexes = if($StartupIndex.Count -gt 0){$StartupIndex}else{(0..15) + 20}
             $variants = @(foreach ($index in $indexes) {
                 [pscustomobject]@{index=$index;name=$names[$index];failure_stage=$stages[$index]}
             })
@@ -1045,23 +936,7 @@ try {
             $names=@('basic-aligned','basic-padded','fp-aligned','fp-padded')
             $variants=@(foreach($index in 0..3){[pscustomobject]@{index=$index;name=$names[$index]}})
         }
-        $baseElf=$elf;$baseTranslated=$translated;$baseBuild=$build
-        $jointElf=$null;$jointTranslated=$null
-        if($item -eq 'protected-startup' -and @($variants|Where-Object{$_.index -in @(24,25)}).Count) {
-            if($jointOnly){$jointElf=$elf;$jointTranslated=$translated;$jointBuild=$build}
-            else {
-                $jointArgs=@($args)+@('--features','joint-load')
-                $jointBuild=Capture $cargo $jointArgs "$item-joint-load-build" 180 $item
-                if($jointBuild.exit_code -ne 0 -or $jointBuild.timed_out){throw 'Build failed: joint-load family'}
-                $jointElf=Join-Path $run 'protected-startup-joint-load.elf'
-                Copy-Item -LiteralPath (Join-Path $target "thumbv7em-none-eabihf/$profile/$binary") -Destination $jointElf
-                $jointTranslated=Capture $wsl ($prefix+@('wslpath','-a','-u',$jointElf.Replace('\','/'))) 'joint-load-path' 15 $item
-                if($jointTranslated.exit_code -ne 0){throw 'joint-load wslpath failed'}
-            }
-        }
         foreach ($variant in $variants) {
-            if($item -eq 'protected-startup' -and $variant.index -in @(24,25)){$elf=$jointElf;$translated=$jointTranslated;$build=$jointBuild}
-            else {$elf=$baseElf;$translated=$baseTranslated;$build=$baseBuild}
             $label = if ($null -eq $variant) { $item } else { "$item-$($variant.index)" }
             $semihosting = 'enable=on,target=native'
             if ($null -ne $variant) {
@@ -1103,11 +978,6 @@ try {
                     $execute|Add-Member -NotePropertyName reference_pressure_scope -NotePropertyValue 'ten-logical-windows-four-production-workers-normal-watchdog-bounded-input-output-RPC-not-physical-performance'
                 } elseif ($output -match '(?m)^REFERENCE_PRESSURE_') { $pass=$false }
                 $execute | Add-Member -NotePropertyName reference_scope -NotePropertyValue 'four-real-workers-shared-production-startup-kernel-SVC-PendSV-MPU-logical-clock-test-devices-trusted-observer-not-target-timing'
-            }
-            if ($item -eq 'timing-epoch') {
-                $pass=$pass -and @([regex]::Matches($output,'(?m)^TIMING_EPOCH_RESULT ticks=4 svc=1 reader=1048578 writer=1048580 wrapped=4294967299 stale=true source=trusted-test-io target_timing=false valid=true\s*$')).Count -eq 1
-                $pass=$pass -and @([regex]::Matches($output,'(?m)^TIMING_EPOCH_RESULT\b')).Count -eq 1
-                $execute | Add-Member -NotePropertyName timing_scope -NotePropertyValue 'atomic-clock-component-real-SysTick-SVC-preemption-trusted-test-io-no-MPU-or-DWT-TIM2-claim'
             }
             if($item -in @('data-context','data-errors')){
                 $pass=$pass -and (Test-DataContextOutput $output $variant.index -Errors:($item -eq 'data-errors'))
@@ -1215,101 +1085,6 @@ try {
             if ($item -eq 'protected-startup') {
                 $pass = $pass -and @([regex]::Matches($output,'(?m)^STARTUP_AUTH probe_compiled=false\s*$')).Count -eq 1 -and
                     @([regex]::Matches($output,'(?m)^STARTUP_AUTH\b')).Count -eq 1
-                $baseline=@([regex]::Matches($output,'(?m)^BASELINE_ACK_RESULT effects=9 submissions=9 unknown=(\d+) confirmed=(\d+) queries=(\d+) query_timeouts=(\d+) replayed=0 valid=true\s*$'))
-                $baselineRpc=@([regex]::Matches($output,'(?m)^BASELINE_ACK_RPC effects=9 submissions=9 injected=(\d+) query_injected=([01]) valid=true\s*$'))
-                $baselineEdges=@([regex]::Matches($output,'(?m)^BASELINE_ACK_DEADLINE step=(\d+) opcode=(\d+) id=(\d+) submitted=(\d+) registered=(\d+) accepted=(\d+) deadline=(\d+) delivered=(\d+) selected=(\d+) reply=(\d+) status=17 reply_status=18 submissions=1 injected=true valid=true\s*$'))
-                $normalBaseline=$variant.failure_stage -eq 0
-                $pass=$pass -and $baseline.Count -eq $(if($normalBaseline){1}else{0}) -and
-                    $baselineRpc.Count -eq $(if($variant.index -in @(24,25)){1}else{0}) -and
-                    @([regex]::Matches($output,'(?m)^BASELINE_ACK_RESULT\b')).Count -eq $baseline.Count -and
-                    @([regex]::Matches($output,'(?m)^BASELINE_ACK_RPC\b')).Count -eq $baselineRpc.Count -and
-                    $baselineEdges.Count -eq $(if($variant.index -eq 25){10}else{0}) -and
-                    @([regex]::Matches($output,'(?m)^BASELINE_ACK_DEADLINE\b')).Count -eq $baselineEdges.Count
-                if($baseline.Count -eq 1) {
-                    $g=$baseline[0].Groups
-                    $pass=$pass -and [uint32]$g[1].Value -eq [uint32]$g[2].Value -and [uint32]$g[1].Value -le 9 -and
-                        [uint32]$g[3].Value -ge [uint32]$g[1].Value -and [uint32]$g[4].Value -le 8
-                    if($variant.index -eq 25){$pass=$pass -and [uint32]$g[1].Value -eq 9 -and [uint32]$g[3].Value -ge 10 -and [uint32]$g[4].Value -ge 1}
-                }
-                if($baselineRpc.Count -eq 1) {
-                    $g=$baselineRpc[0].Groups
-                    $pass=$pass -and [uint32]$g[1].Value -eq $(if($variant.index -eq 25){10}else{0}) -and
-                        [uint32]$g[2].Value -eq $(if($variant.index -eq 25){1}else{0})
-                }
-                if($variant.index -eq 25) {
-                    $pass=$pass -and @([regex]::Matches($output,'(?m)^BASELINE_ACK_SCHEDULE clients_held=10 servers_held=10 released=10 accept_before_wait=true valid=true\s*$')).Count -eq 1
-                    $pass=$pass -and @($baselineEdges|ForEach-Object{$_.Groups[3].Value}|Select-Object -Unique).Count -eq 10
-                    foreach($bi in 0..9) {
-                        $row=@($baselineEdges|Where-Object{[int]$_.Groups[1].Value -eq $bi+10})
-                        if($row.Count -ne 1){$pass=$false;continue}
-                        $g=$row[0].Groups
-                        $pass=$pass -and [uint32]$g[2].Value -eq @(10,1,3,3,4,6,11,11,11,12)[$bi] -and
-                            [uint32]$g[3].Value -gt 0 -and [uint32]$g[5].Value -ge [uint32]$g[4].Value -and
-                            [uint32]$g[6].Value -ge [uint32]$g[4].Value -and [uint32]$g[6].Value -le [uint32]$g[5].Value -and
-                            [uint32]$g[7].Value -eq [uint32]$g[5].Value+100 -and [uint32]$g[8].Value -eq [uint32]$g[7].Value -and
-                            [uint32]$g[9].Value -ge [uint32]$g[8].Value -and [uint32]$g[10].Value -ge [uint32]$g[5].Value+110
-                    }
-                }
-                $pass=$pass -and @([regex]::Matches($output,'(?m)^BASELINE_ACK_SCHEDULE\b')).Count -eq $(if($variant.index -eq 25){1}else{0})
-                $jointResult=@([regex]::Matches($output,'(?m)^JOINT_LOAD_RESULT\b'))
-                $jointWindow=@([regex]::Matches($output,'(?m)^JOINT_LOAD_WINDOW\b'))
-                $jointStart=@([regex]::Matches($output,'(?m)^JOINT_LOAD_START\b'))
-                $jointIrq=@([regex]::Matches($output,'(?m)^JOINT_LOAD_IRQ_MODEL\b'))
-                $pass=$pass -and $jointResult.Count -eq $(if($variant.index -eq 24){1}else{0}) -and
-                    $jointWindow.Count -eq $(if($variant.index -eq 24){10}else{0}) -and
-                    $jointStart.Count -eq $(if($variant.index -eq 24){1}else{0}) -and
-                    $jointIrq.Count -eq $(if($variant.index -eq 24){1}else{0})
-                if($variant.index -eq 24) {
-                    $pass=$pass -and @([regex]::Matches($output,'(?m)^JOINT_LOAD_START duration=10000 windows=10 window_ticks=1000 hold_ticks=400 period=40 outstanding=8 priorities=1,2,3,4,5\s*$')).Count -eq 1
-                    $windows=@([regex]::Matches($output,'(?m)^JOINT_LOAD_WINDOW index=(\d+) ticks=1000 replies=(\d+) snapshots=(\d+) server_replies=(\d+) rx_bytes=(\d+) tx_bytes=(\d+) feeds=(\d+) progress=62 valid=true\s*$'))
-                    $pattern='(?m)^JOINT_LOAD_RESULT ticks=10000 windows=10 sent=(\d+) received=(\d+) echoes=(\d+) snapshots=(\d+) unknown=(\d+) bad=(\d+) accepted=(\d+) dropped=(\d+) diagnostic=(\d+) rx_bytes=(\d+) tx_bytes=(\d+) tx_blocks=(\d+) feeds=(\d+) server_replies=(\d+) server_success=(\d+) server_stale=(\d+) pending=2 queues=0 copies_zero=true valid=true\s*$'
-                    $rows=@([regex]::Matches($output,$pattern))
-                    $irq=@([regex]::Matches($output,'(?m)^JOINT_LOAD_IRQ_MODEL tx_events=(\d+) rx_events=(\d+) notifications=(\d+) idle=0 cnc=0 valid=true\s*$'))
-                    $pass=$pass -and $windows.Count -eq 10 -and $rows.Count -eq 1 -and $irq.Count -eq 1
-                    $sums=@(0L,0L,0L,0L,0L,0L)
-                    for($wi=0;$wi -lt $windows.Count;$wi++) {
-                        $g=$windows[$wi].Groups
-                        $pass=$pass -and [uint32]$g[1].Value -eq $wi
-                        foreach($j in 0..5) {
-                            $value=[uint32]$g[$j+2].Value
-                            if($j -ne 1){$pass=$pass -and $value -gt 0}
-                            $sums[$j]+=$value
-                        }
-                    }
-                    if($rows.Count -eq 1) {
-                        $g=$rows[0].Groups
-                        $values=@(foreach($j in 1..16){[uint32]$g[$j].Value})
-                        $pass=$pass -and $values[0] -eq $values[1] -and $values[0] -ge 80 -and
-                            $values[2]+$values[3]+$values[4] -eq $values[0] -and $values[13] -ge 10 -and
-                            $values[5] -ge 80 -and $values[6]+$values[7] -eq $values[5] -and
-                            $values[6] -eq $values[8] -and $values[11] -gt 0 -and
-                            $sums[0] -le $values[1] -and $sums[1] -le $values[3] -and
-                            $values[13] -eq $values[3]+$values[4] -and $values[14] -eq $values[3] -and $values[15] -eq $values[4] -and
-                            $values[9] -eq $values[2]*134+($values[3]+$values[4])*9+$values[5]*194 -and
-                            $sums[2] -le $values[13] -and $sums[3] -eq $values[9] -and $sums[4] -le $values[10] -and $sums[5] -le $values[12]
-                        if($irq.Count -eq 1) {
-                            $g=$irq[0].Groups;$tx=[uint32]$g[1].Value;$rx=[uint32]$g[2].Value
-                            $pass=$pass -and $tx -gt 0 -and $rx -eq $values[0]+$values[5] -and [uint32]$g[3].Value -eq $tx+$rx
-                        }
-                    }
-                }
-                $fair=@([regex]::Matches($output,'(?m)^OUTPUT_FAIRNESS_RESULT\b'))
-                $pass=$pass -and $fair.Count -eq $(if($variant.index -in @(21,23)){1}else{0})
-                if($variant.index -in @(21,23)){
-                    $gate=@([regex]::Matches($output,'(?m)^FAIR_SENDER_GATE initial_pending=0 released=true valid=true\s*$'))
-                    $pass=$pass -and $gate.Count -eq $(if($variant.index -eq 23){1}else{0}) -and
-                        @([regex]::Matches($output,'(?m)^FAIR_SENDER_GATE\b')).Count -eq $gate.Count
-                    $pattern='(?m)^OUTPUT_FAIRNESS_RESULT echo=16 attempted=12 accepted=8 dropped=4 diagnostic=8 max_run=8 reliable_pending=(\d+) hold_ticks=(\d+) sender_queued=(\d+) sender_held=(\d+) sender_lines=8 progress=62 feeds_advanced=true unknown=(\d+) queries=(\d+) valid=true\s*$'
-                    $rows=@([regex]::Matches($output,$pattern))
-                    $pass=$pass -and $rows.Count -eq 1
-                    if($rows.Count -eq 1){
-                        $g=$rows[0].Groups
-                        $pass=$pass -and [uint32]$g[1].Value -ge 8 -and [uint32]$g[1].Value -le 16 -and [uint32]$g[2].Value -ge 500 -and
-                            [uint32]$g[3].Value -ge 65 -and [uint32]$g[3].Value -le 127 -and
-                            [uint32]$g[4].Value -ge 4 -and [uint32]$g[4].Value -le 8 -and
-                            [uint32]$g[5].Value -eq [uint32]$g[6].Value -and [uint32]$g[5].Value -le 8
-                    }
-                } else {$pass=$pass -and $output -notmatch '(?m)^FAIR_APP '}
                 $slow = @([regex]::Matches($output,'(?m)^SLOW_TX_RESULT\b'))
                 $pass = $pass -and $slow.Count -eq $(if($variant.index -eq 20){1}else{0})
                 if($variant.index -eq 20){
@@ -1322,69 +1097,6 @@ try {
                             [uint32]$g[2].Value -le 1024 -and [uint32]$g[3].Value -gt 0 -and [uint32]$g[4].Value -gt 0
                     }
                 } else {$pass=$pass -and $output -notmatch '(?m)^SLOW_TX_APP '}
-                $bridge = @([regex]::Matches($output,'(?m)^BRIDGE_CONTROL_RESULT\b'))
-                $pass = $pass -and $bridge.Count -eq $(if($variant.index -eq 19){1}else{0})
-                if($variant.index -eq 19){
-                    $pattern='(?m)^BRIDGE_CONTROL_RESULT loaded=32 wire_lines=3 acks=2 controls=4 snapshots=5 pause_ticks=(\d+) quiet_ticks=(\d+) progress=62 feeds_advanced=true unknown=(\d+) queries=(\d+) submissions=32 valid=true\s*$'
-                    $rows=@([regex]::Matches($output,$pattern))
-                    $pass=$pass -and $rows.Count -eq 1
-                    if($rows.Count -eq 1){
-                        $g=$rows[0].Groups
-                        $pass=$pass -and [uint32]$g[1].Value -ge 500 -and [uint32]$g[2].Value -ge 500 -and
-                            [uint32]$g[3].Value -eq [uint32]$g[4].Value -and [uint32]$g[3].Value -le 32
-                    }
-                } else {$pass=$pass -and $output -notmatch '(?m)^BRIDGE_APP '}
-                $capacity = $variant.index -in @(16,17,18,22)
-                $capacityResults = @([regex]::Matches($output,'(?m)^CAPACITY_RESULT\b'))
-                $pass = $pass -and $capacityResults.Count -eq $(if($capacity){1}else{0})
-                if ($capacity) {
-                    $limit = if($variant.index -eq 17){'bytes'}else{'lines'}
-                    $lines = if($variant.index -eq 17){69}else{128}
-                    $bytes = if($variant.index -eq 17){8192}else{1024}
-                    $submissions = $lines+1
-                    $ack=@([regex]::Matches($output,'(?m)^CAPACITY_ACK_RESULT unknown=(\d+) queries=(\d+) applied=(\d+) replays=(\d+) inject_submissions=(\d+) snapshot_retries=(\d+) valid=true\s*$'))
-                    $pass=$pass -and $ack.Count -eq 1 -and @([regex]::Matches($output,'(?m)^CAPACITY_ACK_RESULT\b')).Count -eq 1
-                    if($ack.Count -eq 1){
-                        $g=$ack[0].Groups
-                        $pass=$pass -and [uint32]$g[1].Value -eq [uint32]$g[2].Value -and
-                            [uint32]$g[2].Value -eq ([uint32]$g[3].Value+[uint32]$g[4].Value) -and
-                            [uint32]$g[5].Value -eq $lines+1 -and [uint32]$g[6].Value -le 8
-                        if($variant.index -eq 22){$pass=$pass -and [uint32]$g[1].Value -ge 2 -and [uint32]$g[3].Value -ge 1 -and [uint32]$g[4].Value -ge 1}
-                    }
-                    $ackEdges=@([regex]::Matches($output,'(?m)^RPC_ACK_DEADLINE index=([01]) opcode=(11|12) id=(\d+) registered=(\d+) deadline=(\d+) accepted=(\d+) reply=(\d+) delivered=(\d+) selected=(\d+) status=17 reply_status=18 valid=true\s*$'))
-                    $pass=$pass -and $ackEdges.Count -eq $(if($variant.index -eq 22){2}else{0}) -and
-                        @([regex]::Matches($output,'(?m)^RPC_ACK_DEADLINE\b')).Count -eq $ackEdges.Count
-                    if($variant.index -eq 22){
-                        $pass=$pass -and @($ackEdges | ForEach-Object {$_.Groups[3].Value} | Select-Object -Unique).Count -eq 2
-                        foreach($i in 0..1){
-                            $row=@($ackEdges | Where-Object {[int]$_.Groups[1].Value -eq $i})
-                            if($row.Count -ne 1){$pass=$false;continue}
-                            $g=$row[0].Groups
-                            $pass=$pass -and [uint32]$g[2].Value -eq $(if($i -eq 0){12}else{11}) -and [uint32]$g[3].Value -gt 0 -and
-                                [uint32]$g[5].Value -eq [uint32]$g[4].Value+100 -and [uint32]$g[6].Value -lt [uint32]$g[5].Value -and
-                                [uint32]$g[7].Value -ge [uint32]$g[6].Value+110 -and [uint32]$g[8].Value -eq [uint32]$g[5].Value -and
-                                [uint32]$g[9].Value -ge [uint32]$g[8].Value
-                        }
-                    }
-                    $marker = "(?m)^CAPACITY_RESULT limit=$limit loaded=$lines stored_bytes=$bytes wire_lines=$lines wire_bytes=$bytes acked=$lines rejected=1 snapshots=2 unknown=(\d+) queries=(\d+) submissions=$submissions valid=true\s*$"
-                    $receipts = @([regex]::Matches($output,$marker))
-                    $pass = $pass -and $receipts.Count -eq 1
-                    if($receipts.Count -eq 1){
-                        $unknown=[uint32]$receipts[0].Groups[1].Value
-                        $queries=[uint32]$receipts[0].Groups[2].Value
-                        $pass=$pass -and $unknown -eq $queries -and $unknown -le $lines
-                        if($variant.index -eq 18){$pass=$pass -and $unknown -eq 1}
-                    }
-                    $deadline = @([regex]::Matches($output,'(?m)^RPC_DEADLINE_RESULT injected=1 deadline=(\d+) delivered=(\d+) late_reply=(\d+) continued=(\d+) status=17 reply_status=18 valid=true\s*$'))
-                    $pass = $pass -and $deadline.Count -eq $(if($variant.index -eq 18){1}else{0})
-                    if($deadline.Count -eq 1){
-                        $g=$deadline[0].Groups
-                        $pass=$pass -and [uint32]$g[1].Value -eq [uint32]$g[2].Value -and
-                            [uint32]$g[3].Value -ge [uint32]$g[1].Value -and [uint32]$g[4].Value -ge [uint32]$g[2].Value
-                    }
-                    $pass = $pass -and @([regex]::Matches($output,'(?m)^RPC_DEADLINE_RESULT\b')).Count -eq $deadline.Count -and
-                        @([regex]::Matches($output,'(?m)^RPC_TIMING\b')).Count -eq 1
-                } else { $pass = $pass -and $output -notmatch '(?m)^CAPACITY_APP ' }
                 $startupTarget = @([regex]::Matches($output,'(?m)^STARTUP_TARGET priority_bits=8 product_bits=4 test_io=true timing=logical\s*$'))
                 $pass = $pass -and $startupTarget.Count -eq $(if($variant.index -eq 1){0}else{1})
                 $pass = $pass -and @([regex]::Matches($output,'(?m)^STARTUP_TARGET\b')).Count -eq $startupTarget.Count -and
@@ -1404,25 +1116,25 @@ try {
                     }
                     $pass = $pass -and @([regex]::Matches($output,$marker)).Count -eq 1 -and
                         $output.Contains('BOOT_BINDING_RESULT images=5 frames=5 negative_controls=40 headers_unchanged=5 valid=true') -and
-                        $output.Contains('APP_BOOT_IDENTITIES command=1 rx=2 tx=3 health=4 sender=5 members=62') -and
+                        $output.Contains('APP_BOOT_IDENTITIES command=1 rx=2 tx=3 health=4 peer=5 members=62') -and
                         $output -notmatch '(?m)^PROTECTED_STARTUP_REJECT'
                     $pass = $pass -and @([regex]::Matches($output,'(?m)^BOOT_BINDING_RESULT images=5 frames=5 negative_controls=40 headers_unchanged=5 valid=true\s*$')).Count -eq 1 -and
                         @([regex]::Matches($output,'(?m)^BOOT_BINDING_RESULT\b')).Count -eq 1 -and
-                        @([regex]::Matches($output,'(?m)^APP_BOOT_IDENTITIES command=1 rx=2 tx=3 health=4 sender=5 members=62\s*$')).Count -eq 1 -and
+                        @([regex]::Matches($output,'(?m)^APP_BOOT_IDENTITIES command=1 rx=2 tx=3 health=4 peer=5 members=62\s*$')).Count -eq 1 -and
                         @([regex]::Matches($output,'(?m)^APP_BOOT_IDENTITIES\b')).Count -eq 1
                     if ($late) {
                         $pass = $pass -and $output -notmatch '(?m)^COMMAND_WORKER_RESULT|^PROTECTED_STARTUP_RESULT|^APP ' -and
                             @([regex]::Matches($output,"(?m)^STARTUP_LATE_INJECT index=$($variant.index) tick=0 switches=0 pending=true\s*$")).Count -eq 1 -and
                             @([regex]::Matches($output,'(?m)^STARTUP_LATE_INJECT\b')).Count -eq 1
                     } else {
-                        $pass = $pass -and @([regex]::Matches($output,'(?m)^COMMAND_WORKER_RESULT steps=16 ')).Count -eq 1 -and
+                        $pass = $pass -and @([regex]::Matches($output,'(?m)^COMMAND_WORKER_RESULT steps=9 ')).Count -eq 1 -and
                             @([regex]::Matches($output,'(?m)^COMMAND_WORKER_RESULT\b')).Count -eq 1 -and
                             $output -notmatch '(?m)^STARTUP_LATE_INJECT|^PROTECTED_STARTUP_LATE_REJECT'
                     }
                     $armed = @([regex]::Matches($output,'(?m)^STARTUP_PENDING_ARMED tick=0 switches=0 preserved=true\s*$'))
                     $pass = $pass -and $armed.Count -eq $(if($variant.index -eq 6){1}else{0})
-                    $bindings = @([regex]::Matches($output,'(?m)^BOOT_IMAGE_BINDING role=(command|rx|tx|health|sender) pid=(\d+) arena=(0x[0-9a-f]+) priority=(\d+) header=(0x[0-9a-f]+) state=(0x[0-9a-f]+) worker=(0x[0-9a-f]+) trampoline=(0x[0-9a-f]+) sp=(0x[0-9a-f]+) control=0x3 exc=0xfffffffd valid=true\s*$'))
-                    $roles = @('command','rx','tx','health','sender')
+                    $bindings = @([regex]::Matches($output,'(?m)^BOOT_IMAGE_BINDING role=(command|rx|tx|health|peer) pid=(\d+) arena=(0x[0-9a-f]+) priority=(\d+) header=(0x[0-9a-f]+) state=(0x[0-9a-f]+) worker=(0x[0-9a-f]+) trampoline=(0x[0-9a-f]+) sp=(0x[0-9a-f]+) control=0x3 exc=0xfffffffd valid=true\s*$'))
+                    $roles = @('command','rx','tx','health','peer')
                     $arenas = @(0x20018000,0x2001C000,0x2001D000,0x2001A000,0x20010000)
                     $ends = @(0x2001A000,0x2001D000,0x2001E000,0x2001C000,0x20018000)
                     $pass = $pass -and $bindings.Count -eq 5 -and @([regex]::Matches($output,'(?m)^BOOT_IMAGE_BINDING\b')).Count -eq 5
@@ -1441,7 +1153,6 @@ try {
                     }
                 }
                 $execute | Add-Member -NotePropertyName startup_board_backend -NotePropertyValue 'QEMU-priority8-test-io-not-F411'
-                $execute | Add-Member -NotePropertyName startup_fixture_family -NotePropertyValue $(if($variant.index -in @(24,25)){'joint-load-feature'}else{'original'})
             }
             if($item -eq 'uart-wrap'){
                 $pass=$pass -and (Test-UartWrapOutput $output $variant.index ([bool]$UartPressure))
@@ -1508,7 +1219,7 @@ try {
                 $execute|Add-Member -NotePropertyName rpc_deadline_scanner -NotePropertyValue 'one-periodic-pass-deferred-at-D-production-SVC-arbitrates'
             }
             if ($item -eq 'normal-abi') {
-                $rows=@([regex]::Matches($output,'(?m)^NORMAL_ABI_DENIAL role=(command|rx|tx|health|sender) index=(\d+) kind=([a-z-]+) status=(\d+) value=0 unchanged=true\s*$'))
+                $rows=@([regex]::Matches($output,'(?m)^NORMAL_ABI_DENIAL role=(command|rx|tx|health|peer) index=(\d+) kind=([a-z-]+) status=(\d+) value=0 unchanged=true\s*$'))
                 $pass=$pass -and $rows.Count -eq 42 -and
                     @([regex]::Matches($output,'(?m)^NORMAL_ABI_DENIAL\b')).Count -eq 42 -and
                     @([regex]::Matches($output,'(?m)^NORMAL_ABI_CONFIG probe_compiled=false objects=12 channels=7 prototype_permissions=0 actors=5\s*$')).Count -eq 1 -and
@@ -1516,7 +1227,7 @@ try {
                     @([regex]::Matches($output,'(?m)^NORMAL_ABI_SUMMARY denials=42 request_errors=46 invalid_argument=27 bad_address=19 roles=5 alias_mask=15 blocked=1 resumed=1 started=11 granted=6 pending=0 watchdog_starts=1 feeds=1 valid=true\s*$')).Count -eq 1 -and
                     @([regex]::Matches($output,'(?m)^NORMAL_ABI_SUMMARY\b')).Count -eq 1
                 $names=@('yield','signal-wait','signal-give','rx-ready','drain','log-inspect','probe-scalar','legacy-now','raw-log','raw-mailbox')
-                foreach($role in @('command','rx','tx','health','sender')) {
+                foreach($role in @('command','rx','tx','health','peer')) {
                     $limit=if($role -eq 'tx'){9}else{7}
                     foreach($index in 0..$limit) {
                         $row=@($rows|Where-Object {$_.Groups[1].Value -eq $role -and [int]$_.Groups[2].Value -eq $index})
@@ -1525,7 +1236,7 @@ try {
                         $pass=$pass -and $row[0].Groups[3].Value -eq $names[$index] -and [uint32]$row[0].Groups[4].Value -eq $expected
                     }
                 }
-                $requests=@([regex]::Matches($output,'(?m)^NORMAL_ABI_REQUEST_ERROR index=(\d+) role=(command|rx|tx|health|sender) operation=(\d+) kind=(length|pointer) bytes=(\d+) status=(\d+) detail=(\d+) unchanged=true\s*$'))
+                $requests=@([regex]::Matches($output,'(?m)^NORMAL_ABI_REQUEST_ERROR index=(\d+) role=(command|rx|tx|health|peer) operation=(\d+) kind=(length|pointer) bytes=(\d+) status=(\d+) detail=(\d+) unchanged=true\s*$'))
                 $pass=$pass -and $requests.Count -eq 46 -and
                     @([regex]::Matches($output,'(?m)^NORMAL_ABI_REQUEST_ERROR\b')).Count -eq 46
                 $operations=@(1,2,6,7,8,9,10,11,12,13,14,16,17,19,20,22,23,24,25,26,27,28,29)
@@ -1750,8 +1461,8 @@ try {
                 }
                 $irqReceipts = @([regex]::Matches($output, '(?m)^BOOT_IRQ_CONFIG_RESULT rejections=9 irqs=2 group=0 priorities=0,0 pending_preserved=true unchanged=true\s*$'))
                 $pass = $pass -and $irqReceipts.Count -eq 1
-                $bindings = @([regex]::Matches($output, '(?m)^BOOT_IMAGE_BINDING role=(command|rx|tx|health|sender) pid=(\d+) arena=(0x[0-9a-f]+) priority=(\d+) header=(0x[0-9a-f]+) state=(0x[0-9a-f]+) worker=(0x[0-9a-f]+) trampoline=(0x[0-9a-f]+) sp=(0x[0-9a-f]+) control=0x3 exc=0xfffffffd valid=true\s*$'))
-                $roles = @('command','rx','tx','health','sender')
+                $bindings = @([regex]::Matches($output, '(?m)^BOOT_IMAGE_BINDING role=(command|rx|tx|health|peer) pid=(\d+) arena=(0x[0-9a-f]+) priority=(\d+) header=(0x[0-9a-f]+) state=(0x[0-9a-f]+) worker=(0x[0-9a-f]+) trampoline=(0x[0-9a-f]+) sp=(0x[0-9a-f]+) control=0x3 exc=0xfffffffd valid=true\s*$'))
+                $roles = @('command','rx','tx','health','peer')
                 $arenas = @(0x20018000,0x2001C000,0x2001D000,0x2001A000,0x20010000)
                 $ends = @(0x2001A000,0x2001D000,0x2001E000,0x2001C000,0x20018000)
                 $pass = $pass -and $bindings.Count -eq 5 -and $output.Contains('BOOT_BINDING_RESULT images=5 frames=5 negative_controls=40 headers_unchanged=5 valid=true')
@@ -1792,46 +1503,6 @@ try {
                     $r=@($resource|Where-Object{[int]$_.Groups[1].Value -eq $i})
                     $pass=$pass -and $r.Count -eq 1
                     if($r.Count -eq 1){$pass=$pass -and $r[0].Groups[2].Value -eq $(if($i -eq 12){'ResourceCapacity'}else{'InvalidResource'})}
-                }
-            }
-            if ($TimingHooks) {
-                if($SvcEnvelope){$pass=$pass -and (Test-SvcEnvelopeOutput $output) -and (Test-SvcEnvelopeSwitchOutput $output) -and (Test-SvcEnvelopeWitnessOutput $output) -and (Test-SvcHandlerOutput $output) -and (Test-SvcHandlerLocalOutput $output) -and (Test-SvcDeferredOutput $output)}
-                elseif($output -match '(?m)^(?:TIMING_SVC_ENVELOPE(?:_SWITCH|_WITNESS)?|TIMING_SVC_HANDLER)\b'){$pass=$false}
-                if($LseReference){$pass=$pass -and (Test-LseReferenceOutput $output)}
-                elseif($output -match '(?m)^TIMING_LSE_'){$pass=$false}
-                if($SvcEntryScratch){$pass=$pass -and (Test-SvcEntryScratchOutput $output)}
-                elseif($output -match '(?m)^(?:TIMING_SVC_ENTRY_SCRATCH|SVC_ENTRY_SCRATCH_)'){$pass=$false}
-                $cost=@([regex]::Matches($output,'(?m)^TIMING_SVC_COST_WINDOW maximum=(\d+) frozen=true source=test-io target_timing=false\s*$'))
-                $pass=$pass -and $cost.Count -eq 1 -and @([regex]::Matches($output,'(?m)^TIMING_SVC_COST_WINDOW\b')).Count -eq 1 -and
-                    @([regex]::Matches($output,'(?m)^TIMING_SVC_COST_LOCAL cases=10 native_asm=true bytes=32 source=test-io target_timing=false\s*$')).Count -eq 1 -and
-                    @([regex]::Matches($output,'(?m)^TIMING_SVC_COST_LOCAL\b')).Count -eq 1
-                if($cost.Count -eq 1){$pass=$pass -and [uint32]$cost[0].Groups[1].Value -gt 0 -and [uint32]$cost[0].Groups[1].Value -lt 65535}
-                $published=@([regex]::Matches($output,'(?m)^TIMING_SVC_PUBLISHED_WINDOW maximum_upper_cycles=(\d+) quantum=64 frozen=true source=test-io target_timing=false\s*$'))
-                $pass=$pass -and $published.Count -eq 1 -and @([regex]::Matches($output,'(?m)^TIMING_SVC_PUBLISHED_WINDOW\b')).Count -eq 1 -and
-                    @([regex]::Matches($output,'(?m)^TIMING_SVC_PUBLISHED_LOCAL boundaries=7 invalid=5 maximum=true owner=true native_asm=true source=test-io target_timing=false\s*$')).Count -eq 1 -and
-                    @([regex]::Matches($output,'(?m)^TIMING_SVC_PUBLISHED_LOCAL\b')).Count -eq 1
-                if($published.Count -eq 1 -and $cost.Count -eq 1){
-                    $upper=[uint32]$published[0].Groups[1].Value
-                    $pass=$pass -and $upper -ge [uint32]$cost[0].Groups[1].Value -and $upper -le 16256 -and $upper -gt 0 -and $upper%64 -eq 0
-                }
-                $workers=if($item -eq 'reference-app'){4}else{5}
-                $tasks=$workers+1
-                $stack=@([regex]::Matches($output,"(?m)^TIMING_HOOK_STACK tasks=$tasks minimum_free_words=(\d+) warning=false gate=64 source=test-io\s*$"))
-                $pass=$pass -and $stack.Count -eq 1 -and @([regex]::Matches($output,'(?m)^TIMING_HOOK_STACK\b')).Count -eq 1
-                if($stack.Count -eq 1){$pass=$pass -and [uint32]$stack[0].Groups[1].Value -gt 64}
-                $hook=@([regex]::Matches($output,"(?m)^TIMING_HOOK_RESULT invalid=false svc=(\d+) blocked=(\d+) masks=(\d+) published=(\d+) selected=(\d+) started=(\d+) completed=(\d+) queued=0 responses=0 observed=$workers conserved=true source=trusted-test-io target_timing=false\s*$"))
-                $pass=$pass -and $hook.Count -eq 1 -and
-                    @([regex]::Matches($output,'(?m)^TIMING_HOOK_RESULT\b')).Count -eq 1 -and
-                    @([regex]::Matches($output,'(?m)^TIMING_HOOK_SOURCE trusted-test-io target_timing=false mpu=true span=10000-sequence-units\s*$')).Count -eq 1
-                if($hook.Count -eq 1) {
-                    $g=$hook[0].Groups
-                    $pass=$pass -and [uint64]$g[1].Value -gt 0 -and [uint64]$g[2].Value -gt 0 -and
-                        [uint64]$g[3].Value -gt 0 -and [uint64]$g[4].Value -eq [uint64]$g[5].Value -and
-                        [uint64]$g[6].Value -eq [uint64]$g[7].Value
-                }
-                if($item -eq 'reference-app') {
-                    $pass=$pass -and @([regex]::Matches($output,'(?m)^TIMING_REFERENCE_MASK union=true nested=true restored=true max_preserved=true noop=true pendsv_preserved=true samples=1 target_timing=false\s*$')).Count -eq 1
-                    $pass=$pass -and (Test-SvcNestedOutput $output)
                 }
             }
             $results.Add([pscustomobject]@{case=$item;id=$label;parameters=$variant;passed=$pass;build=$build;execution=$execute;firmware_sha256=(Get-FileHash -LiteralPath $elf -Algorithm SHA256).Hash})

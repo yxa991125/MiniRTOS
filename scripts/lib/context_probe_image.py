@@ -9,8 +9,8 @@ from capstone.arm import ARM_OP_IMM
 from capstone import arm
 from elftools.elf.elffile import ELFFile
 import app_isolation_image as elf_helpers
-from timing_calibration import require
-from timing_calibration_image import sha
+from hil_observation import require
+from hil_digest import sha
 
 CASES = ('fp-context', 'fp-denied', 'fp-revoked', 'irq-policy',
          'irq-basic-aligned','irq-basic-padded','irq-fp-aligned','irq-fp-padded',
@@ -269,7 +269,7 @@ def audit(data, variant):
 
 def expected_sources(root):
     names = {'Cargo.toml','Cargo.lock','build.rs','.cargo/config.toml','scripts/config/board_profiles.json',
-             'scripts/lib/board_profiles.ps1','scripts/build/build_board.ps1','scripts/lib/mpu_layout_report.ps1',
+             'scripts/lib/board_profiles.ps1','scripts/build/build_board.ps1',
              'scripts/lib/stack_audit.py','scripts/lib/stack_audit_requirements.txt','scripts/lib/firmware_identity.ps1',
              'tests/qemu_mpu/src/fp_fixture.S','tests/qemu_mpu/src/irq_fixture.S','tests/qemu_mpu/src/irq_case.rs'}
     for directory in ('src','tests/fixtures/context_probe'):
@@ -310,7 +310,7 @@ def prepare(meta_path, root):
     inspection = audit(data, variant_for(meta['context_case']))
     for name in ('scripts/lib/context_probe_image.py','scripts/lib/context_probe.py',
                  'scripts/lib/app_isolation_image.py','scripts/lib/app_isolation_observation.py',
-                 'scripts/lib/timing_calibration.py','scripts/lib/context_policy.py',
+                 'scripts/lib/hil_observation.py','scripts/lib/context_policy.py',
                  'scripts/lib/context_irq.py','scripts/lib/context_irq_image.py',
                  'scripts/lib/context_boundary.py','scripts/lib/context_boundary_image.py',
                  'scripts/lib/context_save_gate.py'):

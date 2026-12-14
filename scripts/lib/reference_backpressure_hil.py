@@ -14,9 +14,9 @@ import reference_backpressure_capture as capture
 import reference_backpressure_event as event
 import reference_resource_hil as resources_hil
 import reference_resources as resources
-import timing_hil as common
-from timing_metrics_load import NormalLoad
-import timing_metrics_pressure as pressure
+import hil_common as common
+from reference_load import NormalLoad
+import reference_load_pressure as pressure
 
 ROOT = common.ROOT
 require = common.clock.require

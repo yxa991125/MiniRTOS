@@ -16,7 +16,7 @@ sys.path.insert(0,str(ROOT/'scripts/test'))
 import context_policy as policy
 import context_probe as observe
 import context_probe_image as image
-import timing_hil as common
+import hil_common as common
 import run_context_probe_tests as fp
 
 

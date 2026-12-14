@@ -1,4 +1,4 @@
-"""Explicit run_mpu_hil.ps1 -AppIsolationProbe backend; no automatic retries."""
+"""Explicit run_mpu_hil.ps1 -ReferenceFaultProbe backend; no automatic retries."""
 import argparse
 from datetime import datetime, timezone
 import json
@@ -12,10 +12,10 @@ import time
 from uuid import uuid4
 
 import app_isolation_observation as observation
-import timing_calibration as clock
-import timing_calibration_image as image
-import timing_hil as common
-import timing_probe
+import hil_observation as clock
+import hil_digest as image
+import hil_common as common
+import hil_reset
 
 ROOT = common.ROOT
 
@@ -141,16 +141,6 @@ class Backend(common.Backend):
         super().__init__(args, run)
         self.serial = None
 
-    def prepare_plan(self):
-        plan = observation.prepare(self.args.build_meta, ROOT)
-        board = next(b for b in json.loads((ROOT / "scripts/config/board_profiles.json").read_text(encoding="utf-8-sig"))["boards"]
-                     if b["name"] == "f411-nucleo")
-        clock.require(board["supports"]["app_isolation_probe"] is True and board["baud"] == 115200,
-                      "app isolation capability/baud missing")
-        for name in ("scripts/lib/app_isolation_hil.py", "scripts/lib/app_isolation_serial.ps1"):
-            plan["inputs"][name] = image.sha((ROOT / name).read_bytes())
-        return plan
-
     def flash(self):
         script = self.run / "watchdog-precondition.tcl"
         script.write_text(common.observer_config(self.args.probe) +
@@ -166,7 +156,7 @@ class Backend(common.Backend):
             found = re.findall(r"(?m)^ISOLATION_" + name + r"=([0-9A-F]{8})\s*$", text)
             clock.require(len(found) == 1, "missing/duplicate isolation precondition")
             values[name] = int(found[0], 16)
-        timing_probe.watchdog(values["OPTCR"])
+        hil_reset.watchdog(values["OPTCR"])
         clock.require(values["DEBUG"] & ~7 == 0 and values["FREEZE"] == 0, "unexpected existing debug state")
         common.write_json(self.run / "watchdog-precondition.json", {**values, "option_bytes_modified": False,
                           "debug_normalization_before_observation": True})
@@ -182,7 +172,7 @@ class Backend(common.Backend):
         _, loads = common.flash_geometry(self.data)
         sp, pc = struct.unpack("<II", loads[0][1][:8])
         script = self.run / "isolation-reset.tcl"
-        script.write_text(timing_probe.reset_config(self.args.probe, common.observer_config(self.args.probe), sp, pc), encoding="ascii")
+        script.write_text(hil_reset.reset_config(self.args.probe, common.observer_config(self.args.probe), sp, pc), encoding="ascii")
         self.pins[str(script.resolve())] = image.sha(script.read_bytes())
         self.serial.arm()
         self.board_state = "isolation-reset-started-halt-or-debug-state-unverified"
@@ -195,14 +185,7 @@ class Backend(common.Backend):
     def make_reader(self, connection):
         return FixedReader(connection, self.plan["runtime"])
 
-    def capture(self, reader, emit, diagnostic):
-        clock.require(not diagnostic and self.serial is not None and self.serial.process.poll() is None,
-                      "isolation requires a live owned serial collector")
-        resolution = math.ceil(time.get_clock_info("perf_counter").resolution * 1_000_000_000)
-        return "ram-observation.json", observation.collect(reader, self.plan, emit, resolution_ns=resolution)
-
-
-def main(backend_type=None, *, reference=False):
+def main(backend_type):
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("build-meta", "openocd", "openocd-scripts", "probe-rs", "powershell"):
         parser.add_argument("--" + name, type=Path, required=True)
@@ -211,9 +194,9 @@ def main(backend_type=None, *, reference=False):
     parser.add_argument("--confirmed-f411", action="store_true")
     parser.add_argument("--motion-disconnected", action="store_true")
     args = parser.parse_args()
-    run = ROOT / ("runs/mpu-reference-fault-hil" if reference else "runs/mpu-app-isolation-hil") / (datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid4().hex[:6])
+    run = ROOT / ("runs/mpu-reference-fault-hil") / (datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid4().hex[:6])
     run.mkdir(parents=True)
-    backend, observation_result, serial, error, cleanup = (backend_type or Backend)(args, run), None, None, None, None
+    backend, observation_result, serial, error, cleanup = backend_type(args, run), None, None, None, None
     try:
         observation_result = common.sequence(backend, args.confirmed_f411, args.motion_disconnected)
     except Exception as failure:
@@ -226,7 +209,7 @@ def main(backend_type=None, *, reference=False):
                 serial = backend.serial.close()
             except Exception as failure:
                 cleanup = repr(failure)
-        if reference and error is None and cleanup is None:
+        if error is None and cleanup is None:
             try:
                 check_pins(backend.pins)
             except Exception as failure:
@@ -240,15 +223,11 @@ def main(backend_type=None, *, reference=False):
             "serial": serial, "isolation_fixture_verified": passed, "stable_halt_window_verified": passed,
             "normal_app_accepted": False, "timing_verified": False, "complete_goal": False,
             "confirmed_f411": args.confirmed_f411, "motion_disconnected": args.motion_disconnected}
-        if reference:
-            enabled = backend.plan is not None and backend.plan['inspection']['watchdog_policy']=='enabled'
-            result.update(stable_halt_window_verified=passed and not enabled, watchdog_reset_verified=passed and enabled)
-            if passed:
-                backend.board_state = 'reference-watchdog-restarted-workers-observed' if enabled else 'reference-disabled-watchdog-stable-fault-observed'
-                result['board_state'] = backend.board_state
+        enabled = backend.plan is not None and backend.plan['inspection']['watchdog_policy']=='enabled'
+        result.update(stable_halt_window_verified=passed and not enabled, watchdog_reset_verified=passed and enabled)
+        if passed:
+            backend.board_state = 'reference-watchdog-restarted-workers-observed' if enabled else 'reference-disabled-watchdog-stable-fault-observed'
+            result['board_state'] = backend.board_state
         common.write_json(run / "result.json", result)
         print("Artifacts:", run)
     return 0 if passed else 2
-
-
-if __name__ == "__main__": raise SystemExit(main())

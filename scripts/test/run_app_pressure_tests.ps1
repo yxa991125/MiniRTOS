@@ -120,7 +120,11 @@ try {
         Reject {Receive-AppPressureLine $s ($sample.Replace('log_drop=0','log_drop=1')) 2}
     }
     Check 'backwards-host-clock-refused' {$s=State;[void](Receive-AppPressureLine $s $sample 10);Reject {Receive-AppPressureLine $s $sample 9}}
-    Check 'pressure-does-not-accept-old-six-role-session' {Reject {New-AppPressureState (New-AppHealthSession)}}
+    Check 'pressure-does-not-accept-old-six-role-session' {Reject {
+        $session=New-AppHealthSession
+        $session.ExpectedRoles+='retired'
+        New-AppPressureState $session
+    }}
     foreach($scenario in @('success','write-failure','missing-tail')) {
         Check "owned-single-write-$scenario" {
             $s=State;$clock=[pscustomobject]@{ElapsedMilliseconds=[long]0};$serial=[PressureSerial]::new();$serial.Clock=$clock
@@ -248,7 +252,7 @@ try {
     $completed=$true
 } finally {
     if(!$completed -and $Error.Count -gt 0){$Error[0]|Out-String|Set-Content -LiteralPath "$run/failure.log" -Encoding UTF8}
-    $paths=@('scripts/lib/app_pressure.ps1','scripts/lib/app_health.ps1','scripts/lib/app_serial.ps1','scripts/lib/bridge_protocol.ps1','scripts/test/run_app_pressure_tests.ps1')
+    $paths=@('scripts/lib/app_pressure.ps1','scripts/lib/app_health.ps1','scripts/lib/app_serial.ps1','scripts/test/run_app_pressure_tests.ps1')
     $hashes=@(foreach($name in $paths){@{path=$name;sha256=(Get-FileHash -LiteralPath (Join-Path $root $name)).Hash}})
     $hashes|ConvertTo-Json -Depth 4|Set-Content -LiteralPath "$run/source_hashes.json" -Encoding UTF8
     @{completed=$completed;passed=@($checks|Where-Object passed).Count;failed=@($checks|Where-Object{!$_.passed}).Count;

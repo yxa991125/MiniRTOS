@@ -1,20 +1,18 @@
-"""Read-only ELF audit for dedicated five-role and reference fault fixtures, not HIL acceptance."""
+"""Read-only ELF audit for reference fault fixtures, not HIL acceptance."""
 import io
 import struct
 
 from elftools.elf.elffile import ELFFile
 
-ACTORS = ("command", "rx", "tx", "health", "sender")
+ACTORS = ("command", "rx", "tx", "health")
 CASES = ("peer-read", "peer-write", "kernel", "peripheral", "guard", "execute")
 REFERENCE_CASES = CASES + ("stale-addresses", "guard-stack", "table-held", "logger-held", "uart-disabled")
 LAYOUT = ((0x20018000, 8192, 0x20019000, 4096),
           (0x2001C000, 4096, 0x2001C800, 2048),
           (0x2001D000, 4096, 0x2001D800, 2048),
-          (0x2001A000, 8192, 0x2001B000, 4096),
-          (0x20010000, 32768, 0x20016000, 8192))
+          (0x2001A000, 8192, 0x2001B000, 4096))
 TYPES = (("CommandPrivate", ("incoming",), 200), ("RxPrivate", ("input",), 64),
-         ("TxPrivate", ("record",), 512), ("HealthPrivate", ("output",), 512),
-         ("SenderPrivate", ("core", "response_buf"), 96))
+         ("TxPrivate", ("record",), 512), ("HealthPrivate", ("output",), 512))
 
 
 def require(value, message):
@@ -22,22 +20,24 @@ def require(value, message):
         raise ValueError(message)
 
 
-def selection(variant, *, reference=False):
-    require(type(variant) is int and 1 <= variant <= (69 if reference else 30), "unknown variant")
-    if reference and variant >= 65:
+def selection(variant, *, reference=True):
+    require(reference is True, "only reference fault fixtures are supported")
+    require(type(variant) is int and 1 <= variant <= 69, "unknown variant")
+    if variant >= 65:
         return 0, 8 + (variant-68 if variant >= 68 else variant-65), 1500 if variant >= 68 else 0
-    if reference and variant >= 49:
+    if variant >= 49:
         actor, case = divmod((variant - 49) % 8, 2)
         return actor, case + 6, 1500 if variant >= 57 else 0
-    actor, case = divmod((variant - 1) % 24 if reference else variant - 1, 6)
-    return actor, case, 1500 if reference and variant > 24 else 0
+    actor, case = divmod((variant - 1) % 24, 6)
+    return actor, case, 1500 if variant > 24 else 0
 
 
-def variant_for(actor, case, watchdog=None, *, reference=False):
-    names = REFERENCE_CASES if reference else CASES
-    require(actor in (ACTORS[:4] if reference else ACTORS) and case in names, "unknown actor/case")
+def variant_for(actor, case, watchdog=None, *, reference=True):
+    require(reference is True, "only reference fault fixtures are supported")
+    names = REFERENCE_CASES
+    require(actor in ACTORS and case in names, "unknown actor/case")
     a, c = ACTORS.index(actor), names.index(case)
-    require(watchdog in ('disabled','enabled') if reference else watchdog is None, "invalid watchdog policy")
+    require(watchdog in ('disabled','enabled'), "invalid watchdog policy")
     if c >= 8:
         require(a == 0 and not (c == 10 and watchdog == 'enabled'), 'unsupported trusted boundary selection')
         return (68 if watchdog == 'enabled' else 65) + c-8
@@ -47,10 +47,11 @@ def variant_for(actor, case, watchdog=None, *, reference=False):
 
 
 def descriptor(words, variant, *, reference=False):
-    role_count = 4 if reference else 5
+    require(reference is True, "only reference fault fixtures are supported")
+    role_count = 4
     actor, case, watchdog_ms = selection(variant, reference=reference)
     require(len(words) == 5 + 8 * role_count and all(type(w) is int and 0 <= w < 2**32 for w in words), "bad descriptor words")
-    require(tuple(words[:5]) == (2 if reference else 1, variant, actor, case, watchdog_ms), "descriptor identity/watchdog mismatch")
+    require(tuple(words[:5]) == (2, variant, actor, case, watchdog_ms), "descriptor identity/watchdog mismatch")
     rows = [tuple(words[5 + 8*i:13 + 8*i]) for i in range(role_count)]
     for index, row in enumerate(rows):
         arena, size, stack, stack_size, state, state_size, scratch, count = row
@@ -61,11 +62,10 @@ def descriptor(words, variant, *, reference=False):
     target = (rows[(actor + 1) % role_count][0] if case < 2 else
               0x20000000 if case == 2 else 0x40000000 if case == 3 else
               rows[actor][2] if case == 4 else rows[actor][6])
-    result = {"actor": ACTORS[actor], "fault_case": (REFERENCE_CASES if reference else CASES)[case], "variant": variant,
+    result = {"actor": ACTORS[actor], "fault_case": (REFERENCE_CASES)[case], "variant": variant,
             "rows": rows, "fault_address": None if case == 5 else target,
             "fault_pc": target if case == 5 else None, "cfsr": 1 if case == 5 else 0x82}
-    if reference:
-        result.update(watchdog_policy="enabled" if watchdog_ms else "disabled", watchdog_ms=watchdog_ms)
+    result.update(watchdog_policy="enabled" if watchdog_ms else "disabled", watchdog_ms=watchdog_ms)
     if 6 <= case <= 7:
         result.update(fault_address=None, fault_pc=None, exception=6 if case == 6 else 4,
                       cfsr=0x10000 if case == 6 else 0x10, valid_flags=19 if case == 6 else 3)
@@ -127,7 +127,8 @@ def typed_field(die, fields):
     return offset, type_bytes(die)
 
 
-def audit(data, variant, *, reference=False):
+def audit(data, variant, *, reference=True):
+    require(reference is True, "only reference fault fixtures are supported")
     elf = ELFFile(io.BytesIO(data))
     require(elf.elfclass == 32 and elf.little_endian and elf["e_machine"] == "EM_ARM"
             and elf["e_type"] == "ET_EXEC", "not ARM ELF32 executable")
@@ -144,8 +145,8 @@ def audit(data, variant, *, reference=False):
             and identity["sh_addralign"] == 4 and identity["sh_addr"] % 4 == 0
             and identity["sh_flags"] in (2, 0x200002), "malformed identity section")
     raw_identity = bytes_at(elf, identity["sh_addr"], 32)
-    require(struct.unpack("<8I", raw_identity) == (0x43584944, 1, 32, 1, 14 if reference else 10, variant, 7, 0), "not the selected role14 identity" if reference else "not the selected role10 identity")
-    word_count = 37 if reference else 45
+    require(struct.unpack("<8I", raw_identity) == (0x43584944, 1, 32, 1, 14, variant, 7, 0), "not the selected role14 identity")
+    word_count = 37
     at = symbol("APP_ISOLATION_SPEC", word_count * 4)
     result = descriptor(list(struct.unpack("<" + str(word_count) + "I", bytes_at(elf, at, word_count * 4))), variant, reference=reference)
     sites = {}
@@ -154,12 +155,11 @@ def audit(data, variant, *, reference=False):
         address = symbol("app_isolation_" + name, size)
         require(bytes_at(elf, address, size, execute=True) == code, "unexpected access instruction")
         sites[name] = address
-    if reference:
-        for name, size, code in (("usage",4,b"\x02\xde\xfe\xe7"), ("stack",8,b"\x85\x46\x01\xdf\x03\xde\xfe\xe7")):
-            address = symbol('app_isolation_' + name, size)
-            require(bytes_at(elf,address,size,execute=True) == code, 'unexpected diagnostic stimulus')
-            sites[name] = address
-    if reference and variant >= 65:
+    for name, size, code in (("usage",4,b"\x02\xde\xfe\xe7"), ("stack",8,b"\x85\x46\x01\xdf\x03\xde\xfe\xe7")):
+        address = symbol('app_isolation_' + name, size)
+        require(bytes_at(elf,address,size,execute=True) == code, 'unexpected diagnostic stimulus')
+        sites[name] = address
+    if variant >= 65:
         address=symbol('app_isolation_kernel_fault',4)
         require(bytes_at(elf,address,4,execute=True)==b'\x04\xde\xfe\xe7','unexpected trusted UDF')
         sites['kernel_fault']=address
@@ -178,7 +178,7 @@ def audit(data, variant, *, reference=False):
         result['fault_pc'] = sites['usage']
     elif result["fault_pc"] is None and result['fault_case'] not in ('guard-stack','table-held','logger-held'):
         result["fault_pc"] = sites["write" if result["fault_case"] == "peer-write" else "read"]
-    selected_types = TYPES[:4] if reference else TYPES
+    selected_types = TYPES
     types = {name: [] for name, _, _ in selected_types}
     for unit in elf.get_dwarf_info().iter_CUs():
         for die in unit.iter_DIEs():

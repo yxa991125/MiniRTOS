@@ -6,8 +6,8 @@ use domain_case::Case;
 
 #[test]
 fn compile_time_success_classification_preserves_all_existing_case_decisions(){
-    let accepted=["core","rpc","rpc-deadline","rpc-wrap","rpc-accept","rpc-submit","sender","uart","uart-wrap","queue-wrap","wait-wrap","uart-multi","output","health","rx-stats","health-worker","tx-worker","sender-worker","rx-worker","command-worker","boot-pending","boot-rollback","protected-startup","fp-context"];
-    let rejected=["kernel","cross-domain","peripheral","guard","execute","stale-region","normal-abi","fp-denied","fp-revoked","domain-matrix","fault-matrix","irq-context","msp-watermark"];
+    let accepted=["core","rpc","rpc-deadline","rpc-wrap","rpc-accept","rpc-submit","uart","uart-wrap","queue-wrap","wait-wrap","uart-multi","output","health","rx-stats","health-worker","tx-worker","rx-worker","command-worker","boot-pending","boot-rollback","protected-startup","fp-context"];
+    let rejected=["kernel","cross-domain","peripheral","guard","execute","stale-region","normal-abi","fp-denied","fp-revoked","domain-matrix","fault-matrix","irq-context","msp-watermark","sender","sender-worker"];
     assert_eq!(accepted.len()+rejected.len(),37);
     assert!(case_kind::reports_success("reference-app"));
     assert!(case_kind::reports_success("rpc-identity"));

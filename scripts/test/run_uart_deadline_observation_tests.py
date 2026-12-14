@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/lib'))
 import uart_deadline_probe_image as image
 import uart_deadline_probe_observation as observe
-import timing_hil as common
+import hil_common as common
 
 
 def snapshot(plan, registered=100):
@@ -210,8 +210,8 @@ def main():
                'scripts/lib/uart_deadline_input.ps1', 'scripts/test/run_uart_deadline_observation_tests.py',
                'scripts/test/uart_deadline_input_cases.ps1', 'scripts/test/uart_deadline_write_cases.ps1',
                'scripts/lib/app_isolation_serial.ps1', 'scripts/lib/app_isolation_image.py',
-               'scripts/lib/app_isolation_observation.py', 'scripts/lib/timing_calibration.py',
-               'scripts/lib/timing_calibration_image.py', 'scripts/lib/timing_hil.py')
+               'scripts/lib/app_isolation_observation.py', 'scripts/lib/hil_observation.py',
+               'scripts/lib/hil_digest.py', 'scripts/lib/hil_common.py')
     for name in sources:
         target = run / 'source' / name
         target.parent.mkdir(parents=True, exist_ok=True)

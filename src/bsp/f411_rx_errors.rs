@@ -121,10 +121,10 @@ mod tests {
     #[test]
     fn ports_have_independent_receipts_and_exact_fixed_word_layout() {
         let app = RxErrorCounters::new();
-        let cnc = RxErrorCounters::new();
+        let other = RxErrorCounters::new();
         app.observe(0x28);
-        assert_eq!(words(&cnc), [0; 8]);
-        cnc.observe(1);
+        assert_eq!(words(&other), [0; 8]);
+        other.observe(1);
         assert_eq!(words(&app), [1, 0, 0, 0, 1, 0, 0x28, 0x28]);
         assert_eq!(core::mem::offset_of!(RxErrorCounters, samples), 0);
         assert_eq!(core::mem::offset_of!(RxErrorCounters, parity), 4);

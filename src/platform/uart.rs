@@ -6,7 +6,6 @@ use crate::bsp::current;
 pub enum UartRole {
     BootConsole,
     AppUart,
-    CncUart,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -110,7 +110,7 @@ function Wait-AppTxPauseGate {
 }
 
 function Wait-AppCtsRelease {
-    param($State,$Clock,$Serial,[string]$WireLog,[string]$GatePath,[string]$GateToken,$LogWriter=$null,$LogLines=$null,[switch]$RunningTiming)
+    param($State,$Clock,$Serial,[string]$WireLog,[string]$GatePath,[string]$GateToken,$LogWriter=$null,$LogLines=$null)
     Assert-AppHealth (!$State.Failure -and !$State.TxPauseStarted -and !$State.DebugStimulusStarted -and
         $State.Bursts -eq 1 -and $State.Remaining -eq 0 -and !$State.Health.Pending) 'CTS hold requires one completed burst and no outstanding request'
     $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../runs'))+[IO.Path]::DirectorySeparatorChar
@@ -143,10 +143,6 @@ function Wait-AppCtsRelease {
                 $receipt=[ordered]@{protocol='reference-cts-phase-v2';gate_token=$GateToken;ready_ms=$start;released_ms=$now;
                     hold_requested_ms=50000;release_deadline_ms=55000;after_completed_bursts=1;next_burst_index=2;
                     outstanding_requests=0;input_bytes_during_hold=0;reply_deadline_ms=3000;retries=0;performance_sample=$false}
-                if($RunningTiming) {
-                    $receipt.protocol='metrics-cts-phase-v1';$receipt.performance_sample=$true
-                    $receipt['cpu_halt_requested']=$false
-                }
                 return $receipt
             }
             try {$line=Read-AppSerialLine -Serial $Serial -Path $WireLog}

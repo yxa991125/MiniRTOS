@@ -1,7 +1,5 @@
 use crate::{app_state::*, ProbeSpec as Spec,
     kernel::{Domain, F411_DOMAINS, Region}, task::image::ImageLayout};
-#[cfg(not(feature = "mpu-reference"))]
-use crate::cnc_state::{SenderPrivate, RESPONSE_LINE_LEN};
 use core::mem::offset_of;
 
 #[repr(C)]
@@ -29,14 +27,12 @@ const SPEC: Spec = match Spec::decode(crate::VARIANT) { Some(s) => s, None => pa
 #[used]
 #[unsafe(no_mangle)]
 pub static APP_ISOLATION_SPEC: Descriptor = Descriptor {
-    schema: if cfg!(feature = "mpu-reference") { 2 } else { 1 },
+    schema: 2,
     variant: crate::VARIANT, actor: SPEC.actor as u32, case: SPEC.case as u32, watchdog_ms: SPEC.watchdog_ms(),
     rows: [
         row::<CommandPrivate>(F411_DOMAINS[1], offset_of!(CommandPrivate, incoming), 200),
         row::<RxPrivate>(F411_DOMAINS[3], offset_of!(RxPrivate, input), RX_INPUT_BYTES),
         row::<TxPrivate>(F411_DOMAINS[4], offset_of!(TxPrivate, record), OUTPUT_RECORD_BYTES),
         row::<HealthPrivate>(F411_DOMAINS[2], offset_of!(HealthPrivate, output), OUTPUT_RECORD_BYTES),
-        #[cfg(not(feature = "mpu-reference"))]
-        row::<SenderPrivate>(F411_DOMAINS[0], offset_of!(SenderPrivate, core.response_buf), RESPONSE_LINE_LEN),
     ],
 };

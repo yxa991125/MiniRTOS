@@ -5,7 +5,7 @@ import time
 import app_isolation_observation as native
 import reference_watchdog as w
 import reference_watchdog_capture as capture
-from timing_calibration import require, parse_values, uint
+from hil_observation import require, parse_values, uint
 from reference_fault_observation import fields, number
 
 PROTOCOL='reference-watchdog-loss-observation-v1'

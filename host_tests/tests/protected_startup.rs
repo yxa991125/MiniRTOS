@@ -36,16 +36,10 @@ fn reset(fail: Option<&'static str>) {
 pub struct Peripherals {
     SCB: (),
     SYST: (),
-    #[cfg(feature = "mpu-timing")]
-    DCB: (),
-    #[cfg(feature = "mpu-timing")]
-    DWT: (),
 }
 impl Peripherals {
     fn take() -> Option<Self> {
         if call("core") { None } else { Some(Self { SCB: (), SYST: (),
-            #[cfg(feature = "mpu-timing")] DCB: (),
-            #[cfg(feature = "mpu-timing")] DWT: (),
         }) }
     }
 }
@@ -60,13 +54,6 @@ mod bsp {
                 if crate::call("board") { None } else { Some(Self) }
             }
             pub fn emit_boot_banner(&self) { crate::call("banner"); }
-            #[cfg(feature = "mpu-timing")]
-            pub fn init_timing(&mut self, _: &mut (), _: &mut ()) {
-                assert!(!crate::calls().contains(&"configure"));
-                assert!(!crate::calls().contains(&"mpu"));
-                assert!(!crate::calls().contains(&"register"));
-                assert!(!crate::call("timing"), "injected counter startup failure");
-            }
             pub fn sysclk_hz(&self) -> u32 {
                 if crate::call("clock") { 0 } else { 84_000_000 }
             }
@@ -102,10 +89,6 @@ mod kernel {
         if crate::call("configure") { Err(crate::Injected) } else { Ok(()) }
     }
     pub fn init() { crate::call("kernel"); }
-    #[cfg(feature = "mpu-timing")]
-    pub fn timing_begin() { crate::call("timing-window"); }
-    #[cfg(feature = "mpu-lse-prepared")]
-    pub fn timing_capture_start() { crate::call("lse-arm"); }
     pub fn set_reset_reason(reason: u32) {
         assert_eq!(reason, 42);
         crate::call("reset-install");
@@ -124,12 +107,6 @@ mod kernel {
         std::panic::panic_any(crate::Started)
     }
 }
-mod protected_boot {
-    pub fn register() -> Result<[usize; 5], crate::Injected> {
-        if crate::call("register") { Err(crate::Injected) } else { Ok([1, 2, 3, 4, 5]) }
-    }
-}
-#[cfg(feature = "mpu-reference")]
 mod reference_boot {
     pub fn register() -> Result<[usize; 4], crate::Injected> {
         if crate::call("register") { Err(crate::Injected) } else { Ok([1, 2, 3, 4]) }
@@ -137,14 +114,11 @@ mod reference_boot {
 }
 const PREFIX: &[&str] = &[
     "core", "board", "banner",
-    #[cfg(feature = "mpu-timing")] "timing",
     "clock", "configure", "log", "kernel",
     "reset-source", "reset-install", "policy", "drop-board", "drop-core",
 ];
 const SUFFIX: &[&str] = &[
     "mpu", "prepare",
-    #[cfg(feature = "mpu-lse-prepared")] "lse-arm",
-    #[cfg(feature = "mpu-timing")] "timing-window",
     "register", "start",
 ];
 
@@ -173,9 +147,7 @@ fn reference_interrupt_plan_separates_capture_from_kernel_completion() {
         kernel::IrqPriority { number: 38, priority: 0 },
         kernel::IrqPriority { number: 6, priority: 0x20 },
     ]);
-    #[cfg(feature = "mpu-reference")]
     assert_eq!(board_policy::POLICY.irqs, board_policy::REFERENCE_POLICY.irqs);
-    #[cfg(not(feature = "mpu-reference"))]
     assert_eq!(board_policy::POLICY.irqs.len(), 2);
 }
 
@@ -205,7 +177,3 @@ fn missing_mpu_never_prepares_or_registers() { rejects("mpu", "mpu"); }
 fn invalid_interrupt_policy_never_registers() { rejects("prepare", "prepare"); }
 #[test]
 fn rejected_registration_never_starts_scheduler() { rejects("register", "register"); }
-
-#[cfg(feature = "mpu-timing")]
-#[test]
-fn failed_counter_startup_never_configures_tick_or_publishes_tasks() { rejects("timing", "timing"); }

@@ -12,7 +12,7 @@ sys.dont_write_bytecode=True
 ROOT=Path(__file__).resolve().parents[2];sys.path.insert(0,str(ROOT/'scripts/lib'));sys.path.insert(0,str(ROOT/'scripts/test'))
 import startup_probe as observe
 import startup_probe_image as image
-import timing_hil as common
+import hil_common as common
 import run_context_probe_tests as clock
 
 def snapshot(plan):

@@ -3,8 +3,6 @@ use crate::{kernel, task::{context::startup, diagnostics::{ResetReason, TraceEve
     domain::F411_DOMAINS, protection as gate, scheduler}, uart_io::UartRole};
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use cortex_m_semihosting::hprintln;
-#[path = "../../../src/bsp/f411_interrupt_policy.rs"]
-mod f411_policy;
 #[path = "../../../src/bsp/f411_boot_banner.rs"]
 mod boot_banner;
 #[path = "startup_case.rs"]
@@ -13,6 +11,10 @@ use startup_case::Case;
 
 // QEMU retains all eight priority bits. Keep the production core configuration
 // untouched and describe this actual model, rather than silently emulating F411.
+mod f411_policy {
+    use crate::kernel::{InterruptPolicy, IrqPriority};
+    include!("fixture_irqs.rs");
+}
 static POLICY: kernel::InterruptPolicy = kernel::InterruptPolicy {
     implemented_bits: 8, irqs: f411_policy::POLICY.irqs,
 };
@@ -29,21 +31,7 @@ static LATE_STATE: [AtomicU32; 11] = [const { AtomicU32::new(0) }; 11];
 const SENTINEL: u32 = 0xB007_C0DE;
 const PENDING: u32 = (1 << 28) | (1 << 26);
 fn selected() -> Case { Case::from_index(SELECTED.load(Ordering::Acquire) as u8).unwrap() }
-pub fn capacity_limit() -> Option<crate::capacity_program::Limit> {
-    match selected() {
-        Case::CapacityLines | Case::CapacityReplyTimeout | Case::CapacityAckTimeout => Some(crate::capacity_program::Limit::Lines),
-        Case::CapacityBytes => Some(crate::capacity_program::Limit::Bytes),
-        _ => None,
-    }
-}
-pub fn delay_reply() -> bool { selected() == Case::CapacityReplyTimeout }
-pub fn delay_ack() -> bool { selected() == Case::CapacityAckTimeout }
-pub fn defer_fair_sender() -> bool { selected() == Case::FairSenderDeferred }
-pub fn joint_load() -> bool { selected() == Case::JointLoad }
-pub fn baseline_ack_timeout()->bool {selected()==Case::BaselineAckTimeout}
-pub fn bridge_control() -> bool { selected() == Case::BridgeControl }
 pub fn slow_tx() -> bool { selected() == Case::SlowTx }
-pub fn output_fairness() -> bool { matches!(selected(), Case::OutputFairness | Case::FairSenderDeferred) }
 fn step(before: u32, after: u32) {
     assert_eq!(STAGE.compare_exchange(before, after, Ordering::AcqRel, Ordering::Acquire), Ok(before));
 }
@@ -122,7 +110,6 @@ pub fn run() -> ! {
     hprintln!("STARTUP_AUTH probe_compiled=false");
     let case = argument();
     SELECTED.store(case as u32, Ordering::Release);
-    assert_eq!(matches!(case,Case::JointLoad|Case::BaselineAckTimeout),cfg!(feature="joint-load"),"wrong startup fixture family");
     arenas(true);
     crate::command_worker_fixture::initialize_boot_guard();
     if case == Case::CoreTaken {
@@ -134,10 +121,6 @@ pub fn run() -> ! {
 
 pub struct BoardContext;
 impl BoardContext {
-    #[cfg(feature="timing-hooks")]
-    pub fn init_timing(&mut self,_:&mut cortex_m::peripheral::DCB,_:&mut cortex_m::peripheral::DWT) {
-        crate::timing_fixture::initialize();
-    }
     pub fn take() -> Option<Self> {
         step(1, 2);
         assert_eq!(task_count(), 0);
@@ -236,13 +219,11 @@ pub fn before_start(prepared: &kernel::PreparedStart) {
     let word = PID_WORD.load(Ordering::Acquire);
     let pids = core::array::from_fn(|i| ((word >> (i * 3)) & 7) as usize);
     assert_eq!(pids, [1, 2, 3, 4, 5]);
-    let ids = crate::protected_app_config::TaskIds::new(pids).unwrap();
+    let ids = crate::fixture_policy::TaskIds::new(pids).unwrap();
     crate::command_worker_fixture::observe_registered(ids);
     assert_eq!(TRACED.load(Ordering::Acquire), ids.members());
     assert_eq!(task_count(), 6);
     assert!(gate::probe_services_installed());
-    #[cfg(feature="timing-hooks")]
-    assert!(gate::timing_sender_accept());
     assert_eq!(crate::uart_io::claimed_mask(), 3);
     assert!(crate::monitor::watchdog_enabled());
     assert_eq!(crate::health_io::watchdog_start_attempts(), 1);
@@ -273,16 +254,9 @@ pub fn before_start(prepared: &kernel::PreparedStart) {
     } else { crate::task::image::assert_headers_unchanged(); }
 }
 #[inline(never)]
-fn first_entry() -> u32 { crate::protected_boot::images().unwrap()[0].trampoline as usize as u32 }
+fn first_entry() -> u32 { crate::fixture_boot::images().unwrap()[0].trampoline as usize as u32 }
 fn trace(event: TraceEvent) {
-    #[cfg(feature = "joint-load")]
-    crate::baseline_ack_fixture::trace(event);
-    #[cfg(not(any(feature="joint-load",feature="timing-hooks")))]
-    crate::rpc_timing::trace(event);
-    #[cfg(not(any(feature="joint-load",feature="timing-hooks")))]
     crate::slow_tx_fixture::trace(event);
-    #[cfg(feature="joint-load")]
-    crate::joint_load_fixture::trace(event);
     if event.kind == TraceEventKind::TaskCreate {
         assert!((1..=5).contains(&event.pid));
         TRACED.fetch_or(1 << event.pid, Ordering::AcqRel);
@@ -301,8 +275,6 @@ fn trace(event: TraceEvent) {
     }
 }
 pub fn on_tick() {
-    #[cfg(feature = "joint-load")]
-    crate::baseline_ack_fixture::on_tick(crate::timer::systick::now());
     crate::msp_fixture::observe(crate::timer::systick::now());
     if !TICK_SEEN.swap(true, Ordering::AcqRel) {
         assert_eq!(STAGE.load(Ordering::Acquire), 13);
@@ -312,8 +284,6 @@ pub fn on_tick() {
 }
 pub fn success_receipt() -> bool {
     crate::msp_fixture::receipt();
-    #[cfg(not(feature="timing-hooks"))]
-    crate::rpc_timing::dump();
     let pending = selected() == Case::Pending;
     let valid = selected().failure_stage().is_none() && STAGE.load(Ordering::Acquire) == 13
         && TICK_SEEN.load(Ordering::Acquire) && startup::completed()
@@ -326,8 +296,6 @@ pub fn success_receipt() -> bool {
 }
 pub fn on_panic(info: &core::panic::PanicInfo<'_>) -> ! {
     if PANIC_ACTIVE.swap(true, Ordering::AcqRel) { crate::finish(false); }
-    #[cfg(not(feature="timing-hooks"))]
-    crate::rpc_timing::dump();
     let case = Case::from_index(SELECTED.load(Ordering::Acquire) as u8);
     let stage = STAGE.load(Ordering::Acquire);
     let late = case.is_some_and(Case::is_late);
@@ -361,7 +329,7 @@ pub fn on_panic(info: &core::panic::PanicInfo<'_>) -> ! {
         for (saved, value) in LATE_STATE.iter().zip(late_state()) { assert_eq!(saved.load(Ordering::Acquire), value); }
         assert!(crate::command_worker_fixture::boot_guard_intact());
         crate::task::image::assert_headers_unchanged();
-        hprintln!("APP_BOOT_IDENTITIES command=1 rx=2 tx=3 health=4 sender=5 members=62");
+        hprintln!("APP_BOOT_IDENTITIES command=1 rx=2 tx=3 health=4 peer=5 members=62");
         let case = case.unwrap();
         hprintln!("PROTECTED_STARTUP_LATE_REJECT index={} name={} stage=14 live=6 selected=1 published=5 starts=1 feeds=0 tick=0 switches=0 pending=true unchanged=true valid=true", case as u8, case.name());
         hprintln!("PASS MPU case=protected-startup expected-late-rejection={}", case as u8);

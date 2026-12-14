@@ -739,7 +739,7 @@ def main():
     inputs = {}
     for name in ('scripts/lib/reference_backpressure.py','scripts/lib/reference_backpressure_event.py','scripts/test/run_reference_backpressure_tests.py',
         'scripts/lib/reference_resources.py','scripts/lib/app_isolation_image.py','scripts/lib/app_isolation_observation.py',
-        'scripts/lib/timing_calibration.py','scripts/lib/timing_calibration_image.py',
+        'scripts/lib/hil_observation.py','scripts/lib/hil_digest.py',
         'scripts/lib/reference_backpressure_capture.py','scripts/lib/reference_backpressure_hil.py',
         'scripts/test/run_reference_backpressure_hil_tests.py','scripts/test/run_reference_tx_pause_tests.py',
         'scripts/test/soak_default_app.ps1'):

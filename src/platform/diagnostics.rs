@@ -30,12 +30,3 @@ pub fn io_health() -> IoHealthSnapshot {
         uart_rx_errors: stats.rx_errors,
     }
 }
-#[cfg(feature = "mpu-timing")]
-pub(crate) fn timing_checkpoint() { crate::bsp::current::timing_checkpoint(); }
-#[cfg(feature = "mpu-lse-prepared")]
-pub(crate) fn timing_capture_start() { crate::bsp::current::timing_capture_start(); }
-#[cfg(feature = "mpu-lse-prepared")]
-pub(crate) fn timing_witness_clock_valid() -> bool {
-    crate::bsp::current::timing_witness_clock_valid()
-}
-

@@ -47,7 +47,7 @@ fn interrupt_state() -> startup_config::InterruptState {
 fn protected_board_policy_freezes_all_core_priorities_and_stack_rules() {
     let policy = f411_interrupt_policy::POLICY;
     assert_eq!(policy.implemented_bits, 4);
-    assert_eq!(policy.irqs, &[IrqPriority {number:37,priority:0}, IrqPriority {number:38,priority:0}]);
+    assert_eq!(policy.irqs, &[IrqPriority {number:38,priority:0}, IrqPriority {number:6,priority:0x20}]);
     assert_eq!(policy.validate(96, interrupt_state()), Ok(()));
     for field in 0..8 {
         let mut s = interrupt_state();
@@ -77,7 +77,7 @@ fn protected_policy_checks_every_enabled_bank_and_disallows_all_active_irqs() {
     let policy = f411_interrupt_policy::POLICY;
     for count in [64u16,96,128,496] {
         for bank in 0..count.div_ceil(32) {
-            let expected = if bank==1 {(1<<5)|(1<<6)} else {0};
+            let expected = if bank<=1 {1<<6} else {0};
             assert_eq!(policy.validate_bank(count,bank,expected,0),Ok(()));
             for bit in 0..32 {
                 assert_eq!(policy.validate_bank(count,bank,expected^(1<<bit),0),Err(Error::InvalidInterruptState));

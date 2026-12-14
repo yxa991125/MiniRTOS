@@ -109,7 +109,7 @@ pub enum CreateError {
     Capacity,
 }
 
-/// Static F411 migration budget, ordered Sender, command, health, RX, TX.
+/// Static F411 migration budget, ordered reserved, command, health, RX, TX.
 /// Stack reservations include the 32-byte no-access guard.
 pub const F411_DOMAINS: [Domain; 5] = [
     Domain {

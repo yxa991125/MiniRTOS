@@ -9,8 +9,8 @@ from elftools.elf.elffile import ELFFile
 import app_isolation_image as typed
 from app_isolation_observation import expected_sources
 from reference_resources import geometry, number
-from timing_calibration import require, uint
-from timing_calibration_image import sha
+from hil_observation import require, uint
+from hil_digest import sha
 
 PROTOCOL = 'ordinary-reference-first-entry-v2'
 LAYOUT_FILE = 'runs/mpu-n02-guard-init/20261101-v1/layout.json'

@@ -9,7 +9,7 @@ from elftools.dwarf.dwarf_expr import DWARFExprParser
 import app_isolation_image as typed
 from app_isolation_observation import field_type, location_piece
 import reference_backpressure as prerequisite
-from timing_calibration import require, uint
+from hil_observation import require, uint
 
 PROTOCOL = 'reference-backpressure-event-v1'
 INNER = prerequisite.INNER

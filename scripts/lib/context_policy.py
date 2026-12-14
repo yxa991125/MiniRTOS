@@ -1,5 +1,5 @@
 """Independent validation of the F411 boot-policy mutation transcript."""
-from timing_calibration import require
+from hil_observation import require
 
 ADDRESSES = (0xE000ED18,0xE000ED19,0xE000ED1A,0xE000ED20,0xE000ED1F,0xE000ED23,0xE000ED22,
              0xE000ED0C,0xE000ED24,0xE000ED24,0xE000ED24,0xE000ED14,0xE000ED14,0xE000ED14,

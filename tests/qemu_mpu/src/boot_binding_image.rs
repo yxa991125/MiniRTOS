@@ -60,15 +60,15 @@ fn check<T: StaticTask>(role: &str, pid: usize, image: BootImage, domain: Domain
 }
 
 #[inline(never)]
-pub(crate) fn assert_production_bindings(ids: crate::protected_app_config::TaskIds) {
-    let images = crate::protected_boot::images().unwrap();
+pub(crate) fn assert_production_bindings(ids: crate::fixture_policy::TaskIds) {
+    let images = crate::fixture_boot::images().unwrap();
     let pids = ids.as_array();
     let captured = [
-        check("command", pids[0], images[0], super::domain::F411_DOMAINS[1], 1, crate::protected_app::command),
-        check("rx", pids[1], images[1], super::domain::F411_DOMAINS[3], 2, crate::protected_app::rx),
-        check("tx", pids[2], images[2], super::domain::F411_DOMAINS[4], 3, crate::protected_app::tx),
-        check("health", pids[3], images[3], super::domain::F411_DOMAINS[2], 4, crate::protected_app::health),
-        check("sender", pids[4], images[4], super::domain::F411_DOMAINS[0], 5, crate::protected_app::sender),
+        check("command", pids[0], images[0], super::domain::F411_DOMAINS[1], 1, crate::reference_app::command),
+        check("rx", pids[1], images[1], super::domain::F411_DOMAINS[3], 2, crate::reference_app::rx),
+        check("tx", pids[2], images[2], super::domain::F411_DOMAINS[4], 3, crate::reference_app::tx),
+        check("health", pids[3], images[3], super::domain::F411_DOMAINS[2], 4, crate::reference_app::health),
+        check("peer", pids[4], images[4], super::domain::F411_DOMAINS[0], 5, crate::fixture_boot::peer),
     ];
     cortex_m::interrupt::free(|cs| {
         let mut headers = BINDING_HEADERS.borrow(cs).borrow_mut();

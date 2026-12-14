@@ -274,15 +274,3 @@ pub(crate) fn on_bootstrap_svc() {
 pub(crate) fn completed() -> bool {
     PHASE.load(Ordering::Acquire) == 3
 }
-
-#[cfg(feature="mpu-svc-envelope")]
-pub(crate) fn svc_kernel_exclusion()->bool {
-    let (exception,_)=context();
-    if exception!=11 {return false}
-    let phase=PHASE.load(Ordering::Acquire);
-    if phase!=3 {return false}
-    let (group,priority)=unsafe {
-        (((read(0xE000_ED0C)>>8)&7) as u8,(0xE000_ED1F as *const u8).read_volatile())
-    };
-    config::svc_has_kernel_exclusion(phase,exception,group,priority,config::SVC_PRIORITY)
-}

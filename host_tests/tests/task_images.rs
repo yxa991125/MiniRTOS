@@ -3,17 +3,16 @@
 mod app_protocol;
 #[path = "../../src/app_state.rs"]
 mod app_state;
-#[path = "../../src/cnc_gcode.rs"]
-mod cnc_gcode;
-#[path = "../../src/cnc_state.rs"]
-mod cnc_state;
 #[path = "../../src/task/domain.rs"]
 mod domain;
 #[path = "../../src/task/image.rs"]
 mod image;
 
 use app_state::{CommandPrivate, HealthPrivate, RxPrivate, TxPrivate};
-use cnc_state::SenderPrivate;
+// A large, zero-valid state exercises the reserved 32 KiB domain in the five-image tests.
+#[path = "../../tests/qemu_mpu/src/peer_state.rs"]
+mod peer_state;
+use peer_state::PeerPrivate;
 use domain::{Domain, F411_DOMAINS, Region};
 use image::{BootImage, ImageError, ImageLayout, validate_batch};
 
@@ -134,7 +133,7 @@ fn preview_validates_existing_memory_and_empty_batches_before_assignment() {
 #[test]
 fn actual_business_layouts_fit_the_frozen_five_domain_budgets() {
     let layouts = [
-        ImageLayout::for_state::<SenderPrivate>(F411_DOMAINS[0]).unwrap(),
+        ImageLayout::for_state::<PeerPrivate>(F411_DOMAINS[0]).unwrap(),
         ImageLayout::for_state::<CommandPrivate>(F411_DOMAINS[1]).unwrap(),
         ImageLayout::for_state::<HealthPrivate>(F411_DOMAINS[2]).unwrap(),
         ImageLayout::for_state::<RxPrivate>(F411_DOMAINS[3]).unwrap(),
@@ -153,24 +152,21 @@ fn actual_business_layouts_fit_the_frozen_five_domain_budgets() {
         assert!(!layout.state.overlaps(layout.stack));
         assert!(!layout.header.overlaps(layout.state));
     }
-    assert_eq!(cnc_gcode::MAX_GCODE_LINE_LEN, 120);
-    assert_eq!(cnc_gcode::MAX_JOB_LINES, 128);
-    assert_eq!(cnc_gcode::JOB_ARENA_BYTES, 8192);
-    assert!(core::mem::size_of::<SenderPrivate>() > 8192);
+    assert!(core::mem::size_of::<PeerPrivate>() > 8192);
 }
 
 #[test]
 fn const_layout_uses_the_same_header_and_alignment_as_runtime_images() {
     const LAYOUT: Result<ImageLayout, ImageError> =
-        ImageLayout::for_state::<SenderPrivate>(F411_DOMAINS[0]);
+        ImageLayout::for_state::<PeerPrivate>(F411_DOMAINS[0]);
     let layout = LAYOUT.unwrap();
     let described =
-        unsafe { BootImage::zeroed::<SenderPrivate>(F411_DOMAINS[0], 1, entry).unwrap() };
+        unsafe { BootImage::zeroed::<PeerPrivate>(F411_DOMAINS[0], 1, entry).unwrap() };
     assert_eq!(layout, described.layout());
     assert_eq!(layout.header.start, F411_DOMAINS[0].arena.start);
     assert_eq!(layout.header.size, 2 * core::mem::size_of::<usize>());
     assert_eq!(
-        layout.state.start % core::mem::align_of::<SenderPrivate>(),
+        layout.state.start % core::mem::align_of::<PeerPrivate>(),
         0
     );
     let used = layout.state.end().unwrap() - F411_DOMAINS[0].arena.start;
@@ -353,7 +349,7 @@ impl image::StaticTask for TxPrivate {
 impl image::StaticTask for HealthPrivate {
     const ENTRY: fn(&'static mut Self) -> ! = witness::<_, 4>;
 }
-impl image::StaticTask for SenderPrivate {
+impl image::StaticTask for PeerPrivate {
     const ENTRY: fn(&'static mut Self) -> ! = witness::<_, 5>;
 }
 
@@ -364,7 +360,7 @@ fn static_images(domains: [Domain; 5]) -> [BootImage; 5] {
             BootImage::zeroed_static::<RxPrivate>(domains[3], 2).unwrap(),
             BootImage::zeroed_static::<TxPrivate>(domains[4], 3).unwrap(),
             BootImage::zeroed_static::<HealthPrivate>(domains[2], 4).unwrap(),
-            BootImage::zeroed_static::<SenderPrivate>(domains[0], 5).unwrap(),
+            BootImage::zeroed_static::<PeerPrivate>(domains[0], 5).unwrap(),
         ]
     }
 }
@@ -409,10 +405,10 @@ fn static_description_rejects_bad_layout_and_preflight_still_rejects_bad_priorit
     invalid.stack.size = 1;
     assert!(matches!(unsafe { BootImage::zeroed_static::<RxPrivate>(invalid, 2) },
         Err(ImageError::InvalidDomain)));
-    assert!(matches!(unsafe { BootImage::zeroed_static::<SenderPrivate>(domains[3], 2) },
+    assert!(matches!(unsafe { BootImage::zeroed_static::<PeerPrivate>(domains[3], 2) },
         Err(ImageError::StateCapacity)));
     let mut images = static_images(domains);
-    images[4] = unsafe { BootImage::zeroed_static::<SenderPrivate>(domains[0], 8).unwrap() };
+    images[4] = unsafe { BootImage::zeroed_static::<PeerPrivate>(domains[0], 8).unwrap() };
     let ram = Region { start: domains[0].arena.start, size: USER.size };
     assert_eq!(validate_batch(&images, 5, 8, ram, HOST_CODE, &[]), Err(ImageError::InvalidPriority));
     // Merely describing a batch or rejecting it must not zero any domain RAM.
@@ -448,7 +444,7 @@ fn initialized_trampolines_enter_the_typed_worker_with_its_own_state() {
             BootImage::zeroed::<RxPrivate>(domains[3], 2, witness::<_, 2>).unwrap(),
             BootImage::zeroed::<TxPrivate>(domains[4], 3, witness::<_, 3>).unwrap(),
             BootImage::zeroed::<HealthPrivate>(domains[2], 4, witness::<_, 4>).unwrap(),
-            BootImage::zeroed::<SenderPrivate>(domains[0], 5, witness::<_, 5>).unwrap(),
+            BootImage::zeroed::<PeerPrivate>(domains[0], 5, witness::<_, 5>).unwrap(),
         ]
     };
     let ram = Region { start: domains[0].arena.start, size: USER.size };
@@ -486,10 +482,10 @@ fn real_states_initialize_in_place_without_touching_other_domains_or_msp() {
         domain
     });
     // Every field in these stored states is an integer, byte array or bool,
-    // recursively including LineAssembler, JobStore and SenderCore.
+    // recursively including LineAssembler.
     let images = unsafe {
         [
-            BootImage::zeroed::<SenderPrivate>(domains[0], 1, entry).unwrap(),
+            BootImage::zeroed::<PeerPrivate>(domains[0], 1, entry).unwrap(),
             BootImage::zeroed::<CommandPrivate>(domains[1], 2, entry).unwrap(),
             BootImage::zeroed::<HealthPrivate>(domains[2], 3, entry).unwrap(),
             BootImage::zeroed::<RxPrivate>(domains[3], 4, entry).unwrap(),
@@ -528,19 +524,15 @@ fn real_states_initialize_in_place_without_touching_other_domains_or_msp() {
             .iter().all(|&v| v == 0xDD));
         assert!(ram.0[layout.stack.start - start..end].iter().all(|&v| v == 0));
     }
-    let sender = unsafe { &mut *(images[0].layout().state.start as *mut SenderPrivate) };
-    assert!(!sender.runtime_online && sender.transport_code == 0 && sender.bridge_sequence == 0);
-    assert_eq!(sender.core.state(), cnc_state::SenderState::Disconnected);
-    assert_eq!(sender.job.job_lines, 0);
-    assert!(sender.job.push_line(b"G1X1").is_ok());
-    let mut line = [0; 120];
-    assert_eq!(sender.job.copy_line(0, &mut line), Some(4));
-    assert_eq!(&line[..4], b"G1X1");
+    let peer = unsafe { &mut *(images[0].layout().state.start as *mut PeerPrivate) };
+    assert_eq!(peer.sequence, 0);
+    assert!(peer.bytes.iter().all(|&b| b == 0));
+    peer.bytes[..4].copy_from_slice(b"test");
     let rx = unsafe { &mut *(images[3].layout().state.start as *mut RxPrivate) };
     assert!(!rx.assembler.has_partial_line());
     let _ = rx.assembler.push_byte(b'P');
     assert!(rx.assembler.has_partial_line());
-    assert_eq!(sender.job.job_lines, 1);
+    assert_eq!(&peer.bytes[..4], b"test");
     assert!(ram.0[USER.size..].iter().all(|&v| v == 0xDD));
 }
 
@@ -585,36 +577,4 @@ fn initialization_preserves_an_internal_guard_and_clears_the_tail_after_the_stac
     let tail = unsafe { core::slice::from_raw_parts(image.layout().stack.start as *const u8,
         end - image.layout().stack.start) };
     assert!(tail.iter().all(|&v| v == 0));
-}
-
-#[test]
-fn sender_job_and_inflight_algorithms_keep_capacity_and_accounting() {
-    let mut sender = SenderPrivate::new();
-    for _ in 0..cnc_gcode::MAX_JOB_LINES {
-        sender.job.push_line(b"G1").unwrap();
-    }
-    assert_eq!(
-        sender.job.push_line(b"G1"),
-        Err(cnc_state::SenderCommandError::JobFull)
-    );
-    sender.job.clear();
-    for _ in 0..68 {
-        sender.job.push_line(&[b'X'; 120]).unwrap();
-    }
-    sender.job.push_line(&[b'X'; 32]).unwrap();
-    assert_eq!(sender.job.arena_used, 8192);
-    assert_eq!(
-        sender.job.push_line(b"X"),
-        Err(cnc_state::SenderCommandError::JobArenaFull)
-    );
-    for index in 0..32 {
-        sender.core.push_inflight(index, 3);
-    }
-    assert_eq!(sender.core.inflight_total_bytes, 96);
-    for index in 0..32 {
-        assert_eq!(sender.core.pop_inflight(), Some(index));
-    }
-    assert_eq!(sender.core.pop_inflight(), None);
-    assert_eq!(sender.core.inflight_total_bytes, 0);
-    assert_eq!(sender.core.acked_lines, 32);
 }

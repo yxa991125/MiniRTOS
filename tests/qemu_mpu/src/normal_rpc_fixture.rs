@@ -1,6 +1,6 @@
 //! Normal grants, real copied RPC payloads, and deferred short-buffer recovery.
 use crate::{normal_rpc_cases::{Case,COUNT,GROUPS},normal_abi_cases::ROLES,
-    protected_app_config::*,task::{domain::{Domain,Region,F411_DOMAINS},protection as gate,
+    fixture_policy::*,task::{domain::{Domain,Region,F411_DOMAINS},protection as gate,
         diagnostics::{TraceEvent,TraceEventKind},rpc::{RequestId,RpcRequest},scheduler,
         syscall_abi::{self as abi,Reply},user_buffer,wait::Wait}};
 use core::cell::RefCell;

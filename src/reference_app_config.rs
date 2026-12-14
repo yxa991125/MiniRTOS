@@ -1,4 +1,4 @@
-//! CNC-independent reference manifest; publication remains a trusted boot step.
+//! Protected reference manifest; publication remains a trusted boot step.
 #![forbid(unsafe_code)]
 
 use crate::kernel::{
@@ -61,7 +61,7 @@ impl TaskIds {
     }
 }
 
-// Slots 2, 6 and 7 stay undefined, not aliases for the removed CNC resources.
+// Slots 2, 6 and 7 stay undefined, not aliases for other resources.
 pub(crate) const CHANNELS: [ChannelSpec; 5] = [
     ChannelSpec {
         slot: 5,

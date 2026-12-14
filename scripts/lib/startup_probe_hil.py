@@ -9,8 +9,8 @@ from uuid import uuid4
 import app_isolation_hil as shared
 import startup_probe as observe
 import startup_probe_image as image
-import timing_calibration as clock
-import timing_hil as common
+import hil_observation as clock
+import hil_common as common
 
 ROOT = common.ROOT
 

@@ -11,7 +11,6 @@ param(
     [int]$RamKB = 20,
     [string]$ProbeProtocol = 'swd',
     [switch]$SupportsBench,
-    [switch]$SupportsUartProbe,
     [switch]$RegisterInBoardProfiles,
     [switch]$Force,
     [switch]$DryRun
@@ -225,7 +224,8 @@ if ($RegisterInBoardProfiles) {
         probe_protocol = $ProbeProtocol
         supports = [ordered]@{
             bench = [bool]$SupportsBench
-            uart_probe = [bool]$SupportsUartProbe
+            protected_reference = $false
+            protected_bench = $false
         }
     }
 

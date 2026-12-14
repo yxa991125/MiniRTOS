@@ -6,7 +6,7 @@ fn boundary_modules_bind_production_implementations_without_a_second_kernel() {
         let name=line.strip_suffix(';').expect("single-line task module declaration");
         if name=="scheduler" {
             assert_eq!(overlay.matches("include!(\"../../../../src/task/scheduler.rs\")").count(),1);
-        } else if name!="probe" {
+        } else {
             assert!(overlay.contains(&format!("#[path = \"../../../../src/task/{name}.rs\"]")),"missing {name}");
         }
     }
@@ -23,7 +23,8 @@ fn boundary_modules_bind_production_implementations_without_a_second_kernel() {
 fn privileged_test_bindings_require_the_dedicated_build_cfg_and_wrap() {
     let main=include_str!("../../tests/fixtures/app_isolation_probe/src/main.rs");
     let build=include_str!("../../tests/fixtures/app_isolation_probe/build.rs");
-    assert!(build.contains("if reference && variant >= 65"));
+    let reference = build.find(r#"assert!(env::var_os("CARGO_FEATURE_MPU_REFERENCE").is_some())"#).unwrap();
+    assert!(reference < build.find("if variant >= 65").unwrap());
     assert!(build.contains("--wrap=__cortexos_validate_bootstrap"));
     for path in ["task_boundary.rs","sync_boundary.rs","log_boundary.rs"] {
         let at=main.find(path).unwrap();

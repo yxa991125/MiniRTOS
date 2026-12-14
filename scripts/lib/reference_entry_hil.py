@@ -6,8 +6,8 @@ from pathlib import Path
 from uuid import uuid4
 
 import reference_entry as entry
-import timing_hil as common
-from timing_calibration import require
+import hil_common as common
+from hil_observation import require
 
 
 class Backend(common.Backend):

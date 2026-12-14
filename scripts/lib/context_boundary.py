@@ -2,7 +2,7 @@
 import re
 import app_isolation_observation as base
 from context_boundary_image import STATE, FRAME, PREFIX, SENTINEL
-from timing_calibration import require
+from hil_observation import require
 
 PROTOCOL = 'f411-pendsv-boundary-v2'
 

@@ -7,7 +7,7 @@ use core::{cell::RefCell,sync::atomic::{AtomicU32,Ordering}};
 use cortex_m::interrupt::{Mutex,free};
 use cortex_m_semihosting::hprintln;
 const APP: crate::task::service_policy::Handle = crate::task::service_policy::Handle::from_raw(0xC001_0300);
-const CNC: crate::task::service_policy::Handle = crate::task::service_policy::Handle::from_raw(0xC001_0301);
+const AUX: crate::task::service_policy::Handle = crate::task::service_policy::Handle::from_raw(0xC001_0301);
 const CLOCK: crate::task::service_policy::Handle = crate::task::service_policy::Handle::from_raw(0xC001_0702);
 const UNKNOWN: u32 = u32::MAX;
 fn phase_index(ordinal:usize)->usize {
@@ -177,7 +177,7 @@ pub fn after_irq(now:u32) {
         });
     }
 }
-fn command(byte:u8) {gate::uart_write(CNC,&[byte],Wait::Poll).unwrap();}
+fn command(byte:u8) {gate::uart_write(AUX,&[byte],Wait::Poll).unwrap();}
 pub fn run(state:&mut CommandPrivate) {
     command(0x70); gate::clock_sleep(CLOCK,2).unwrap();
     #[cfg(cortexos_case="uart-wrap")]

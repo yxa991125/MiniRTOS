@@ -11,7 +11,7 @@ import reference_backpressure_hil as base
 import reference_cts as c
 import reference_cts_transaction as transaction
 import reference_resource_hil as resources_hil
-import timing_hil as common
+import hil_common as common
 
 ROOT = common.ROOT
 require = c.require

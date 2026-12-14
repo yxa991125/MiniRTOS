@@ -9,15 +9,15 @@ from elftools.elf.elffile import ELFFile
 from elftools.dwarf.dwarf_expr import DWARFExprParser
 import app_isolation_image as image
 import app_isolation_observation as objects
-from timing_calibration import require
-from timing_calibration_image import sha
+from hil_observation import require
+from hil_digest import sha
 
 CASES=('normal','late-primask','late-faultmask','late-basepri','late-svc','late-counter','late-interrupt','late-reload','late-source','late-irq')
 REASONS=(0,1,1,1,2,3,3,4,4,5)
 
 def expected_sources(root):
     names={'Cargo.toml','Cargo.lock','build.rs','.cargo/config.toml','scripts/config/board_profiles.json',
-        'scripts/lib/board_profiles.ps1','scripts/build/build_board.ps1','scripts/lib/mpu_layout_report.ps1',
+        'scripts/lib/board_profiles.ps1','scripts/build/build_board.ps1',
         'scripts/lib/stack_audit.py','scripts/lib/stack_audit_requirements.txt','scripts/lib/firmware_identity.ps1'}
     for directory in ('src','tests/fixtures/startup_probe'):
         names.update(p.relative_to(root).as_posix() for p in (root/directory).rglob('*') if p.is_file())
@@ -116,7 +116,7 @@ def prepare(meta_path,root):
     elf=path.parent/'CortexOS.elf';data=elf.read_bytes();require(sha(data)==meta['firmware_sha256'],'ELF hash mismatch')
     inputs[elf.relative_to(root).as_posix()]=sha(data);inspection=audit(data,CASES.index(meta['startup_case'])+1)
     for name in ('scripts/lib/context_save_gate.py','scripts/lib/startup_probe_image.py','scripts/lib/startup_probe.py','scripts/lib/app_isolation_image.py',
-                 'scripts/lib/app_isolation_observation.py','scripts/lib/timing_calibration.py'):
+                 'scripts/lib/app_isolation_observation.py','scripts/lib/hil_observation.py'):
         inputs[name]=sha((root/name).read_bytes())
     return dict(schema=1,fixture_protocol='f411-startup-commit-v1',inspection=inspection,profile=meta['profile'],
         firmware_sha256=sha(data),inputs=inputs,hardware_access=False,complete_goal=False)

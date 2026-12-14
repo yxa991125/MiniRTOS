@@ -61,7 +61,8 @@ pub(super) fn probe_idle_irq_preserves() -> bool {
         let before = (WAITS.borrow(cs).borrow().stats(), WAITS.borrow(cs).borrow().pending_count());
         cortex_m::peripheral::SCB::set_pendsv();
         on_irq(UartRole::AppUart);
-        on_irq(UartRole::CncUart);
+        #[cfg(not(feature = "board-f411-nucleo"))]
+        on_irq(UartRole::AuxUart);
         before == (WAITS.borrow(cs).borrow().stats(), WAITS.borrow(cs).borrow().pending_count())
             && cortex_m::peripheral::SCB::is_pendsv_pending()
     })
@@ -95,7 +96,8 @@ pub(super) fn probe_tx_ready_waiting() -> bool {
 fn role(port: Port) -> UartRole {
     match port {
         Port::App => UartRole::AppUart,
-        Port::Cnc => UartRole::CncUart,
+        #[cfg(all(cortexos_uart_fixture, not(feature = "board-f411-nucleo")))]
+        Port::Aux => UartRole::AuxUart,
     }
 }
 fn key(slot: usize, action: Action) -> WaitKey {
@@ -202,8 +204,6 @@ fn pump(
     let priorities = scheduler::task_priorities_in(cs);
     for kind in [WaitKind::UartRx, WaitKind::UartTx] {
         for _ in 0..scheduler::MAX_TASKS {
-            #[cfg(feature = "mpu-svc-stages")]
-            cortexos_timing_runtime::stages::work(2);
             let key = WaitKey { object: slot, kind };
             let Some(ticket) = waits.select(key, now, &priorities) else {
                 break;
@@ -265,7 +265,8 @@ pub(super) fn on_irq(role: UartRole) {
 fn on_irq_in(cs: &CriticalSection, role: UartRole) {
     let port = match role {
         UartRole::AppUart => Port::App,
-        UartRole::CncUart => Port::Cnc,
+        #[cfg(all(cortexos_uart_fixture, not(feature = "board-f411-nucleo")))]
+        UartRole::AuxUart => Port::Aux,
         _ => return,
     };
     // No UART owner means there is no condition to grant here. SysTick still

@@ -16,7 +16,7 @@ pub fn normal_calls()->[u32;4]{free(|cs|*NORMAL_CALLS.borrow(cs).borrow())}
 pub enum UartRole {
     BootConsole,
     AppUart,
-    CncUart,
+    AuxUart,
 }
 #[derive(Clone, Copy, Default)]
 pub struct UartStats {
@@ -63,7 +63,7 @@ static PORTS: Mutex<RefCell<[Port; 2]>> = Mutex::new(RefCell::new([const { Port:
 fn index(role: UartRole) -> usize {
     match role {
         UartRole::AppUart => 0,
-        UartRole::CncUart => 1,
+        UartRole::AuxUart => 1,
         _ => panic!("boot console is not a service"),
     }
 }
@@ -85,7 +85,7 @@ pub mod kernel {
         free(|cs| {
             let mut ports = PORTS.borrow(cs).borrow_mut();
             let rx = &mut ports[index(role)].rx;
-            if matches!(role, UartRole::CncUart) {
+            if matches!(role, UartRole::AuxUart) {
                 let mut n = 0;
                 for byte in out { let Some(value) = rx.pop_raw() else { break; }; *byte = value; n += 1; }
                 return Ok(n);
@@ -101,10 +101,6 @@ pub mod kernel {
             let p = &mut ports[index(role)];
             p.claimed && p.tx.push_exact(bytes).is_ok()
         });
-        #[cfg(all(cortexos_case = "protected-startup", not(any(feature = "joint-load",feature="timing-hooks"))))]
-        if committed && matches!(role, UartRole::AppUart) {
-            crate::output_fairness_fixture::committed(bytes);
-        }
         #[cfg(feature="reference-pressure")]
         if committed&&matches!(role,UartRole::AppUart){crate::reference_pressure_fixture::committed(bytes);}
         committed
@@ -148,12 +144,6 @@ pub fn claimed_mask() -> u32 {
 pub(super) fn control() -> Option<u8> {
     free(|cs| PORTS.borrow(cs).borrow_mut()[1].tx.pop())
 }
-pub(super) fn sender_transmit_cnc()->Option<u8>{
-    free(|cs|{
-        let mut ports=PORTS.borrow(cs).borrow_mut();let p=&mut ports[1];
-        let b=p.tx.pop()?;p.tx_bytes+=1;p.sum+=b as u32;Some(b)
-    })
-}
 pub(super) fn receive(bytes: &[u8]) {
     free(|cs| {
         let mut ports = PORTS.borrow(cs).borrow_mut();
@@ -190,8 +180,6 @@ pub(super) fn transmit() {
             crate::reference_fixture::observe_byte(b);
             #[cfg(cortexos_case = "tx-worker")]
             if crate::task::probe::CASE=="tx-worker" {crate::tx_worker_fixture::observe_byte(b);}
-            #[cfg(cortexos_case = "sender-worker")]
-            if crate::task::probe::CASE=="sender-worker" {crate::sender_worker_fixture::observe_byte(b);}
             self.sum += b as u32;
             true
         }

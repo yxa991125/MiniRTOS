@@ -129,8 +129,6 @@ pub(super) fn read(
     let len = match kind {
         0 => health::HEALTH_BYTES,
         1 => health::TRACE_BYTES,
-        #[cfg(feature = "mpu-lse-prepared")]
-        2 => crate::timing_window_witness::WIRE_BYTES,
         _ => return Err(Error::new(ErrorCode::InvalidArgument)),
     };
     user_buffer::validate(
@@ -190,19 +188,8 @@ pub(super) fn read(
             output(address, &bytes, domain, live)?;
             Ok(bytes.len() as u32)
         }
-        #[cfg(feature = "mpu-lse-prepared")]
-        2 => window_read(address, domain, live),
         _ => Err(Error::new(ErrorCode::InvalidArgument)),
     })
-}
-#[cfg(feature = "mpu-lse-prepared")]
-#[inline(never)]
-fn window_read(address: usize, domain: Domain, live: Region) -> Result<u32, Error> {
-    let words = cortexos_timing_runtime::window_observation(
-        platform::diagnostics::timing_witness_clock_valid());
-    let bytes = health::encode::<{ crate::timing_window_witness::WIRE_BYTES }>(&words);
-    output(address, &bytes, domain, live)?;
-    Ok(bytes.len() as u32)
 }
 pub(super) fn task(
     slot: usize,

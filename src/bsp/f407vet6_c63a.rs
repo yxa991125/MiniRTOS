@@ -28,7 +28,6 @@ impl BoardContext {
         #[cfg(not(feature = "bench"))]
         {
             uart::init_app_uart();
-            uart::init_cnc_uart();
             controls::init_hardware();
         }
         watchdog::reset_state();
@@ -407,7 +406,6 @@ pub mod uart {
     const TX_DRAIN_BURST_BYTES: usize = 64;
 
     static APP_UART_READY: AtomicBool = AtomicBool::new(false);
-    static CNC_UART_READY: AtomicBool = AtomicBool::new(false);
     static APP_RX_RING: SyncRingBuf<RX_BUF_SIZE> = SyncRingBuf::new();
     static APP_TX_RING: SyncRingBuf<TX_BUF_SIZE> = SyncRingBuf::new();
     static APP_RX_EVENT: Event<1> = Event::new();
@@ -430,7 +428,7 @@ pub mod uart {
     fn port_from_role(role: UartRole) -> Option<Port> {
         match role {
             UartRole::AppUart => Some(Port::App),
-            UartRole::BootConsole | UartRole::CncUart => None,
+            UartRole::BootConsole => None,
         }
     }
 
@@ -509,12 +507,6 @@ pub mod uart {
         APP_UART_READY.store(true, Ordering::Release);
     }
 
-    pub fn init_cnc_uart() {
-        // The current C63A bring-up maps only UART4. CNC transport stays disabled
-        // until a second physical UART/USB-host path is assigned in the board profile.
-        CNC_UART_READY.store(false, Ordering::Release);
-    }
-
     fn recover_port() {
         free(|_| unsafe {
             let _ = sr(APP_UART_BASE).read_volatile();
@@ -564,7 +556,6 @@ pub mod uart {
     pub fn is_ready(role: UartRole) -> bool {
         match role {
             UartRole::AppUart => APP_UART_READY.load(Ordering::Acquire),
-            UartRole::CncUart => CNC_UART_READY.load(Ordering::Acquire),
             UartRole::BootConsole => false,
         }
     }

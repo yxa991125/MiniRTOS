@@ -57,28 +57,29 @@ function Read-FirmwareIdentity {
     if ($word[0] -ne 0x43584944 -or $word[1] -ne 1 -or $word[2] -ne 32 -or $word[7] -ne 0) {
         throw 'Unknown or malformed firmware identity schema'
     }
-    $boards=@('','f411-nucleo','f407vet6-c63a','f303vct6-generic','f103c8-bluepill','f103rct6-generic')
-    $modes=@('','app','bench','uart-probe','mpu-probe','mpu-layout','mpu-entry-layout','protected-app','protected-app-timing','timing-probe','app-isolation-probe','protected-reference','protected-reference-rx-latency','protected-reference-timing','reference-fault-probe','context-probe','startup-probe','uart-deadline-probe','queue-cost-probe','protected-bench')
-    $expectedFlags=@(0,1,1,1,7,14,14,3,7,5,7,3,7,7,7,7,7,7,7,7)
-    $cases=@('','core','kernel','cross-domain','peripheral','guard','execute','stale-region','rpc','sender')
-    $timingCases=@('','wfi','stopped','prescaler','sleep-gate','reference-capture','lse-capture')
-    $limits=@(0,512KB,1MB,256KB,64KB,256KB)
-    $board=$word[3]; $role=$word[4]; $variant=$word[5]
-    if ($board -lt 1 -or $board -gt 5 -or $role -lt 1 -or $role -gt 19) { throw 'Unknown firmware identity board or mode' }
-    if ($word[6] -ne $expectedFlags[$role] -or (($role -eq 2 -or $role -ge 4) -and $board -ne 1) -or
-        ($role -eq 3 -and $board -eq 1) -or
-        $(if($role -eq 4){$variant -lt 1 -or $variant -gt 9}elseif($role -eq 9){$variant -lt 1 -or $variant -gt 6}elseif($role -eq 10){$variant -lt 1 -or $variant -gt 30}elseif($role -eq 14){$variant -lt 1 -or $variant -gt 69}elseif($role -eq 15){$variant -lt 1 -or $variant -gt 10}elseif($role -eq 16){$variant -lt 1 -or $variant -gt 10}elseif($role -eq 17){$variant -lt 1 -or $variant -gt 12}elseif($role -eq 18){$variant -lt 1 -or $variant -gt 3}else{$variant -ne 0}) -or
+    $boards=@('','f411-nucleo','f407vet6-c63a')
+    $limits=@(0,512KB,1MB)
+    $modes=@{1='app';2='bench';11='protected-reference';14='reference-fault-probe';
+        15='context-probe';16='startup-probe';17='uart-deadline-probe';19='protected-bench'}
+    $expectedFlags=@{1=1;2=1;11=3;14=7;15=7;16=7;17=7;19=7}
+    $variants=@{14=69;15=10;16=10;17=12}
+    $board=$word[3]; $role=[long]$word[4]; $variant=$word[5]
+    if ($board -lt 1 -or $board -gt 2 -or $role -gt 19 -or !$modes.ContainsKey([int]$role)) {
+        throw 'Unknown firmware identity board or mode'
+    }
+    $role=[int]$role
+    $badVariant = if ($variants.ContainsKey($role)) {
+        $variant -lt 1 -or $variant -gt $variants[$role]
+    } else { $variant -ne 0 }
+    if ($word[6] -ne $expectedFlags[$role] -or ($role -ne 1 -and $board -ne 1) -or $badVariant -or
         $address -lt 0x08000000 -or $address+32 -gt 0x08000000L+$limits[$board]) {
         throw 'Inconsistent firmware identity configuration'
     }
     $identity=[pscustomobject]@{schema=1;board=$boards[$board];mode=$modes[$role];
-        mpu_case=$(if($role -eq 4){$cases[$variant]}else{$null});
+        mpu_case=$null;
         runnable=($word[6] -band 1) -ne 0;hardware_protection_requested=($word[6] -band 2) -ne 0;
         dedicated_fixture=($word[6] -band 4) -ne 0;link_only=($word[6] -band 8) -ne 0;
         address=$address;bytes=32;authenticated=$false}
-    if($role -eq 9){
-        Add-Member -InputObject $identity -MemberType NoteProperty -Name timing_case -Value $timingCases[$variant]
-    }
     if($role -eq 15){
         Add-Member -InputObject $identity -MemberType NoteProperty -Name context_case -Value @('','fp-context','fp-denied','fp-revoked','irq-policy','irq-basic-aligned','irq-basic-padded','irq-fp-aligned','irq-fp-padded','pendsv-legal','pendsv-outside-stack')[$variant]
     }
@@ -88,20 +89,15 @@ function Read-FirmwareIdentity {
     if($role -eq 17){
         Add-Member -InputObject $identity -MemberType NoteProperty -Name uart_deadline_case -Value @('','read-before','read-at','read-after','write-before','write-at','write-after','rx-ready-before','rx-ready-at','rx-ready-after','tx-ready-before','tx-ready-at','tx-ready-after')[$variant]
     }
-    if($role -eq 18){
-        Add-Member -InputObject $identity -MemberType NoteProperty -Name queue_cost_variant -Value @('','coarse','fine','control')[$variant]
-    }
-    if($role -in @(10,14)){
-        $actors=@('command','rx','tx','health','sender')
+    if($role -eq 14){
+        $actors=@('command','rx','tx','health')
         $faults=@('peer-read','peer-write','kernel','peripheral','guard','execute','stale-addresses','guard-stack','table-held','logger-held','uart-disabled')
-        $selection=if($role -eq 14){($variant-1)%24}else{$variant-1}
+        $selection=($variant-1)%24
         $actor=[int][Math]::Floor($selection/6);$fault=($variant-1)%6
-        if($role -eq 14 -and $variant -ge 49){$selection=($variant-49)%8;$actor=[int][Math]::Floor($selection/2);$fault=6+$selection%2}
-        if($role -eq 14 -and $variant -ge 65){$actor=0;$fault=8+$(if($variant -ge 68){$variant-68}else{$variant-65})}
+        if($variant -ge 49){$selection=($variant-49)%8;$actor=[int][Math]::Floor($selection/2);$fault=6+$selection%2}
+        if($variant -ge 65){$actor=0;$fault=8+$(if($variant -ge 68){$variant-68}else{$variant-65})}
         Add-Member -InputObject $identity -MemberType NoteProperty -Name app_actor -Value $actors[$actor]
         Add-Member -InputObject $identity -MemberType NoteProperty -Name fault_case -Value $faults[$fault]
-    }
-    if($role -eq 14){
         Add-Member -InputObject $identity -MemberType NoteProperty -Name watchdog_policy -Value $(if(($variant -gt 24 -and $variant -le 48) -or ($variant -ge 57 -and $variant -le 64) -or $variant -ge 68){'enabled'}else{'disabled'})
     }
     return $identity
@@ -109,12 +105,9 @@ function Read-FirmwareIdentity {
 
 function Assert-FirmwareIdentity {
     param([Parameter(Mandatory=$true)]$Identity,[Parameter(Mandatory=$true)][string]$Board,
-        [string]$Mode,[string]$MpuCase,[string]$TimingCase,[string]$AppActor,[string]$FaultCase,[string]$WatchdogPolicy,[string]$ContextCase,[string]$StartupCase,[string]$UartDeadlineCase,[switch]$ForFlash)
+        [string]$Mode,[string]$AppActor,[string]$FaultCase,[string]$WatchdogPolicy,[string]$ContextCase,[string]$StartupCase,[string]$UartDeadlineCase,[switch]$ForFlash)
     if ($Identity.board -ne $Board) { throw 'Firmware identity board does not match selected board' }
     if ($Mode -and $Identity.mode -ne $Mode) { throw 'Firmware identity mode does not match build mode' }
-    if ($MpuCase -and $Identity.mpu_case -ne $MpuCase) { throw 'Firmware identity probe case does not match build case' }
-    if ($TimingCase -and ($Identity.PSObject.Properties.Name -notcontains 'timing_case' -or
-        $Identity.timing_case -ne $TimingCase)) { throw 'Firmware identity timing case does not match build case' }
     if ($AppActor -and ($Identity.PSObject.Properties.Name -notcontains 'app_actor' -or
         $Identity.app_actor -ne $AppActor)) { throw 'Firmware identity app actor does not match build actor' }
     if ($FaultCase -and ($Identity.PSObject.Properties.Name -notcontains 'fault_case' -or

@@ -10,8 +10,8 @@ import app_isolation_image as typed
 from app_isolation_observation import field_type, location_piece
 from reference_backpressure import INNER
 from reference_backpressure_event import variants
-from timing_calibration import require
-from timing_calibration_image import sha
+from hil_observation import require
+from hil_digest import sha
 
 ELF_SHA256 = '43E00BF47343C68BD7D28A03CD3D5F05D4FCEF720B29F7790AE436EFF36E4159'
 ELF_HASHES = frozenset((ELF_SHA256,

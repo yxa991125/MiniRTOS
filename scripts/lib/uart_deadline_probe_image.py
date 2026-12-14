@@ -8,15 +8,15 @@ from capstone.arm import ARM_OP_IMM
 from elftools.elf.elffile import ELFFile
 import app_isolation_image as image
 import app_isolation_observation as objects
-from timing_calibration import require
-from timing_calibration_image import sha
+from hil_observation import require
+from hil_digest import sha
 
 CASES = ('read-before', 'read-at', 'read-after', 'write-before', 'write-at', 'write-after',
          'rx-ready-before', 'rx-ready-at', 'rx-ready-after', 'tx-ready-before', 'tx-ready-at', 'tx-ready-after')
 
 def expected_sources(root):
     names = {'Cargo.toml', 'Cargo.lock', 'build.rs', '.cargo/config.toml', 'scripts/config/board_profiles.json',
-             'scripts/lib/board_profiles.ps1', 'scripts/build/build_board.ps1', 'scripts/lib/mpu_layout_report.ps1',
+             'scripts/lib/board_profiles.ps1', 'scripts/build/build_board.ps1',
              'scripts/lib/stack_audit.py', 'scripts/lib/stack_audit_requirements.txt', 'scripts/lib/firmware_identity.ps1',
              'tests/qemu_mpu/src/uart_deadline_case.rs'}
     for directory in ('src', 'tests/fixtures/uart_deadline_probe'):
@@ -134,7 +134,7 @@ def prepare(meta_path, root):
     inputs[elf.relative_to(root).as_posix()] = sha(data)
     for name in ('scripts/lib/context_save_gate.py','scripts/lib/uart_deadline_probe_image.py',
                  'scripts/lib/app_isolation_image.py','scripts/lib/app_isolation_observation.py',
-                 'scripts/lib/timing_calibration.py'):
+                 'scripts/lib/hil_observation.py'):
         inputs[name] = sha((root/name).read_bytes())
     return dict(schema=1, fixture_protocol='f411-uart-deadline-v1', profile=meta['profile'],
                 inspection=audit(data, CASES.index(meta['uart_deadline_case']) + 1),

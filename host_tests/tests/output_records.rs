@@ -59,25 +59,6 @@ fn empty_small_and_multibyte_records_are_bounded_by_bytes() {
     );
 }
 
-#[test]
-fn bridge_wire_text_keeps_sequence_hex_and_lf_without_line_injection() {
-    let mut bytes = [0; 512];
-    assert_eq!(
-        bridge_line(&mut bytes, u32::MAX, b"G1 X10").unwrap(),
-        b"CNCOUT LINE 4294967295 G1 X10\n"
-    );
-    assert_eq!(
-        bridge_realtime(&mut bytes, 7, 0x8a).unwrap(),
-        b"CNCOUT RT 7 8A\n"
-    );
-    for bad in [b"a\nb".as_slice(), b"a\rb", &[0xff]] {
-        assert_eq!(
-            bridge_line(&mut bytes, 1, bad),
-            Err(RecordError::InvalidText)
-        );
-    }
-}
-
 #[derive(Default)]
 struct Io {
     reliable: VecDeque<Vec<u8>>,

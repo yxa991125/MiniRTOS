@@ -11,9 +11,9 @@ from uuid import uuid4
 
 from elftools.elf.elffile import ELFFile
 import app_isolation_image as layout
-import timing_calibration as clock
-import timing_calibration_image as image
-import timing_hil as common
+import hil_observation as clock
+import hil_digest as image
+import hil_common as common
 
 ROOT = common.ROOT
 FAILURE_SHA = "FDFFF8F6BFFB95F6F3B321DE03D040FEF2126A371D6CDD568AC5ABAC4F0F4F27"
@@ -255,16 +255,12 @@ def main():
     parser.add_argument("--confirmed-f411", action="store_true")
     parser.add_argument("--motion-disconnected", action="store_true")
     parser.add_argument("--rx-errors", action="store_true")
-    parser.add_argument("--rx-latency", action="store_true")
     args = parser.parse_args()
-    if args.rx_latency and (args.rx_errors or args.failure_evidence) or not args.rx_latency and not args.failure_evidence:
-        parser.error("rx-latency is exclusive; other reference modes require failure-evidence")
     run = ROOT / "runs/mpu-reference-diagnostic" / (datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid4().hex[:6])
     run.mkdir(parents=True)
-    if args.rx_latency:
-        import reference_latency_diagnostic as latency
-        backend = latency.Backend(args, run)
-    elif args.rx_errors:
+    if not args.failure_evidence:
+        parser.error("reference modes require failure-evidence")
+    if args.rx_errors:
         import reference_rx_diagnostic as rx_errors
         import reference_burst_rx_diagnostic as burst_errors
         if burst_errors.selected(args.failure_evidence):
@@ -272,7 +268,7 @@ def main():
         backend = rx_errors.Backend(args, run)
     else:
         backend = Backend(args, run)
-    result = dict(status="incomplete", protocol="reference-rx-latency-read-v1" if args.rx_latency else "reference-rx-errors-read-v1" if args.rx_errors else "reference-failure-read-v1", runtime_image_attested=False,
+    result = dict(status="incomplete", protocol="reference-rx-errors-read-v1" if args.rx_errors else "reference-failure-read-v1", runtime_image_attested=False,
                   root_cause_proved=False, isolation_verified=False, timing_verified=False, complete_goal=False)
     code = 1
     try:

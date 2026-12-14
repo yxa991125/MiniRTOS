@@ -72,13 +72,22 @@ class AnalyzeTcbProfileTest(unittest.TestCase):
     def test_unsafe_and_feature_scanners_on_repo(self) -> None:
         repo = Path(__file__).resolve().parents[2]
         u = scan_unsafe(repo / "src")
-        self.assertGreater(u["totals"]["rs_files"], 100)
-        self.assertGreater(u["totals"]["forbid_unsafe_files"], 60)
-        self.assertGreater(u["totals"]["unsafe_constructs"], 200)
+        sources = list((repo / "src").rglob("*.rs"))
+        self.assertEqual(u["totals"]["rs_files"], len(sources))
+        self.assertEqual(u["totals"]["forbid_unsafe_files"], sum(
+            "#![forbid(unsafe_code)]" in path.read_text(encoding="utf-8") for path in sources
+        ))
+        self.assertEqual(u["totals"]["unsafe_constructs"], 172)
 
         f = scan_feature_coupling(repo / "Cargo.toml", repo / "src" / "main.rs")
-        self.assertGreaterEqual(f["feature_count"], 17)
-        self.assertGreater(f["cfg_gated_mod_count"], 25)
+        self.assertEqual(f["feature_count"], 7)
+        self.assertEqual(f["features"], {
+            "default": ["board-f411-nucleo"],
+            "board-f411-nucleo": ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f411"],
+            "board-f407vet6-c63a": ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f407"],
+            "bench": [], "mpu": [], "mpu-reference": ["mpu"], "mpu-bench": ["mpu-reference"],
+        })
+        self.assertEqual(f["cfg_gated_mod_count"], 16)
 
 
 if __name__ == "__main__":

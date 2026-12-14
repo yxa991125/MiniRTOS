@@ -8,7 +8,7 @@ use cortex_m::interrupt::{free,Mutex};
 use cortex_m_semihosting::hprintln;
 
 const APP:Handle=Handle::from_raw(0xC001_0300);
-const CNC:Handle=Handle::from_raw(0xC001_0301);
+const AUX:Handle=Handle::from_raw(0xC001_0301);
 const CLOCK:Handle=Handle::from_raw(0xC001_0702);
 const UNKNOWN:u32=u32::MAX;
 #[derive(Clone,Copy)]
@@ -124,7 +124,7 @@ fn finalize() {
         s.completed+=1;
     });
 }
-fn command(byte:u8) {gate::uart_write(CNC,&[byte],Wait::Poll).unwrap();}
+fn command(byte:u8) {gate::uart_write(AUX,&[byte],Wait::Poll).unwrap();}
 pub fn run(state:&mut CommandPrivate) {
     for index in 0..REWAIT_COUNT {
         let case=RewaitCase::new(index).unwrap();

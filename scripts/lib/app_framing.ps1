@@ -2,7 +2,7 @@
 
 function Get-AppFramingPlan {
     param([ValidatePattern('^[0-9a-f]{6}$')][string]$Nonce = ([guid]::NewGuid().ToString('N').Substring(0,6)),
-        [ValidateSet('protected-app','protected-reference')][string]$Mode='protected-app',
+        [ValidateSet('protected-reference')][string]$Mode='protected-reference',
         [switch]$MaxLegalOnly)
     if ($Nonce -cnotmatch '^[0-9a-f]{6}$') { throw 'APP_FRAMING: Nonce pattern requires lowercase hexadecimal' }
     $encoding = [Text.Encoding]::GetEncoding(28591)
@@ -19,7 +19,7 @@ function Get-AppFramingPlan {
         Case 'coalesced' @("ECHO pair-$Nonce-1`nECHO pair-$Nonce-2`r`nECHO pair-$Nonce-3`n") @("pair-$Nonce-1","pair-$Nonce-2","pair-$Nonce-3")
         Case 'empty-cr' @("`r`n`n`r`r`nECHO empty-$Nonce`r`n") @("empty-$Nonce")
         Case 'filtered-noise' @("E$([char]0)C$([char]127)H$([char]128)O noise-$Nonce`r`n") @("noise-$Nonce")
-        Case 'parser-errors' @("NO_SUCH_COMMAND`nLED BLINK`nPWM 101`nCNC BOGUS`nECHO errors-$Nonce`n") @('ERR unknown','ERR led','ERR pwm',$(if($Mode -eq 'protected-reference'){'ERR unsupported'}else{'ERR cnc'}),"errors-$Nonce")
+        Case 'parser-errors' @("NO_SUCH_COMMAND`nLED BLINK`nPWM 101`nCNC BOGUS`nECHO errors-$Nonce`n") @('ERR unknown','ERR led','ERR pwm','ERR unsupported',"errors-$Nonce")
         Case 'overflow-193' @("$overflow`r`nECHO recovered-$Nonce`n") @("recovered-$Nonce") 1
         Case 'overflow-tail' @($overflow,"PING`nECHO discard-$Nonce`n") @("discard-$Nonce") 1
     )
@@ -42,7 +42,7 @@ function Stop-AppFraming($State, [string]$Reason) {
 function Receive-AppFramingLine {
     param($State, [AllowEmptyString()][string]$Line, [bool]$RepliesAllowed=$true)
     if ($State.Poisoned) { throw 'APP_FRAMING: Session poisoned; no replay' }
-    try { $value = Convert-AppSerialLine -Line $Line -Mode protected-app }
+    try { $value = Convert-AppSerialLine -Line $Line -Mode protected-reference }
     catch { Stop-AppFraming $State 'Invalid received bytes' }
     if ($value -cmatch '^(health:|health_sample:|health_task |health_uart |diag:)') {
         $State.Background++
@@ -68,7 +68,7 @@ function Test-AppFramingComplete($State) {
 function Invoke-AppFramingValidation {
     param($Serial, [Parameter(Mandatory=$true)][string]$OutputDir,
         [Parameter(Mandatory=$true)][string]$WireLog,
-        [ValidateSet('protected-app','protected-reference')][string]$Mode='protected-app',
+        [ValidateSet('protected-reference')][string]$Mode='protected-reference',
         [ValidatePattern('^[0-9a-f]{6}$')][string]$Nonce = ([guid]::NewGuid().ToString('N').Substring(0,6)),
         [switch]$MaxLegalOnly)
     $plan=Get-AppFramingPlan -Mode $Mode -Nonce $Nonce -MaxLegalOnly:$MaxLegalOnly

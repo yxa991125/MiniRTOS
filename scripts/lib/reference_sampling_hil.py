@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import reference_sampling as sampling
 import reference_watchdog_hil as ordinary
-from timing_calibration import require
+from hil_observation import require
 
 common=ordinary.common
 ROOT=common.ROOT

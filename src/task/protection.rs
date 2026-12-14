@@ -10,13 +10,8 @@ use super::{
 use core::cell::RefCell;
 use cortex_m::interrupt::Mutex;
 use crate::task::critical::{free, CriticalSection};
-#[cfg(feature = "mpu-svc-stages")]
-use cortexos_timing_runtime::stages::{self, Point};
 #[path = "channel.rs"]
 mod channels;
-#[cfg(feature = "mpu-probe")]
-#[path = "deadline_probe.rs"]
-mod deadline_probe;
 #[path = "health_runtime.rs"]
 mod health;
 #[path = "uart_runtime.rs"]
@@ -94,7 +89,7 @@ static SERVICES: Mutex<RefCell<Option<ServicePolicy>>> = Mutex::new(RefCell::new
 static COPIES: Mutex<RefCell<[[u8; 512]; scheduler::MAX_TASKS]>> =
     Mutex::new(RefCell::new([[0; 512]; scheduler::MAX_TASKS]));
 
-#[cfg(feature = "mpu-probe")]
+#[cfg(cortexos_mpu_probe)]
 pub(crate) fn probe_services_installed() -> bool {
     free(|cs| SERVICES.borrow(cs).borrow().is_some())
 }
@@ -358,17 +353,6 @@ pub fn health_trace(handle: Handle) -> Result<[u32; 9], Error> {
     }
     super::health::decode(&bytes).ok_or(Error::new(ErrorCode::Protocol))
 }
-#[cfg(feature = "mpu-lse-prepared")]
-#[inline(never)]
-pub fn timing_window_snapshot(handle: Handle) -> Result<crate::timing_window_witness::Snapshot, Error> {
-    use crate::timing_window_witness::{Snapshot, WIRE_BYTES};
-    let mut bytes = [0; WIRE_BYTES];
-    if health_copy(abi::Operation::HealthRead, handle, 2, &mut bytes)? != WIRE_BYTES as u32 {
-        return Err(Error::new(ErrorCode::Protocol));
-    }
-    super::health::decode(&bytes).and_then(Snapshot::from_words)
-        .ok_or(Error::new(ErrorCode::Protocol))
-}
 pub fn health_task_info(handle: Handle, pid: u32) -> Result<TaskInfo, Error> {
     if pid == super::health::LIST_TASKS {
         return Err(Error::new(ErrorCode::InvalidArgument));
@@ -441,10 +425,6 @@ pub fn call_versioned(selector: u32, handle: u32, pointer: usize, len: usize) ->
     {
         return Reply::error(Error::new(ErrorCode::WrongContext));
     }
-    #[cfg(feature = "mpu-svc-envelope")]
-    return envelope::call(selector, handle, pointer, len);
-    #[cfg(not(feature = "mpu-svc-envelope"))]
-    {
     let (status, value): (u32, u32);
     unsafe {
         core::arch::asm!("svc 1", inout("r0") selector => status,
@@ -452,12 +432,7 @@ pub fn call_versioned(selector: u32, handle: u32, pointer: usize, len: usize) ->
             lateout("r12") _, options(nostack));
     }
     Reply { status, value }
-    }
 }
-
-#[cfg(feature = "mpu-svc-envelope")]
-#[path = "timing_envelope.rs"]
-mod envelope;
 
 fn invoke(operation: abi::Operation, handle: Handle, request: &[u8]) -> Result<u32, Error> {
     let pointer = if request.is_empty() {
@@ -837,10 +812,6 @@ fn expire(cs: &CriticalSection, waits: &mut WaitTable<{ scheduler::MAX_TASKS }>,
         let pid = mask.trailing_zeros() as usize;
         mask &= mask - 1;
         if let Some(completion) = waits.expire(pid, now) {
-            #[cfg(feature = "mpu-queue-cost")]
-            crate::queue_cost_fixture::work(true);
-            #[cfg(feature = "mpu-svc-stages")]
-            stages::work(0);
             if matches!(completion.key().kind, WaitKind::UartRx | WaitKind::UartTx) {
                 uart_slots |= 1 << completion.key().object;
             }
@@ -856,62 +827,20 @@ fn expire(cs: &CriticalSection, waits: &mut WaitTable<{ scheduler::MAX_TASKS }>,
 }
 
 pub fn on_tick(now: u32) {
-    #[cfg(feature = "mpu-queue-cost")]
-    if queue_cost_tick(now) { return; }
-    #[cfg(feature = "mpu-probe")]
+    #[cfg(cortexos_mpu_probe)]
     assert_eq!(call(NOW, 0, 0, 0), DENIED);
-    #[cfg(feature = "mpu-probe")]
+    #[cfg(cortexos_mpu_probe)]
     assert_eq!(
         call_versioned(abi::Operation::ClockNow.selector(), 0, 0, 0).decode(),
         Err(Error::new(ErrorCode::WrongContext))
     );
-    #[cfg(feature = "mpu-probe")]
+    #[cfg(cortexos_mpu_probe)]
     deadline_probe::before_expire(now);
     free(|cs| {
         expire(cs, &mut WAITS.borrow(cs).borrow_mut(), now);
     });
-    #[cfg(feature = "mpu-probe")]
+    #[cfg(cortexos_mpu_probe)]
     deadline_probe::after_expire(now);
-}
-
-#[cfg(feature = "mpu-queue-cost")]
-pub(crate) fn queue_cost_snapshot() -> (u32, u32, u32, u32) {
-    free(|cs| {
-        let waits = WAITS.borrow(cs).borrow();
-        let now = crate::timer::systick::now();
-        let (receivers, _) = waits.cost_counts(WaitKey { object: 8, kind: WaitKind::QueueReceive }, now);
-        let (senders, _) = waits.cost_counts(WaitKey { object: 8, kind: WaitKind::QueueSend }, now);
-        let (_, due) = waits.cost_counts(WaitKey { object: 9, kind: WaitKind::QueueSend }, now);
-        (channels::cost_occupied(cs, 8), receivers, senders, due)
-    })
-}
-
-#[cfg(feature = "mpu-queue-cost")]
-fn queue_cost_tick(now: u32) -> bool {
-    use crate::queue_cost_fixture as fixture;
-    free(|cs| {
-        let mut waits = WAITS.borrow(cs).borrow_mut();
-        let Some(ticket) = waits.ticket(fixture::caller()) else { return false; };
-        let ready = signal_key(2);
-        if !waits.eligible(ticket, ready, now) { return false; }
-        let c = fixture::case();
-        let receive = WaitKey { object: 8, kind: WaitKind::QueueReceive };
-        let send = WaitKey { object: 8, kind: WaitKind::QueueSend };
-        let aux = WaitKey { object: 9, kind: WaitKind::QueueSend };
-        let (receivers, _) = waits.cost_counts(receive, now);
-        let (senders, _) = waits.cost_counts(send, now);
-        let (_, due) = waits.cost_counts(aux, now);
-        if receivers != c.receivers || senders != c.senders || due != c.expired
-            || channels::cost_occupied(cs, 8) != c.occupied { return false; }
-        // The exact registered signal wait is completed through the normal
-        // single-winner protocol. Only this one SysTick expiry pass is deferred.
-        let completion = waits.finish(ticket, ready, Outcome::Granted, now).unwrap();
-        deliver(cs, completion, None);
-        if c.expired > 0 {
-            fixture::CORTEXOS_QUEUE_COST.deferred.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-            true
-        } else { false }
-    })
 }
 
 fn wait_on_signal(cs: &CriticalSection, slot: usize, wait: Wait, context: usize) -> Result<(), Error> {
@@ -939,7 +868,7 @@ fn wait_on_signal(cs: &CriticalSection, slot: usize, wait: Wait, context: usize)
     }
 }
 
-#[cfg(feature = "mpu-probe")]
+#[cfg(cortexos_mpu_probe)]
 fn give_to_signal(slot: usize) {
     free(|cs| give_to_signal_in(cs, slot));
 }
@@ -987,7 +916,7 @@ fn dispatch_versioned(cs: &CriticalSection, operation: Result<abi::Operation, Er
         let slot = if let Some(permission) = operation.permission() {
             authorize(cs, frame.r1, permission)?
         } else {
-            if !cfg!(feature = "mpu-probe") {
+            if !cfg!(cortexos_mpu_probe) {
                 return Err(Error::new(ErrorCode::UnsupportedOperation));
             }
             if domain.permissions & Domain::PROBE == 0 {
@@ -998,8 +927,6 @@ fn dispatch_versioned(cs: &CriticalSection, operation: Result<abi::Operation, Er
             }
             0
         };
-        #[cfg(feature = "mpu-svc-stages")]
-        stages::point(Point::P3);
         let len = frame.r3 as usize;
         if len != operation.request_bytes() || len == 0 && frame.r2 != 0 {
             return Err(Error::detail(
@@ -1024,26 +951,6 @@ fn dispatch_versioned(cs: &CriticalSection, operation: Result<abi::Operation, Er
         }
         // Parse only the kernel copy. No enum/bool/struct is read through a user pointer.
         let decoded = Request::decode(operation, &request[..len])?;
-        #[cfg(feature = "mpu-svc-stages")]
-        {
-            let (payload, wait) = match decoded {
-                Request::QueueSend { len, wait, .. } | Request::UartWrite { len, wait, .. }
-                    | Request::RpcSubmit { len, wait, .. } => (len as u32, Some(wait)),
-                Request::QueueReceive { capacity, wait, .. } | Request::UartRead { capacity, wait, .. }
-                    | Request::QueueReceiveBytes { capacity, wait, .. }
-                    | Request::LogDrain { capacity, wait, .. } => (capacity as u32, Some(wait)),
-                Request::SignalWait(wait) | Request::UartWaitRx(wait) => (0, Some(wait)),
-                Request::UartWaitTx { space, wait } => (space as u32, Some(wait)),
-                Request::LogSubmit { len, .. } | Request::RpcReply { len, .. } => (len as u32, None),
-                _ => (0, None),
-            };
-            let (kind, ticks) = match wait {
-                None => (0, 0), Some(Wait::Poll) => (1, 0),
-                Some(Wait::For(ticks)) => (2, ticks), Some(Wait::Forever) => (3, 0),
-            };
-            stages::request(payload, kind, ticks);
-            stages::point(Point::P4);
-        }
         match decoded {
             Request::StackSample { pid, address } => health::scan(slot, pid, address, domain, live),
             Request::HeartbeatOwn => health::heartbeat(slot),
@@ -1157,12 +1064,8 @@ fn dispatch_versioned(cs: &CriticalSection, operation: Result<abi::Operation, Er
 
 /// Called only by the SVC assembly with a hardware exception frame on PSP.
 pub unsafe extern "C" fn dispatch(sp: *mut u32, exc_return: u32) {
-    #[cfg(feature = "mpu-rx-latency")]
-    let mut latency = cortexos_timing_runtime::rx_latency::SvcGuard::new();
     // Keep validation, dispatch and outcome lookup in one mask epoch.
     free(|cs| {
-        #[cfg(feature = "mpu-svc-stages")]
-        { stages::point(Point::P2); stages::mask(false); }
         let bytes = if exc_return & 0x10 == 0 {
             26 * 4
         } else {
@@ -1176,13 +1079,7 @@ pub unsafe extern "C" fn dispatch(sp: *mut u32, exc_return: u32) {
         // The integer frame is at the lowest address in BOTH frame formats;
         // S0-S15/FPSCR follow it at higher addresses in an extended frame.
         let frame = unsafe { &mut *sp.cast::<BasicFrame>() };
-        #[cfg(feature = "mpu-svc-envelope")]
-        { frame.r12 = 1; }
         let operation = abi::operation(frame.r0);
-        #[cfg(feature = "mpu-rx-latency")]
-        {
-            latency.operation = operation.ok().map_or(0, |op| op as u32);
-        }
         let TaskPrivilege::Protected(domain) = privilege else {
             if abi::is_versioned(frame.r0) {
                 let reply = Reply::error(Error::new(ErrorCode::WrongContext));
@@ -1216,17 +1113,9 @@ pub unsafe extern "C" fn dispatch(sp: *mut u32, exc_return: u32) {
             return;
         }
         if abi::is_versioned(frame.r0) {
-            #[cfg(feature = "mpu-timing")]
-            let timing_operation = operation.ok().map_or(0, |op| op as u32);
-            #[cfg(feature = "mpu-svc-stages")]
-            stages::identify(timing_operation, domain.arena.start as u32);
             // The outer gate keeps validation, dispatch and reply under one mask.
-            #[cfg(all(feature = "mpu-reference", cortexos_uart_fixture, not(feature = "mpu-queue-cost")))]
+            #[cfg(all(feature = "mpu-reference", cortexos_uart_fixture))]
             crate::reference_fixture::probe_fast_irq_in_svc();
-            #[cfg(feature = "mpu-timing")]
-            if (1..=29).contains(&timing_operation) {
-                super::timing::valid_svc(domain.arena.start);
-            }
             let reply = dispatch_versioned(cs, operation,
                 frame,
                 domain,
@@ -1235,51 +1124,18 @@ pub unsafe extern "C" fn dispatch(sp: *mut u32, exc_return: u32) {
                     size: total,
                 },
             );
-            #[cfg(feature = "mpu-svc-stages")]
-            stages::point(Point::P5);
             frame.r0 = reply.status;
             frame.r1 = reply.value;
-            #[cfg(feature = "mpu-timing")]
-            {
-                let outcome = if frame.r0 != 0 {
-                    1
-                } else if scheduler::current_waiting_in(cs) {
-                    2
-                } else {
-                    0
-                };
-                #[cfg(feature = "mpu-svc-stages")]
-                stages::result(frame.r0, outcome);
-                #[cfg(feature = "mpu-queue-cost")]
-                crate::queue_cost_fixture::outcome(frame.r0, outcome);
-                #[cfg(feature = "mpu-svc-envelope")]
-                {
-                    frame.r12 = outcome;
-                    if outcome == 2 {
-                        cortexos_timing_runtime::envelope_blocked(domain.arena.start);
-                    }
-                }
-                super::timing::svc_report(
-                    if timing_operation <= 29 {
-                        timing_operation
-                    } else {
-                        0
-                    },
-                    outcome,
-                );
-            }
-            #[cfg(feature = "mpu-svc-stages")]
-            stages::point(Point::P6a);
             return;
         }
-        #[cfg(not(feature = "mpu-probe"))]
+        #[cfg(not(cortexos_mpu_probe))]
         {
             frame.r0 = DENIED;
             frame.r1 = 0;
         }
         // Prototype operations are acceptance adapters only, never a second route
         // around the installed object grants in the normal protected runtime.
-        #[cfg(feature = "mpu-probe")]
+        #[cfg(cortexos_mpu_probe)]
         {
             let operation = frame.r0;
             frame.r0 = match operation {
@@ -1355,19 +1211,19 @@ pub unsafe extern "C" fn dispatch(sp: *mut u32, exc_return: u32) {
                     give_to_signal_in(cs, slot);
                     0
                 }
-                #[cfg(feature = "mpu-probe")]
+                #[cfg(cortexos_mpu_probe)]
                 PROBE_DEADLINE_ARM if domain.permissions & Domain::PROBE != 0 => {
                     deadline_probe::arm(frame.r1)
                 }
-                #[cfg(feature = "mpu-probe")]
+                #[cfg(cortexos_mpu_probe)]
                 PROBE_DEADLINE_INFO if domain.permissions & Domain::PROBE != 0 => {
                     deadline_probe::info(frame.r1)
                 }
-                #[cfg(feature = "mpu-probe")]
+                #[cfg(cortexos_mpu_probe)]
                 PROBE_DEADLINE_FINISH if domain.permissions & Domain::PROBE != 0 => {
                     deadline_probe::finish(frame.r1)
                 }
-                #[cfg(feature = "mpu-probe")]
+                #[cfg(cortexos_mpu_probe)]
                 PROBE_WAIT_STATS if domain.permissions & Domain::PROBE != 0 => {
                     let waits = WAITS.borrow(cs).borrow();
                     let stats = waits.stats();
@@ -1383,7 +1239,7 @@ pub unsafe extern "C" fn dispatch(sp: *mut u32, exc_return: u32) {
                         _ => INVALID,
                     }
                 }
-                #[cfg(feature = "mpu-probe")]
+                #[cfg(cortexos_mpu_probe)]
                 PROBE_RESULT if domain.permissions & Domain::PROBE != 0 => {
                     deadline_probe::report();
                     crate::log::emergency_write_fmt(format_args!(
@@ -1407,7 +1263,7 @@ pub unsafe extern "C" fn dispatch(sp: *mut u32, exc_return: u32) {
                     ));
                     crate::log::probe_result(frame.r1)
                 }
-                #[cfg(feature = "mpu-probe")]
+                #[cfg(cortexos_mpu_probe)]
                 PROBE_START if domain.permissions & Domain::PROBE != 0 => {
                     unsafe {
                         (0xE000_E010 as *mut u32).write_volatile(7);
@@ -1418,8 +1274,6 @@ pub unsafe extern "C" fn dispatch(sp: *mut u32, exc_return: u32) {
             };
         }
     });
-    #[cfg(feature = "mpu-svc-stages")]
-    { stages::point(Point::P6b); stages::mask(true); }
 }
 
 #[unsafe(no_mangle)]

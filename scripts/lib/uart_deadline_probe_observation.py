@@ -3,7 +3,7 @@ import re
 import time
 
 import app_isolation_observation as base
-from timing_calibration import parse_values, require, uint
+from hil_observation import parse_values, require, uint
 from uart_deadline_probe_image import CASES
 
 LIVE = (('systick', 0xE000E010, 2), ('nvic_enable', 0xE000E100, 3),

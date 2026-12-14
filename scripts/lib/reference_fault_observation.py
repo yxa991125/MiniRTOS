@@ -7,7 +7,7 @@ import time
 from elftools.elf.elffile import ELFFile
 import app_isolation_image as image
 import app_isolation_observation as base
-from timing_calibration import require, uint
+from hil_observation import require, uint
 
 
 def prepare(meta_path, root):

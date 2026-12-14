@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$Port,
-    [string]$Board = "f103rct6-generic",
+    [string]$Board = "f411-nucleo",
     [int]$Baud = 0,
     [string]$Chip,
     [string]$Probe,

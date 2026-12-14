@@ -29,8 +29,6 @@ pub(crate) struct CommandPrivate {
     pub(crate) line: [u8; MAX_LINE_LEN],
     pub(crate) output: [u8; OUTPUT_RECORD_BYTES],
     pub(crate) request_sequence: u32,
-    #[cfg(feature = "mpu-lse-prepared")]
-    pub(crate) timing_window: crate::timing_window_witness::Session,
 }
 
 pub(crate) struct TxPrivate {

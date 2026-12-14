@@ -5,7 +5,7 @@ import time
 import app_isolation_observation as base
 import context_policy
 from context_probe_image import DOMAINS
-from timing_calibration import parse_values, require
+from hil_observation import parse_values, require
 
 
 def spans(plan):

@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$BuildMatrix,
     [Parameter(Mandatory=$true)][string]$ProbeBuildMeta,
-    [Parameter(Mandatory=$true)][string]$AuditBuildMeta
+    [Parameter(Mandatory=$true)][string]$ProtectedBenchBuildMeta
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -103,17 +103,17 @@ try {
         $realInputs.Add([ordered]@{ receipt=$receipt; receipt_sha256=(Get-FileHash -LiteralPath $receipt).Hash;
             image=$meta.snapshot; image_sha256=(Get-FileHash -LiteralPath $meta.snapshot).Hash;
             source_hashes_sha256=(Get-FileHash -LiteralPath (Join-Path (Split-Path $receipt) 'source_hashes.json')).Hash })
-        if ($meta.mode -eq 'protected-app' -and $meta.profile -eq 'release') { $normal=$receipt }
+        if ($meta.mode -eq 'protected-reference' -and $meta.profile -eq 'release') { $normal=$receipt }
         if ($meta.mode -eq 'protected-reference') { $referenceReceipts.Add($receipt) }
         Check ("real-$($meta.board)-$($meta.profile)-$($meta.mode)") {
-            if ($meta.mode -in @('app','protected-app','protected-reference')) {
+            if ($meta.mode -in @('app','protected-reference')) {
                 $s=Open-AppTestImage -BoardConfig (Resolve-BoardConfig $meta.board) -Mode $meta.mode -BuildMeta $receipt -RepoRoot $root
                 try {
                     Require ($s.Provenance.status -eq 'receipt-and-elf-verified') 'Receipt was not verified'
                     Require (!$s.Provenance.runtime_image_attested -and !$s.Provenance.authenticated) 'Preflight invented attestation'
                 } finally { Close-AppTestImage $s }
             } else {
-                Reject { Open-AppTestImage -BoardConfig $board -Mode protected-app -BuildMeta $receipt -RepoRoot $root } 'does not match selection'
+                Reject { Open-AppTestImage -BoardConfig $board -Mode protected-reference -BuildMeta $receipt -RepoRoot $root } 'does not match selection'
             }
         }
         if ($meta.mode -eq 'app') {
@@ -130,10 +130,10 @@ try {
         try { Require ($null -eq $s.Image -and $s.Provenance.status -eq 'not-verified') 'Legacy capture-only path fabricated image identity' }
         finally { Close-AppTestImage $s }
     }
-    Check 'protected-missing-receipt' { Reject { Open-AppTestImage -BoardConfig $board -Mode protected-app -RepoRoot $root } 'requires -BuildMeta' }
-    Check 'protected-wrong-board' { Reject { Open-AppTestImage -BoardConfig (Resolve-BoardConfig f407-c63a) -Mode protected-app -BuildMeta $normal -RepoRoot $root } 'requires f411' }
-    Check 'protected-wrong-chip' { Reject { Open-AppTestImage -BoardConfig $board -Mode protected-app -BuildMeta $normal -RepoRoot $root -Chip STM32F103RC } 'Chip does not match' }
-    Check 'protected-missing-file' { Reject { Open-AppTestImage -BoardConfig $board -Mode protected-app -BuildMeta (Join-Path $run 'absent.json') -RepoRoot $root } 'absent.json' }
+    Check 'protected-missing-receipt' { Reject { Open-AppTestImage -BoardConfig $board -Mode protected-reference -RepoRoot $root } 'requires -BuildMeta' }
+    Check 'protected-wrong-board' { Reject { Open-AppTestImage -BoardConfig (Resolve-BoardConfig f407-c63a) -Mode protected-reference -BuildMeta $normal -RepoRoot $root } 'requires f411' }
+    Check 'protected-wrong-chip' { Reject { Open-AppTestImage -BoardConfig $board -Mode protected-reference -BuildMeta $normal -RepoRoot $root -Chip STM32F407VE } 'Chip does not match' }
+    Check 'protected-missing-file' { Reject { Open-AppTestImage -BoardConfig $board -Mode protected-reference -BuildMeta (Join-Path $run 'absent.json') -RepoRoot $root } 'absent.json' }
     $mutations = [ordered]@{
         'failed-receipt' = @{ edit={param($m,$d) $m.status='failed'}; expected='not a passed' }
         'exit-receipt' = @{ edit={param($m,$d) $m.exit_code=101}; expected='not a passed' }
@@ -141,9 +141,9 @@ try {
         'flash-forbidden' = @{ edit={param($m,$d) $m.flash_allowed=$false}; expected='not a passed' }
         'missing-status' = @{ edit={param($m,$d) $m.PSObject.Properties.Remove('status')}; expected='missing status' }
         'wrong-target' = @{ edit={param($m,$d) $m.target='thumbv7m-none-eabi'}; expected='does not match selection' }
-        'wrong-board' = @{ edit={param($m,$d) $m.board='f103c8-bluepill'}; expected='does not match selection' }
+        'wrong-board' = @{ edit={param($m,$d) $m.board='f407vet6-c63a'}; expected='does not match selection' }
         'wrong-profile' = @{ edit={param($m,$d) $m.profile='fake'}; expected='does not match selection' }
-        'wrong-feature' = @{ edit={param($m,$d) $m.feature='board-f103c8-bluepill'}; expected='does not match selection' }
+        'wrong-feature' = @{ edit={param($m,$d) $m.feature='board-f407vet6-c63a'}; expected='does not match selection' }
         'probe-variant' = @{ edit={param($m,$d) $m.mpu_case='core'}; expected='does not match selection' }
         'bad-hash' = @{ edit={param($m,$d) $m.firmware_sha256='0'*64}; expected='snapshot hash' }
         'malformed-hash' = @{ edit={param($m,$d) $m.firmware_sha256='x'}; expected='Invalid build receipt firmware hash' }
@@ -158,14 +158,14 @@ try {
     $fixtures=@{}
     foreach ($name in $mutations.Keys) {
         $fixture=Fixture $name $mutations[$name].edit; $fixtures[$name]=$fixture
-        Check $name { Reject { Open-AppTestImage -BoardConfig $board -Mode protected-app -BuildMeta $fixture -RepoRoot $root } $mutations[$name].expected }
+        Check $name { Reject { Open-AppTestImage -BoardConfig $board -Mode protected-reference -BuildMeta $fixture -RepoRoot $root } $mutations[$name].expected }
     }
     Check 'failure-releases-read-leases' {
         $path=Join-Path (Split-Path $fixtures['bad-identity']) 'CortexOS.elf'
         $f=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::None); $f.Dispose()
     }
     Check 'snapshot-copy-and-read-lease' {
-        $s=Open-AppTestImage -BoardConfig $board -Mode protected-app -BuildMeta $normal -RepoRoot $root
+        $s=Open-AppTestImage -BoardConfig $board -Mode protected-reference -BuildMeta $normal -RepoRoot $root
         try {
             Save-AppTestImage -Selection $s -OutputDir (Join-Path $run 'positive-copy') -EntryScript $testScriptPath
             foreach ($path in @($s.Leases | ForEach-Object { $_.Name })) {
@@ -186,23 +186,20 @@ try {
     $renamed=Join-Path $run 'renamed-normal.elf'
     Copy-Item -LiteralPath (Join-Path (Split-Path $normal) 'CortexOS.elf') -Destination $renamed
     Check 'byte-identical-explicit-copy' {
-        $s=Open-AppTestImage -BoardConfig $board -Mode protected-app -BuildMeta $normal -Image $renamed -RepoRoot $root
+        $s=Open-AppTestImage -BoardConfig $board -Mode protected-reference -BuildMeta $normal -Image $renamed -RepoRoot $root
         Close-AppTestImage $s
     }
     $trusted = ($matrix | Where-Object { $_.mode -eq 'app' -and $_.board -eq 'f411-nucleo' -and $_.profile -eq 'release' } | Select-Object -First 1)
     # Matrix rows are not used as mode authority; read the actual receipts above.
     Require ($null -ne $trusted) 'Matrix lacks trusted F411 release image'
     $trustedImage = Join-Path $root ('runs/build/' + $trusted.directory + '/CortexOS.elf')
-    Check 'explicit-image-mismatches-receipt' { Reject { Open-AppTestImage -BoardConfig $board -Mode protected-app -BuildMeta $normal -Image $trustedImage -RepoRoot $root } 'Selected image hash' }
+    Check 'explicit-image-mismatches-receipt' { Reject { Open-AppTestImage -BoardConfig $board -Mode protected-reference -BuildMeta $normal -Image $trustedImage -RepoRoot $root } 'Selected image hash' }
     $roleFixtures=@{}
     $roleImages=[ordered]@{
         app=$trustedImage
         bench=(Join-Path $root ('runs/build/' + ($matrix | Where-Object mode -eq 'bench' | Select-Object -First 1).directory + '/CortexOS.elf'))
     }
-    foreach ($item in @($matrix | Where-Object mode -eq 'protected-app-timing')) {
-        $roleImages["timing-$($item.profile)"]=Join-Path $root ('runs/build/' + $item.directory + '/CortexOS.elf')
-    }
-    foreach ($entry in @(@{name='probe';receipt=$ProbeBuildMeta;mode='mpu-probe'}, @{name='audit';receipt=$AuditBuildMeta;mode='mpu-entry-layout'})) {
+    foreach ($entry in @(@{name='probe';receipt=$ProbeBuildMeta;mode='reference-fault-probe'}, @{name='protected-bench';receipt=$ProtectedBenchBuildMeta;mode='protected-bench'})) {
         $path=(Resolve-Path -LiteralPath $entry.receipt).Path
         $m=Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
         Require ($m.status -eq 'passed' -and $m.mode -eq $entry.mode -and (Get-FileHash -LiteralPath $m.snapshot).Hash -eq $m.firmware_sha256) 'Wrong-role input receipt is invalid'
@@ -219,20 +216,20 @@ try {
         }
         $roleFixtures[$role]=$receipt
         Check "renamed-$role-rejected-by-elf" {
-            Reject { Open-AppTestImage -BoardConfig $board -Mode protected-app -BuildMeta $receipt -RepoRoot $root } 'identity mode does not match'
+            Reject { Open-AppTestImage -BoardConfig $board -Mode protected-reference -BuildMeta $receipt -RepoRoot $root } 'identity mode does not match'
         }
     }
     foreach ($script in @('run_app_smoke','soak_default_app')) {
-        $base="-Board f411-nucleo -Port OFFLINE_FORBIDDEN -Mode protected-app"
-        Child-Check "$script-missing-receipt" $script $base 'APP_IMAGE_PREFLIGHT: protected-app requires -BuildMeta'
+        $base="-Board f411-nucleo -Port OFFLINE_FORBIDDEN -Mode protected-reference"
+        Child-Check "$script-missing-receipt" $script $base 'APP_IMAGE_PREFLIGHT: protected-reference requires -BuildMeta'
         Child-Check "$script-failed-receipt" $script "$base -BuildMeta '$($fixtures['failed-receipt'])'" 'APP_IMAGE_PREFLIGHT: Build receipt is not a passed'
         Child-Check "$script-hash-mismatch" $script "$base -BuildMeta '$($fixtures['bad-hash'])'" 'APP_IMAGE_PREFLIGHT: Build snapshot hash'
         $negativeArgs = if ($script -eq 'run_app_smoke') { '-Flash' } else { '-NoFlash -NoReset' }
-        Child-Check "$script-negative-flags" $script "$base $negativeArgs" 'APP_IMAGE_PREFLIGHT: protected-app requires -BuildMeta'
+        Child-Check "$script-negative-flags" $script "$base $negativeArgs" 'APP_IMAGE_PREFLIGHT: protected-reference requires -BuildMeta'
         foreach ($role in $roleFixtures.Keys) {
             Child-Check "$script-renamed-$role" $script "$base -BuildMeta '$($roleFixtures[$role])'" 'Firmware identity mode does not match'
         }
-        Child-Check "$script-wrong-board" $script "-Board f407-c63a -Port OFFLINE_FORBIDDEN -Mode protected-app -BuildMeta '$normal'" 'protected-app requires f411'
+        Child-Check "$script-wrong-board" $script "-Board f407-c63a -Port OFFLINE_FORBIDDEN -Mode protected-reference -BuildMeta '$normal'" 'protected-reference requires f411'
         $imageArg=if($script -eq 'run_app_smoke'){'-Image'}else{'-Binary'}
         Child-Check "$script-explicit-mismatch" $script "$base -BuildMeta '$normal' $imageArg '$trustedImage'" 'Selected image hash'
         $noFlash = if ($script -eq 'run_app_smoke') { '' } else { "-NoFlash -NoReset -OutputRoot '$run/cli-soak'" }
@@ -243,20 +240,18 @@ try {
         $trustedFlag=if($script -eq 'run_app_smoke'){"-Image '$trustedImage'"}else{"-Binary '$trustedImage'"}
         Child-Check "$script-trusted-explicit-boundary" $script "-Board f411-nucleo -Port OFFLINE_FORBIDDEN $noFlash $trustedFlag" 'OFFLINE_DEVICE_FORBIDDEN' $true
     }
-    Child-Check 'soak-no-uncertain-replay' 'soak_default_app' "-Board f411-nucleo -Port OFFLINE_FORBIDDEN -Mode protected-app -BuildMeta '$normal' -RetryLimit 1" 'protected-app requires RetryLimit 0'
-    Child-Check 'soak-no-chip-override' 'soak_default_app' "-Board f411-nucleo -Chip STM32F103RC -Port OFFLINE_FORBIDDEN -Mode protected-app -BuildMeta '$normal'" 'Chip does not match protected board profile'
-    Child-Check 'full-health-no-trusted-mode' 'soak_default_app' '-Board f411-nucleo -Port OFFLINE_FORBIDDEN -FullHealth -NoFlash' 'FullHealth requires protected-app'
-    Child-Check 'full-health-stat-required' 'soak_default_app' "-Board f411-nucleo -Port OFFLINE_FORBIDDEN -FullHealth -StatEvery 0 -Mode protected-app -BuildMeta '$normal'" 'STAT enabled'
-    Child-Check 'full-health-minimum-duration' 'soak_default_app' "-Board f411-nucleo -Port OFFLINE_FORBIDDEN -FullHealth -DurationSec 14 -Mode protected-app -BuildMeta '$normal'" 'DurationSec at least 15'
-    Child-Check 'full-health-protected-device-boundary' 'soak_default_app' "-Board f411-nucleo -Port OFFLINE_FORBIDDEN -FullHealth -StatEvery 1 -Mode protected-app -BuildMeta '$normal' -NoFlash" 'OFFLINE_DEVICE_FORBIDDEN' $true
+    Child-Check 'soak-no-uncertain-replay' 'soak_default_app' "-Board f411-nucleo -Port OFFLINE_FORBIDDEN -Mode protected-reference -BuildMeta '$normal' -RetryLimit 1" 'protected-reference requires RetryLimit 0'
+    Child-Check 'soak-no-chip-override' 'soak_default_app' "-Board f411-nucleo -Chip STM32F407VE -Port OFFLINE_FORBIDDEN -Mode protected-reference -BuildMeta '$normal'" 'Chip does not match protected board profile'
+    Child-Check 'full-health-no-trusted-mode' 'soak_default_app' '-Board f411-nucleo -Port OFFLINE_FORBIDDEN -FullHealth -NoFlash' 'FullHealth requires protected-reference'
+    Child-Check 'full-health-stat-required' 'soak_default_app' "-Board f411-nucleo -Port OFFLINE_FORBIDDEN -FullHealth -StatEvery 0 -Mode protected-reference -BuildMeta '$normal'" 'STAT enabled'
+    Child-Check 'full-health-minimum-duration' 'soak_default_app' "-Board f411-nucleo -Port OFFLINE_FORBIDDEN -FullHealth -DurationSec 14 -Mode protected-reference -BuildMeta '$normal'" 'DurationSec at least 15'
+    Child-Check 'full-health-protected-device-boundary' 'soak_default_app' "-Board f411-nucleo -Port OFFLINE_FORBIDDEN -FullHealth -StatEvery 1 -Mode protected-reference -BuildMeta '$normal' -NoFlash" 'OFFLINE_DEVICE_FORBIDDEN' $true
     foreach($reference in $referenceReceipts) {
         $referenceMeta=Get-Content -Raw -Encoding UTF8 -LiteralPath $reference|ConvertFrom-Json
         $profile=$referenceMeta.profile
         Check "reference-$profile-no-receipt" {Reject {Open-AppTestImage -BoardConfig $board -Mode protected-reference -RepoRoot $root} 'requires -BuildMeta'}
         Check "reference-$profile-unsupported-platform" {Reject {Open-AppTestImage -BoardConfig (Resolve-BoardConfig f407-c63a) -Mode protected-reference -BuildMeta $reference -RepoRoot $root} 'requires f411'}
-        Check "reference-$profile-wrong-chip" {Reject {Open-AppTestImage -BoardConfig $board -Mode protected-reference -BuildMeta $reference -RepoRoot $root -Chip STM32F103RC} 'Chip does not match'}
-        Check "reference-$profile-not-role7" {Reject {Open-AppTestImage -BoardConfig $board -Mode protected-app -BuildMeta $reference -RepoRoot $root} 'does not match selection'}
-        Check "role7-not-reference-$profile" {Reject {Open-AppTestImage -BoardConfig $board -Mode protected-reference -BuildMeta $normal -RepoRoot $root} 'does not match selection'}
+        Check "reference-$profile-wrong-chip" {Reject {Open-AppTestImage -BoardConfig $board -Mode protected-reference -BuildMeta $reference -RepoRoot $root -Chip STM32F407VE} 'Chip does not match'}
         $oldNormal=$normal
         try {
             $normal=$reference
@@ -267,8 +262,8 @@ try {
                 $refFixtures[$name]=$fixture
                 Check "reference-$profile-$name" {Reject {Open-AppTestImage -BoardConfig $board -Mode protected-reference -BuildMeta $fixture -RepoRoot $root} $mutation.expected}
             }
-            foreach($role in @('role7')+@($roleImages.Keys)) {
-                $wrongRole=if($role -eq 'role7'){(Get-Content -Raw -Encoding UTF8 -LiteralPath $oldNormal|ConvertFrom-Json).snapshot}else{$roleImages[$role]}
+            foreach($role in @($roleImages.Keys)) {
+                $wrongRole=$roleImages[$role]
                 $receipt=Fixture "reference-$profile-renamed-$role" {param($m,$d)
                     Copy-Item -LiteralPath $wrongRole -Destination $m.snapshot -Force
                     $m.firmware_sha256=(Get-FileHash -LiteralPath $m.snapshot).Hash
@@ -281,7 +276,7 @@ try {
                 Child-Check "$script-reference-$profile-no-receipt" $script $base 'protected-reference requires -BuildMeta'
                 Child-Check "$script-reference-$profile-failed-receipt" $script "$base -BuildMeta '$($refFixtures['failed-receipt'])'" 'not a passed'
                 Child-Check "$script-reference-$profile-hash" $script "$base -BuildMeta '$($refFixtures['bad-hash'])'" 'snapshot hash'
-                foreach($role in @('role7')+@($roleImages.Keys)) {
+                foreach($role in @($roleImages.Keys)) {
                     Child-Check "$script-reference-$profile-renamed-$role" $script "$base -BuildMeta '$($refFixtures["renamed-$role"])'" 'identity mode does not match'
                 }
                 $noFlash=if($script -eq 'run_app_smoke'){''}else{"-NoFlash -NoReset -OutputRoot '$run/reference-$profile-soak'"}
@@ -298,7 +293,7 @@ try {
     $completed=$true
 } finally {
     $inputs=@('scripts/lib/app_test_image.ps1','scripts/lib/board_profiles.ps1','scripts/lib/firmware_identity.ps1',
-        'scripts/lib/app_serial.ps1','scripts/lib/app_framing.ps1','scripts/lib/app_health.ps1','scripts/lib/bridge_protocol.ps1','scripts/config/board_profiles.json','scripts/build/flash_board.ps1','scripts/test/run_app_smoke.ps1','scripts/test/soak_default_app.ps1','scripts/test/run_app_image_tests.ps1')
+        'scripts/lib/app_serial.ps1','scripts/lib/app_framing.ps1','scripts/lib/app_health.ps1','scripts/config/board_profiles.json','scripts/build/flash_board.ps1','scripts/test/run_app_smoke.ps1','scripts/test/soak_default_app.ps1','scripts/test/run_app_image_tests.ps1')
     $hashes=@(foreach($path in $inputs){
         $source=Join-Path $root $path; $dest=Join-Path $run ('source/'+$path)
         [void][IO.Directory]::CreateDirectory((Split-Path $dest)); Copy-Item -LiteralPath $source -Destination $dest

@@ -1,7 +1,4 @@
 use crate::{app_state::*, kernel, ProbeSpec as Spec};
-#[cfg(not(feature = "mpu-reference"))]
-use crate::{cnc_state::SenderPrivate, protected_app as workers, protected_app_config::*};
-#[cfg(feature = "mpu-reference")]
 use crate::{reference_app as workers, reference_app_config::*};
 use core::ptr::{read_volatile, write_volatile};
 
@@ -13,9 +10,7 @@ unsafe extern "C" {
     fn app_isolation_write(address: usize, value: u32);
     fn app_isolation_execute(address: usize);
     fn app_isolation_failed() -> !;
-    #[cfg(feature = "mpu-reference")]
     fn app_isolation_usage() -> !;
-    #[cfg(feature = "mpu-reference")]
     fn app_isolation_stack(address: usize) -> !;
 }
 fn check(value: bool) {
@@ -51,7 +46,6 @@ fn before(actor: usize, scratch: &mut [u8]) {
     } else {
         check(kernel::clock_now(CLOCK).is_err_and(|e| e.code == kernel::ServiceErrorCode::Denied));
     }
-    #[cfg(feature = "mpu-reference")]
     check(kernel::clock_sleep(CLOCK, 0).is_ok());
     check(kernel::clock_now(kernel::Handle::from_raw(0)).is_err_and(|e| e.code == kernel::ServiceErrorCode::InvalidHandle));
     let denied = if actor == 3 {
@@ -70,9 +64,7 @@ fn before(actor: usize, scratch: &mut [u8]) {
             cortex_m::asm::isb();
             scratch.as_ptr() as usize | 1
         }
-        #[cfg(feature = "mpu-reference")]
         6 => unsafe { app_isolation_usage() },
-        #[cfg(feature = "mpu-reference")]
         7 => unsafe { app_isolation_stack(domain.guard().start + 16) },
         #[cfg(cortexos_reference_kernel_boundary)]
         10 => unsafe { app_isolation_usage() },
@@ -92,5 +84,3 @@ pub fn command(s: &'static mut CommandPrivate) -> ! { before(0, &mut s.incoming)
 pub fn rx(s: &'static mut RxPrivate) -> ! { before(1, &mut s.input); workers::rx(s) }
 pub fn tx(s: &'static mut TxPrivate) -> ! { before(2, &mut s.record); workers::tx(s) }
 pub fn health(s: &'static mut HealthPrivate) -> ! { before(3, &mut s.output); workers::health(s) }
-#[cfg(not(feature = "mpu-reference"))]
-pub fn sender(s: &'static mut SenderPrivate) -> ! { before(4, &mut s.core.response_buf); workers::sender(s) }

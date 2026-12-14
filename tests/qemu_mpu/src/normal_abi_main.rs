@@ -22,8 +22,7 @@ mod health_io;
 mod uart_io;
 #[path = "../../../src/ipc/ringbuf_core.rs"]
 mod ringbuf_core;
-#[path = "../../../src/protected_app_config.rs"]
-mod protected_app_config;
+mod fixture_policy;
 #[path = "../../../src/monitor.rs"]
 mod monitor;
 #[path = "../../../src/platform/diagnostics.rs"]

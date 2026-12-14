@@ -8,7 +8,7 @@ import struct
 from elftools.elf.elffile import ELFFile
 import context_probe_image as image
 import reference_resources as reference
-from timing_calibration import require
+from hil_observation import require
 
 PROTOCOL='native-context-stack-observation-v1'
 NATIVE_PAIR_STATUS='two-native-context-static-observation-prerequisites-v2'

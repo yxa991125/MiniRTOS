@@ -5,7 +5,7 @@ import json
 import re
 import winreg
 
-from timing_calibration import require
+from hil_observation import require
 
 PORTS_CLASS = "{4d36e978-e325-11ce-bfc1-08002be10318}"
 

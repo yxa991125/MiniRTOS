@@ -5,7 +5,7 @@ from pathlib import Path
 
 import reference_backpressure as prerequisite
 import reference_backpressure_event as event
-from timing_calibration import require
+from hil_observation import require
 from reference_resources import number
 
 REGISTERS = ('pc', 'msp', 'psp', 'control', 'xPSR', 'basepri', 'primask', 'faultmask')

@@ -20,7 +20,7 @@ sys.path.insert(0,str(ROOT/'scripts/lib'))
 import context_probe as observe
 import context_probe_image as image
 import context_probe_hil as hil
-import timing_hil as common
+import hil_common as common
 from elftools.elf.elffile import ELFFile
 
 
@@ -251,7 +251,7 @@ def main():
         for name,entry,arguments,message in (
             ('missing-case','scripts/build/build_board.ps1','-Board f411-nucleo -Mode context-probe','requires an explicit ContextCase'),
             ('wrong-mode','scripts/build/build_board.ps1','-Board f411-nucleo -Mode app -ContextCase fp-context','other modes reject ContextCase'),
-            ('unsupported-board','scripts/build/build_board.ps1','-Board f103c8-bluepill -Mode context-probe -ContextCase fp-context','requires the supported F411'),
+            ('unsupported-board','scripts/build/build_board.ps1','-Board f407vet6-c63a -Mode context-probe -ContextCase fp-context','requires the supported F411'),
             ('exclusive-hil','scripts/test/run_mpu_hil.ps1','-BuildMeta NO_IMAGE -Port OFFLINE_FORBIDDEN -Probe OFFLINE_FORBIDDEN -ConfirmF411 -MotionDisconnected -ContextProbe -ReferenceFaultProbe','ContextProbe cannot be combined')):
             code = "function global:cargo {throw 'UNEXPECTED_CARGO'}; & '"+str(ROOT/entry)+"' "+arguments
             process = subprocess.run([ps,'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-Command',code],capture_output=True,timeout=20,creationflags=subprocess.CREATE_NO_WINDOW)

@@ -1,5 +1,5 @@
 //! Protected Thread peers arbitrate real full/empty queues across SysTick wrap.
-use crate::{app_state::CommandPrivate,cnc_state::SenderPrivate,
+use crate::{app_state::CommandPrivate,peer_state::PeerPrivate,
     queue_wrap_case::{Case,Kind,DEPTH,MAX_PAYLOAD,WAIT_TICKS,WRAP_SEED},rpc_deadline_case::TickAudit,
     task::{diagnostics::{TraceEvent,TraceEventKind},domain::{Domain,F411_DOMAINS,TaskPrivilege,TaskSpec,reached},
         image::BootImage,protection as gate,scheduler,
@@ -81,7 +81,7 @@ fn images(){
     ]).unwrap();
     let index=free(|cs|STATE.borrow(cs).borrow().case.0)as u32;
     unsafe{
-        core::ptr::addr_of_mut!((*(images[0].layout().state.start as *mut SenderPrivate)).bridge_sequence).write(index);
+        core::ptr::addr_of_mut!((*(images[0].layout().state.start as *mut PeerPrivate)).sequence).write(index);
         core::ptr::addr_of_mut!((*(images[1].layout().state.start as *mut CommandPrivate)).request_sequence).write(index);
     }
 }
@@ -234,8 +234,8 @@ fn received(case:Case,bytes:&[u8],round:usize){
     if case.kind()==Kind::Packet{packet(bytes,case.tag(round),&case.payload(round));}
     else{assert_eq!(&bytes[..3],&case.payload(round));assert!(bytes[3..].iter().all(|b|*b==0xCC));}
 }
-fn peer(state:&'static mut SenderPrivate)->!{
-    let case=Case::new(state.bridge_sequence as usize).unwrap();let mut bytes=[0xCC;64];
+fn peer(state:&'static mut PeerPrivate)->!{
+    let case=Case::new(state.sequence as usize).unwrap();let mut bytes=[0xCC;64];
     #[cfg(feature="queue-pressure")]
     let repeats=crate::queue_pressure_case::REPEATS;
     #[cfg(not(feature="queue-pressure"))]

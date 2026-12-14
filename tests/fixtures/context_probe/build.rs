@@ -40,7 +40,7 @@ fn main() {
     }
     println!("cargo:rustc-link-arg=-Map={}", env::var("CORTEXOS_MAP_PATH").unwrap());
     for key in ["CORTEXOS_CONTEXT_CASE", "CORTEXOS_MAP_PATH"] { println!("cargo:rerun-if-env-changed={key}"); }
-    for cfg in ["board_f103", "cortexos_timing_fixture", "cortexos_uart_fixture"] {
+    for cfg in ["cortexos_mpu_probe", "cortexos_uart_fixture"] {
         println!("cargo:rustc-check-cfg=cfg({cfg})");
     }
     let mut asm = cc::Build::new();

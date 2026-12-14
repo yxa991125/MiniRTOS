@@ -12,7 +12,7 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/lib'))
 import app_isolation_image as audit
-import timing_metrics_load_cases as guarded
+import guarded_serial_cli as guarded
 
 
 class DescriptorTests(unittest.TestCase):
@@ -44,9 +44,6 @@ class DescriptorTests(unittest.TestCase):
             words = [1, variant, (variant-1)//6, (variant-1)%6, 0]
             for layout, (_, _, count) in zip(audit.LAYOUT, audit.TYPES):
                 words.extend((*layout, layout[0]+8, 1000, layout[0]+8, count))
-            result = audit.descriptor(words, variant)
-            self.assertEqual(len(result['rows']), 5)
-            self.assertNotIn('watchdog_policy', result)
             with self.assertRaises(ValueError):
                 audit.descriptor(words, variant, reference=True)
 
@@ -63,11 +60,11 @@ def main():
     try:
         tests = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(DescriptorTests))
         assert tests.wasSuccessful()
-        checks += ['all-69-reference-descriptors-every-field-and-mode-boundary', 'legacy-30-descriptors-and-reference-bounds']
+        checks += ['all-69-reference-descriptors-every-field-and-mode-boundary', 'reject-legacy-30-descriptors-and-check-reference-bounds']
         matrix = json.loads(args.build_matrix.read_text(encoding='utf-8-sig'))
         seen = set()
         for row in matrix:
-            if row['mode'] not in ('reference-fault-probe', 'app-isolation-probe'):
+            if row['mode'] != 'reference-fault-probe':
                 continue
             directory = ROOT / 'runs/build' / row['directory']
             meta_path = directory / 'build_meta.json'
@@ -105,13 +102,9 @@ def main():
 
         for index, (arguments, message) in enumerate((
             ('-Board f411-nucleo -Mode reference-fault-probe', 'requires explicit WatchdogPolicy'),
-            ('-Board f411-nucleo -Mode reference-fault-probe -AppActor sender -WatchdogPolicy disabled', 'requires explicit WatchdogPolicy'),
+            ('-Board f411-nucleo -Mode reference-fault-probe -AppActor sender -WatchdogPolicy disabled', 'AppActor'),
             ('-Board f411-nucleo -Mode protected-reference -WatchdogPolicy disabled', 'WatchdogPolicy requires mode'),
-            ('-Board f411-nucleo -Mode app-isolation-probe -WatchdogPolicy enabled', 'WatchdogPolicy requires mode'),
-            ('-Board f103c8-bluepill -Mode reference-fault-probe -WatchdogPolicy disabled', 'requires the supported F411'),
-            ('-Board f411-nucleo -Mode app-isolation-probe -FaultCase stale-addresses', 'Diagnostic FaultCase requires mode'),
-            ('-Board f411-nucleo -Mode app-isolation-probe -FaultCase guard-stack', 'Diagnostic FaultCase requires mode'),
-            ('-Board f411-nucleo -Mode app-isolation-probe -FaultCase table-held', 'Diagnostic FaultCase requires mode'),
+            ('-Board f407vet6-c63a -Mode reference-fault-probe -WatchdogPolicy disabled', 'requires the supported F411'),
             ('-Board f411-nucleo -Mode reference-fault-probe -AppActor rx -FaultCase logger-held -WatchdogPolicy disabled', 'Trusted boundary requires command'),
             ('-Board f411-nucleo -Mode reference-fault-probe -AppActor command -FaultCase uart-disabled -WatchdogPolicy enabled', 'Trusted boundary requires command'),
         )):
@@ -119,12 +112,12 @@ def main():
         rejected('ordinary-smoke-reject', 'scripts/test/run_app_smoke.ps1',
             "-Board f411-nucleo -Port OFFLINE_FORBIDDEN -Mode protected-reference -BuildMeta '"+str(meta_path)+"'", 'does not match selection')
         base = "-Port OFFLINE_FORBIDDEN -Probe OFFLINE_FORBIDDEN -ConfirmF411 -MotionDisconnected -BuildMeta '"+str(meta_path)+"'"
-        rejected('default-hil-reject', 'scripts/test/run_mpu_hil.ps1', base, 'Only dedicated F411 MPU fixtures')
+        rejected('default-hil-reject', 'scripts/test/run_mpu_hil.ps1', base, 'Select exactly one active reference')
         # prepare() stops at the actual role before attempting any endpoint.
         from app_isolation_observation import prepare
         with unittest.TestCase().assertRaises(ValueError):
             prepare(meta_path, ROOT)
-        checks.append('old-role10-observer-rejects-role14')
+        checks.append('observer-requires-reference-selection')
         for path in (Path(__file__), args.build_matrix.resolve(), Path(audit.__file__), Path(guarded.__file__),
                      ROOT / 'scripts/lib/app_isolation_observation.py', ROOT / 'scripts/test/run_mpu_hil.ps1'):
             inputs[path.relative_to(ROOT).as_posix()] = sha(path)

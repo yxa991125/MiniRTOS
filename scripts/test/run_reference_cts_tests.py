@@ -271,7 +271,7 @@ def main():
     names = {'scripts/lib/reference_cts.py', 'scripts/test/run_reference_cts_tests.py',
              'scripts/lib/app_isolation_image.py', 'scripts/lib/app_isolation_observation.py',
              'scripts/lib/reference_backpressure.py', 'scripts/lib/reference_backpressure_event.py',
-             'scripts/lib/timing_calibration.py', 'scripts/lib/timing_calibration_image.py',
+             'scripts/lib/hil_observation.py', 'scripts/lib/hil_digest.py',
              'runs/mpu-n22-cts-design/20261110-v1/layout.json'}
     for module in tuple(sys.modules.values()):
         source = getattr(module, '__file__', None)

@@ -4,7 +4,7 @@ import struct
 from capstone import Cs, CS_ARCH_ARM, CS_MODE_THUMB, CS_MODE_MCLASS, arm
 from elftools.elf.elffile import ELFFile
 import app_isolation_image as helper
-from timing_calibration import require
+from hil_observation import require
 
 STATE, FRAME, PREFIX, SENTINEL = 0x20011000, 0x20012040, 0x20012018, 0xA55A17E0
 

@@ -24,16 +24,8 @@ param(
     [string]$PwmTimer = '<TIMx>',
     [int]$PwmChannel = 1,
     [string]$PwmPin = '<PWM_PIN>',
-    [switch]$ExternalLinkSupported,
-    [string]$ExternalLinkInstance = '<USARTx>',
-    [string]$ExternalLinkTx = '<TX_PIN>',
-    [string]$ExternalLinkRx = '<RX_PIN>',
-    [int]$ExternalLinkBaud = 115200,
     [switch]$SupportsBench,
     [switch]$DisableBench,
-    [switch]$SupportsUartProbe,
-    [switch]$DisableUartProbe,
-    [switch]$DisableExternalLink,
     [string]$OutPath = '',
     [switch]$Force
 )
@@ -177,30 +169,6 @@ function Resolve-BoardAlias {
     return $normalized
 }
 
-function New-ExternalLinkSpec {
-    param(
-        [bool]$Supported
-    )
-
-    if ($Supported) {
-        return [ordered]@{
-            supported = $true
-            role = 'CncUart'
-            instance = $ExternalLinkInstance
-            tx = $ExternalLinkTx
-            rx = $ExternalLinkRx
-            baud = $ExternalLinkBaud
-            usage = 'optional_direct_external_link'
-        }
-    }
-
-    return [ordered]@{
-        supported = $false
-        role = 'CncUart'
-        reason = 'No direct external-device UART assigned in this draft.'
-    }
-}
-
 $boardName = Normalize-BoardName -Value $Name
 if ([string]::IsNullOrWhiteSpace($Feature)) {
     $Feature = "board-$boardName"
@@ -241,7 +209,6 @@ if (-not [string]::IsNullOrWhiteSpace($FromExistingBoard)) {
         $Target = Infer-Target -FamilyName $Family
     }
 
-    $externalLink = New-ExternalLinkSpec -Supported ([bool]$ExternalLinkSupported)
     $template = [ordered]@{
         name = $boardName
         status = 'draft'
@@ -275,7 +242,6 @@ if (-not [string]::IsNullOrWhiteSpace($FromExistingBoard)) {
                 rx = $AppUartRx
                 baud = $AppUartBaud
             }
-            external_link = $externalLink
         }
         controls = [ordered]@{
             leds = @(
@@ -297,10 +263,6 @@ if (-not [string]::IsNullOrWhiteSpace($FromExistingBoard)) {
         capabilities = [ordered]@{
             default_app = $true
             bench = [bool]$SupportsBench
-            uart_probe = [bool]$SupportsUartProbe
-            bridge_transport = $true
-            direct_external_link = [bool]$ExternalLinkSupported
-            cnc_sender_runtime = if ($ExternalLinkSupported) { 'optional' } else { 'bridge_only_or_none' }
         }
     }
 }
@@ -357,10 +319,6 @@ if ($PSBoundParameters.ContainsKey('AppUartBaud')) {
     Set-JsonProp -Object $appUartSpec -Name 'baud' -Value $AppUartBaud
 }
 
-if ($ExternalLinkSupported -or $DisableExternalLink) {
-    $externalLinkSpec = New-ExternalLinkSpec -Supported ([bool]$ExternalLinkSupported -and -not [bool]$DisableExternalLink)
-    Set-JsonProp -Object $uartSpec -Name 'external_link' -Value $externalLinkSpec
-}
 
 $controlsSpec = Get-JsonProp -Object $template -Name 'controls'
 $ledSpecs = @(Get-JsonProp -Object $controlsSpec -Name 'leds')
@@ -388,14 +346,6 @@ if ($pwmSpecs.Count -gt 0) {
 $capabilitySpec = Get-JsonProp -Object $template -Name 'capabilities'
 if ($SupportsBench -or $DisableBench) {
     Set-JsonProp -Object $capabilitySpec -Name 'bench' -Value ([bool]$SupportsBench -and -not [bool]$DisableBench)
-}
-if ($SupportsUartProbe -or $DisableUartProbe) {
-    Set-JsonProp -Object $capabilitySpec -Name 'uart_probe' -Value ([bool]$SupportsUartProbe -and -not [bool]$DisableUartProbe)
-}
-if ($ExternalLinkSupported -or $DisableExternalLink) {
-    $directExternalLink = [bool]$ExternalLinkSupported -and -not [bool]$DisableExternalLink
-    Set-JsonProp -Object $capabilitySpec -Name 'direct_external_link' -Value $directExternalLink
-    Set-JsonProp -Object $capabilitySpec -Name 'cnc_sender_runtime' -Value $(if ($directExternalLink) { 'optional' } else { 'bridge_only_or_none' })
 }
 
 Set-JsonProp -Object $template -Name 'notes' -Value @(

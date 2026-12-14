@@ -1,5 +1,5 @@
 //! Finite scalar classes; no new grants, driver injection, or synthetic ticks.
-use crate::{normal_scalar_cases::{Case,Positive,COUNT},normal_abi_cases::ROLES,protected_app_config::*,health_io,
+use crate::{normal_scalar_cases::{Case,Positive,COUNT},normal_abi_cases::ROLES,fixture_policy::*,health_io,
     task::{domain::{Domain,Region},diagnostics::{TraceEvent,TraceEventKind},scheduler,protection as gate,
         syscall_abi::Reply,tcb::TaskState,user_buffer},timer::systick};
 use core::cell::RefCell;

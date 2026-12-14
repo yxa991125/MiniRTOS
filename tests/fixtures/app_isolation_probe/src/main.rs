@@ -8,11 +8,8 @@ mod contract;
 mod stimulus;
 mod descriptor;
 include!(concat!(env!("OUT_DIR"), "/selection.rs"));
-#[cfg(not(feature = "mpu-reference"))]
-pub use contract::Spec as ProbeSpec;
-#[cfg(feature = "mpu-reference")]
 pub use contract::ReferenceSpec as ProbeSpec;
-pub const ROLE_COUNT: usize = if cfg!(feature = "mpu-reference") { 4 } else { 5 };
+pub const ROLE_COUNT: usize = 4;
 
 #[used]
 #[unsafe(no_mangle)]
@@ -21,30 +18,18 @@ static CORTEXOS_FIRMWARE_IDENTITY: [u8; 32] = *include_bytes!(concat!(env!("OUT_
 
 #[path = "../../../../src/app_protocol.rs"] mod app_protocol;
 #[path = "../../../../src/app_state.rs"] mod app_state;
-#[path = "../../../../src/cnc_engine.rs"] mod cnc_engine;
-#[path = "../../../../src/cnc_gcode.rs"] mod cnc_gcode;
-#[path = "../../../../src/cnc_rpc.rs"] mod cnc_rpc;
-#[path = "../../../../src/cnc_state.rs"] mod cnc_state;
-#[path = "../../../../src/cnc_output.rs"] mod cnc_output;
 #[path = "../../../../src/output.rs"] mod output;
 #[path = "../../../../src/rx_stats.rs"] mod rx_stats;
 #[path = "../../../../src/health_worker.rs"] mod health_worker;
 #[path = "../../../../src/tx_worker.rs"] mod tx_worker;
-#[path = "../../../../src/sender_worker.rs"] mod sender_worker;
 #[path = "../../../../src/rx_worker.rs"] mod rx_worker;
 #[path = "../../../../src/command_worker.rs"] mod command_worker;
 #[path = "../../../../src/command_output.rs"] mod command_output;
-#[path = "../../../../src/protected_app_config.rs"] mod protected_app_config;
-#[cfg(not(feature = "mpu-reference"))]
-#[path = "../../../../src/protected_app.rs"] mod protected_app;
-#[cfg(feature = "mpu-reference")]
 #[path = "../../../../src/reference_app_config.rs"] mod reference_app_config;
-#[cfg(feature = "mpu-reference")]
 #[path = "../../../../src/reference_app.rs"] mod reference_app;
 #[path = "../../../../src/protected_startup.rs"] mod protected_startup;
 #[path = "../../../../src/bsp/mod.rs"] mod bsp;
 #[path = "../../../../src/device/mod.rs"] mod device;
-#[path = "../../../../src/driver/mod.rs"] mod driver;
 #[path = "../../../../src/ipc/mod.rs"] mod ipc;
 #[path = "../../../../src/kernel.rs"] mod kernel;
 #[path = "../../../../src/monitor.rs"] mod monitor;
@@ -66,29 +51,6 @@ mod log { include!("log_boundary.rs"); }
 mod trusted_boundary;
 #[path = "../../../../src/timer/mod.rs"] mod timer;
 
-#[cfg(not(feature = "mpu-reference"))]
-mod protected_boot {
-    use crate::{app_state::*, cnc_state::SenderPrivate, kernel, protected_app_config::*, stimulus};
-    #[inline(never)]
-    pub fn register() -> Result<(), kernel::BootError> {
-        let domains = kernel::F411_DOMAINS;
-        let images = unsafe { [
-            kernel::BootImage::zeroed::<CommandPrivate>(domains[1], 1, stimulus::command).unwrap(),
-            kernel::BootImage::zeroed::<RxPrivate>(domains[3], 2, stimulus::rx).unwrap(),
-            kernel::BootImage::zeroed::<TxPrivate>(domains[4], 3, stimulus::tx).unwrap(),
-            kernel::BootImage::zeroed::<HealthPrivate>(domains[2], 4, stimulus::health).unwrap(),
-            kernel::BootImage::zeroed::<SenderPrivate>(domains[0], 5, stimulus::sender).unwrap(),
-        ] };
-        let pids = kernel::plan_protected_images(&images).unwrap();
-        let mut manifest = Manifest::new(TaskIds::new(pids).unwrap());
-        manifest.health.watchdog_ms = None;
-        kernel::create_protected_health_system(&images, &pids, manifest.policy().unwrap(), &CHANNELS,
-            &manifest.rpcs, &UARTS, manifest.health)?;
-        Ok(())
-    }
-}
-
-#[cfg(feature = "mpu-reference")]
 mod reference_boot {
     use crate::{app_state::*, kernel, reference_app, reference_app_config::*, stimulus, ProbeSpec, VARIANT};
     #[inline(never)]

@@ -24,7 +24,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_qemu_mpu.ps
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_qemu_mpu.ps1 -Case rpc-wrap
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_qemu_mpu.ps1 -Case rpc-accept
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_qemu_mpu.ps1 -Case rpc-submit
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_qemu_mpu.ps1 -Case sender
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_qemu_mpu.ps1 -Case uart
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_qemu_mpu.ps1 -Case uart-wrap
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_qemu_mpu.ps1 -Case queue-wrap
@@ -37,7 +36,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_qemu_mpu.ps
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_qemu_mpu.ps1 -Case rx-stats
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_qemu_mpu.ps1 -Case health-worker
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_qemu_mpu.ps1 -Case tx-worker
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_qemu_mpu.ps1 -Case sender-worker
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_qemu_mpu.ps1 -Case rx-worker
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_qemu_mpu.ps1 -Case command-worker
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_qemu_mpu.ps1 -Case reference-app
@@ -181,7 +179,7 @@ The separate `tests/qemu_mpu` firmware directly uses the production protection m
 
 CPU startup configuration is shared with production main: a checked cycle count, stopped SysTick, fixed exception priorities and MemManage/BusFault/UsageFault enables. MPU initialization is explicit in trusted boot, not hidden in individual fixture registration. Base cases run the production prepared-clock handoff; other fixtures retain their documented clock policy. Uninitialized-MPU creation rejection still runs before initialization. `boot-pending` additionally checks six rejected configurations leave CTRL/LOAD/priorities/fault enables unchanged, then reconfigures while stopped; the original ten prepare rejections and pending handoff remain independent. `BOOT_CONFIG_RESULT` records these six checks. With UsageFault enabled, the two negative FP cases now report exception 6 and HFSR=0, with the same NOCP and CPACR assertions, rather than the old forced HardFault sample.
 
-The configured default matrix has 40 case groups and 160 independent QEMU executions: 27 single-run groups, 40 `domain-matrix` rows, 26 `protected-startup` rows, eight `fault-matrix` rows, four `irq-context` rows, four `snapshot-context` rows, four `data-context` rows, four `data-errors` rows, three `rpc-wrap` rows, six `rpc-accept` rows, six `rpc-submit` rows, twelve `uart-wrap` rows, twelve `queue-wrap` rows and four `wait-wrap` rows. It builds 41 ELFs because startup selectors24/25 use their own joint-load compilation family; a single-family subset builds only that family. Parameterized ELFs are reused with a fresh process per selector. These are configured counts, NOT a current all-pass claim; executed scopes are recorded in the validation report. UART/output/health/worker fixtures use test device I/O and real SysTick/MPU with production SVC/wait/monitor logic. These and the other QEMU-only groups are not supported build_board/run_mpu_hil MpuCase values or F411 USART/GPIO/PWM/watchdog acceptance. None replaces the normal protected-APP build/hardware acceptance. The host execution timeout defaults to 60 seconds per execution; guest deadlines are unchanged.
+The default matrix builds 40 case groups. Each parameterized case reuses its ELF with a fresh process for each selector. The host execution timeout defaults to 60 seconds per execution. Compiling the matrix is not a runtime or hardware acceptance result.
 
 ### Non-Probe ABI Boundary
 
@@ -207,7 +205,7 @@ Each role checks six normal-denial-only operations (3/4/5/15/18/21), versioned
 the actual dispatcher source separately establishes the check-before-copy order.
 Signal operations return WrongType for the existing CLOCK handle, not Denied;
 240 returns UnsupportedOperation=2, not the probe feature's permission failure.
-TX additionally cannot use operation22 on LOG or the Sender reply mailbox,
+TX additionally cannot use operation22 on LOG or the peer reply mailbox,
 bringing the total to 42. Canonical rows require exact role/index/status and
 zero detail; six refusals are not six extra grants for positive testing.
 
@@ -281,7 +279,7 @@ These new actors use basic frames; other callers and extended/padded contexts
 are not covered by these144 checks.
 
 The RPC inner phase covers all ten normally authorized9/10/11/12 paths across
-command/health/RX/Sender:141 precise refusals (100 BadAddress/31 InvalidArgument/
+command/health/RX/peer:141 precise refusals (100 BadAddress/31 InvalidArgument/
 10 BufferTooSmall) and15 real basic-frame targets. Input checks allow Flash and
 do not falsely reject a nonlive future software-save prefix; outputs reject
 both the live frame and that prefix. Output maxima are204/200 including headers,
@@ -300,12 +298,12 @@ IDs/services/opcodes/phases; it neither rewrites replies nor services requests,
 and does not retain a raw address across Runtime borrows.
 Private sequence/channel-statistics equality is NOT claimed: consecutive IDs,
 existing queue counts, content recovery and final empty call table are separate
-assertions. Actor records remain unchanged; Sender's208-byte local PSP packet
+assertions. Actor records remain unchanged; peer's208-byte local PSP packet
 holds the204-byte maximum request without enlarging any stack or arena.
 
 The UART/log phase adds123 refusals across nine normally granted13/14/19/20
 paths:94 BadAddress/21 InvalidArgument/six Denied/two BufferTooSmall, with twelve
-actual basic-frame/prefix targets. Non-Poll reads and Sender writes lack the
+actual basic-frame/prefix targets. Non-Poll reads and peer writes lack the
 extra wait grant and deny even with pointer1; malformed wait encodings reject
 as InvalidArgument. A zero read capacity rejects64; canonical empty writes/logs
 are legal but empty-one is not. Raw LogDrain0/511 against a512-byte head reports
@@ -605,7 +603,7 @@ The current QEMU binary retains raw SysTick=0xFE/PendSV=0xFF, so this fixture ex
 
 - `core`: configuration rejection, nonprivileged execution, bounded copy, invalid address/operation/permission, forged startup SVC, blocking timeout/grants, S0/S16/FPSCR context preservation.
 - The current `core` also checks boot-only immutable policy installation, forged typed handles, per-task wait/give rights, distinct signal objects and rejection without consuming an existing token. Other declared policy object kinds are not implemented device services.
-- The fixture now creates five typed boot images using the real Sender/command/health/RX/TX state layouts. All five run unprivileged, check independent zero initialization, perform private writes and retain state across switches. `MPU_IMAGE` lines record ARM state sizes and stack budgets. These are acceptance entries, not the production APP loops or its final priorities.
+- The fixture now creates five typed boot images using a fixture peer and real command/health/RX/TX state layouts. All five run unprivileged, check independent zero initialization, perform private writes and retain state across switches. `MPU_IMAGE` lines record ARM state sizes and stack budgets. These are acceptance entries, not the production APP loops or its final priorities.
 - Boot image tests reject a bad last priority, overlapping/out-of-USER arenas, insufficient slots and repeat initialization. The fixture uses the production combined boot transaction for images, grants and channel bindings. Ten rejection cases include trusted/missing principals, bad/duplicate/missing channel bindings, byte/slot budgets, identity mismatch and a bad last image. Each leaves arena sentinels, task counts and Idle state unchanged; a subsequent valid transaction succeeds. Five TaskCreate callbacks verify all tasks and the installed policy are already visible. Standalone compatibility image/service APIs remain separate transactions.
 - `core` runs 10,000 signal handshakes through typed Poll/finite/Forever wrappers, including at least 10,000 real blocking completions and 20,000 context switches in the stress interval. It verifies no pending records remain. `MPU_WAIT_STATS` records completion counts, table bytes and switches; the counts are not a microsecond performance result or a full IRQ-deadline-race test. SysTick checks that the raw task gate rejects Handler callers without issuing nested SVC.
 - The typed clock/signal wrappers now use ABI v1 (R0 status, R1 value). Core checks independent clock grants, full-width scalar returns including former error sentinels, copied Flash/arena requests, bad versions/types/handles/lengths/addresses, live-frame overlap, malformed wait modes and token preservation. A reserved ProbeScalar operation is test-only, not an APP service. Trusted boot and SysTick callers are rejected by the v1 wrapper before SVC; original raw operations remain probe-only adapters.
@@ -623,28 +621,24 @@ The current QEMU binary retains raw SysTick=0xFE/PendSV=0xFF, so this fixture ex
 - `stale-region`: the source remains blocked on a signal while the next task attempts the old arena access. This avoids assuming a one-tick sleep guarantees another task ran; the MMFAR/DACCVIOL assertion is unchanged.
 - `rpc`: typed unprivileged server and two clients use production RpcSubmit/Accept/Reply/Wait and the shared wait table. Checks include 192-byte copies, Busy on a second outstanding call, Poll NotReady preserving the call, denied generic mailbox receive/forged reply, independent per-client replies, short-buffer preservation/retry, post-submit OutcomeUnknown, stale/duplicate replies, full eight-entry request queue, pre-submit timeout without late enqueue and blocking submission recovery.
 - The RPC fixture also rejects five invalid boot bindings before publishing tasks, verifies arena sentinels/task counts and then installs a valid binding. A server-side count query must equal 17 accepted requests, including committed requests whose clients stopped waiting, excluding Busy/full/expired submissions. This is transport accounting, not exactly-once application effects. `MPU_RPC_STATS` records saturating stale-reply rejections; wait statistics must conserve terminal/pending counts. Core prints zero RPC rejections because its policy does not install RPC.
-- `sender`: the unprivileged Sender domain executes `cnc_rpc::dispatch` and the same `cnc_engine` used by the trusted legacy sender_task. Production RPC SVCs carry LOAD, START/reset/banner, ACK, PAUSE/RESUME, error, ABORT/hold/reset/banner, CLEAR and coherent snapshot operations. The command client cannot directly touch Sender state.
-- The Sender fixture delays SetTransport before dispatch and BeginLoad after dispatch. Each client's finite reply wait times out; subsequent snapshots confirm the committed effect without retrying the operation. Two stale replies must be rejected. ABORT followed by a banner remains Idle with an intact job and no inflight lines. The fixture's bounded test I/O validates emitted line bytes and bridge sequence, not UART registers or the PC Fake Bridge serial workflow.
-- `uart`: four invalid device bindings are rejected before arena/task publication. The original unprivileged 64-byte read, full 1024-byte TX, no-progress drain, expired write, copied 512-byte write, late RX, permissions/spans and four-wait checks remain. Twelve further phases cover UartRead/UartWrite/UartWaitRx/UartWaitTx at D-1/D/D+1 through production SVC/wait/driver-completion paths. A trusted priority-zero test task delays the client until D+5, so a pre-deadline success must remain successful despite late dispatch. A read-only trace checks a complete aligned basic frame and actual registration/delivery/selection ticks; real SysTick injects bytes or frees 64 TX bytes before ordinary expiry scanning. D must still have one pending record before the completion path rejects it; D+1 has already timed out. RX timeouts leave output unchanged and data for a subsequent Poll; readiness does not consume RX data. Expired writes never submit and a distinct new Poll write succeeds. Twelve duplicate IRQ calls consume nothing twice. Final totals are started=16/granted=6/timed_out=10/pending=0, 7692 transmitted bytes and exact checksum (original data, six new TX fills, one EDGE, two NEXT; no expired EDGE). The twelve UART_DEADLINE_RESULT rows and one summary occur within one execution/ELF, not twelve additional processes. The trusted 2 KiB stack/blocker and fixed CNC control bytes exist only in this diagnostic fixture, not the normal five-worker authorization. No TICKS writes, user callbacks or hardware-UART emulation claims are involved; extended frames, CPU tick wrap, multiwaiter ordering and F411 are separate requirements.
+- `uart`: four invalid device bindings are rejected before arena/task publication. The original unprivileged 64-byte read, full 1024-byte TX, no-progress drain, expired write, copied 512-byte write, late RX, permissions/spans and four-wait checks remain. Twelve further phases cover UartRead/UartWrite/UartWaitRx/UartWaitTx at D-1/D/D+1 through production SVC/wait/driver-completion paths. A trusted priority-zero test task delays the client until D+5, so a pre-deadline success must remain successful despite late dispatch. A read-only trace checks a complete aligned basic frame and actual registration/delivery/selection ticks; real SysTick injects bytes or frees 64 TX bytes before ordinary expiry scanning. D must still have one pending record before the completion path rejects it; D+1 has already timed out. RX timeouts leave output unchanged and data for a subsequent Poll; readiness does not consume RX data. Expired writes never submit and a distinct new Poll write succeeds. Twelve duplicate IRQ calls consume nothing twice. Final totals are started=16/granted=6/timed_out=10/pending=0, 7692 transmitted bytes and exact checksum (original data, six new TX fills, one EDGE, two NEXT; no expired EDGE). The twelve UART_DEADLINE_RESULT rows and one summary occur within one execution/ELF, not twelve additional processes. The trusted 2 KiB stack/blocker and fixed auxiliary control bytes exist only in this diagnostic fixture, not the normal five-worker authorization. No TICKS writes, user callbacks or hardware-UART emulation claims are involved; extended frames, CPU tick wrap, multiwaiter ordering and F411 are separate requirements.
 - `rpc-deadline`: two protected transport actors plus a fixed trusted blocker use the actual production request/reply path, with their own diagnostic-only grants and original arenas. Six sequential calls pair D-1/D/D+1 reply boundaries with three fresh recovery calls. Real SysTick wakes the server Thread at the reply tick; the blocker delays the client until D+5. At the sole D boundary, the QEMU-only forwarding wrapper deliberately defers one periodic expiry pass, so the real RpcReply SVC sees a still-pending expired wait and must perform its own arbitration. The exact defer tick is mandatory in the log and metadata. No TICKS write or Handler-issued RPC reply substitutes for the Thread SVC. Aligned complete basic frames and own-arena request bytes are checked, then parsed with production Request::decode. D-1 returns its original payload despite late selection; D and D+1 deliver OutcomeUnknown with the original ID and reject the server as StaleRequest. Every recovery first sends a longer old-ID reply while the new wait is pending: it must leave that wait and all 200 output bytes unchanged, then deliver the shorter correct new reply. Duplicate replies and subsequent old-ID polls also fail without tail writes. Six accepts advance the server's private counter once each; no old business request is replayed. The runner requires six canonical RPC_REPLY_DEADLINE_RESULT rows and exactly one summary/defer marker, 12 started/10 granted/2 timed_out/0 pending and 11 actual stale replies. These are six phases in one process, not six additional executions. The test neither alters normal APP grants/100-ms deadlines nor establishes complete RPC parameter/frame/multi-client/wrap or F411 coverage; it is QEMU-only, not a build_board/run_mpu_hil MpuCase.
 - UART direction/wait rights, lengths, zero space, kernel output and the future PendSV software prefix are rejected; zero writes and readiness polls remain defined. The I/O adapter uses production RingBuf exact-write/drain-to-sink logic, but is not the F411 register adapter. Its fixed observer/stimulus is absent from native firmware, and CPU permissions are not emulated in software.
 - `output`: real Command/TX domains use production task-side formatting/ServiceTx and SVCs. Three invalid Log bindings fail before publication. Independent 512 B x 8 channels verify counted diagnostic drop versus reliable backpressure, rejected calls with unchanged counters, short-buffer preservation, blocked raw receives and no 520 B task-stack packet. Twenty retries on a full UART retain the same private record; SysTick transmission starts only after a real TX-ready wait exists. The bulk sequence has 9 reliable and 8 diagnostic records, with a diagnostic after the first 8 reliable commits; the final UART checksum excludes no accepted bulk record. Two later formatted records verify blocked raw delivery, not physical transmission.
-- The output fixture keeps the frozen 2016-byte usable TX stack. Debug assertions use short-lived helper frames rather than enlarging the stack or disabling its guard. It does not migrate the normal APP, CNC STAT formatting, watchdog or F411 driver. Wait/queue counters and independent original cases must still pass.
+- The output fixture keeps the frozen 2016-byte usable TX stack. Debug assertions use short-lived helper frames rather than enlarging the stack or disabling its guard. It does not migrate the normal APP, auxiliary STAT formatting, watchdog or F411 driver. Wait/queue counters and independent original cases must still pass.
 - `health`: real Command/Health domains use production HealthSpec, monitor, diagnostics and fixed SVCs. Five bad boot configurations fail before arena/task/heartbeat/watchdog publication. Backend checks require exactly three valid LED calls, two PWM calls, one watchdog start and two feeds; malformed/unauthorized controls cannot reach it. A stale command heartbeat blocks an authorized manager feed, a forged foreign heartbeat does not repair it, and the command task's own later heartbeat permits the second feed. Task/list/trace/health snapshots contain copied values, not kernel pointers; Idle is listed but is not an APP creation trace.
 - Health uses a 16,000-cycle SysTick reload instead of the other fixtures' 1,600,000, so the real 1001-tick freshness test remains practical. It never sets TICKS, and the backend does not emulate watchdog countdown/reset; this is not a physical timing result. A Thread-mode panic reports only its source line through fixed PROBE_RESULT, avoiding direct unprivileged semihosting access to kernel data; Handler panics retain the trusted diagnostic path. Normal firmware has neither fixture nor this test panic handler.
 - The health fixture now creates/deletes two trusted diagnostic tasks in the same slot and stack before APP boot. Each record is unknown after creation, matches a real legacy scan after sampling, and disappears on deletion; the two later APP creates make four creation traces, still excluding Idle. Health boot primes the actual sampler before heartbeat/watchdog startup. Protected snapshots are cache-only; independent instrumentation requires the legacy full-scan count to remain exactly two across all service queries.
 - StackSample calls each report at most 32 actual volatile loads. A controlled marker in the command task's own usable stack lowers its observed free prefix to 16 words; restoring the sentinel must not increase the cached minimum. This tests sampling and ownership, not real stack peak consumption. Progress/timestamps describe a multi-call observation, not an instantaneous full-stack measurement. No software permission model replaces MPU.
 - `rx-stats`: real RX/Command/Health domains use production task-side RX-statistics protocol/adapter and RPC SVCs. One post-submit reply timeout is followed by an abandoned server reply, then a valid request. While Command retains a cached reply, Health consumes its own newer snapshot first. Short output preserves the mailbox, Poll NotReady retains the ID, malformed requests return explicit business rejection, and a copied bad request stays bad after the source buffer is actually rewritten and observed through SVC. Controlled private counters, not real UART input, produce the samples. The server completes nine requests, then parks with no pending wait; exactly one stale reply and one timeout are required. It uses the usual 1,600,000-cycle reload, not the health fixture's faster tick, and is not the normal health/RX service loop or a performance result.
 - `health-worker`: the production run loop/ServiceIo execute in the Health domain with Command/RX/TX fixture peers. The real log channel is initially full and later drained; observed reports drive one RX-service pause/timeout/resume. Original health fields, queue briefs, staged health/trace/task diagnostics and known/fresh sampling must be observed. A later stale command heartbeat stops driver feed while the health loop continues. Every service uses the real SVC/MPU path; final backend checks require one watchdog start, more than ten feeds and zero legacy full-stack scans. The 80,000-cycle real SysTick reload and call-count-only watchdog are not F411 timing/reset emulation. Controlled canary mutation and RX counts are not actual stack peaks or physical UART input; the other three peers are not normal APP loops.
-- `tx-worker`: production TX run/ServiceIo and CNC STAT formatter, actual Sender business RPC and controlled sink. Exact 1780-byte output validates retained 512 B record after a readiness timeout, 8:1 order, unchanged copied snapshot after CLEAR and no interleaved diagnostic within the three CNC lines. A second phase only acknowledges after the actual diagnostic-channel wait, then sends late diagnostic/reliable data. Quiet operation beyond 1000 ticks must retain a fresh TX heartbeat. Final pending=1 is specifically the finite reliable receive for pid 4, not a leaked completion; global counters still conserve. A QEMU-only 4096 B capture does not add a production pool. Real 80,000-cycle SysTick/MPU, explicit disabled watchdog and test UART are not physical timing or normal five-task APP acceptance.
-
-- `sender-worker`: actual production Sender/TX run/ServiceIo and fixed CNC UART peer. A gated startup proves post-submit reply timeout does not cancel BeginLoad or repeat business after StaleRequest. Real reset/banner, two raw lines and ACKs complete; then a full reliable queue prevents Bridge accounting until TX is released. Exact 144 B output covers initial filler, numbered lines, Pause/Resume and Abort/reset; the final banner leaves Idle, not automatic retransmission. Real IRQ observes the diagnostic-channel idle wait after the reliable burst. Final bounded sampling may outlast that finite wait, so pending can be zero or one; if one, a trusted observer requires the actual eligible pid3/slot1 wait, not arbitrary residue. The fixture is not normal RX/command or a PC serial bridge; watchdog is disabled and 80,000-cycle SysTick is not a product timing measurement.
+- `tx-worker`: real RPC copies and TX ordering under controlled UART drain, with a 168-byte test record.
 
 - `rx-worker`: production RX run/ServiceIo, complete 192 B command copies, 193 B drop/recovery, full eight-slot queue, damaged partial line, and two actual line-drop logs. Statistics are derived by RX, not set by the fixture. During continuous input two unprivileged clients each read eight snapshots (2/2), with independent reply slots; an initially abandoned request produces exactly one stale reply and does not block subsequent work. UART bytes/errors/control are fixed test I/O. The ordinary 1,600,000-cycle SysTick, disabled watchdog and bounded input do not validate physical UART timing, normal command/health loops or full APP progress.
 
-- `command-worker`: five production run/ServiceIo loops using the shared production register/config/entry modules, original arenas/priorities, 12 objects and both RPC services. A separate trusted task occupies slot 1 first; APP identities must become 2/3/4/5/6, health members=124 and TASK mask=127. It calls production register and all five entries directly, with zero prototype permissions and no command wrapper. A trusted prepared-start token validates the stopped clock before publishing resources; only the first bootstrap SVC enables it. A fixed 128-byte MSP-floor canary is checked after assembly and at final verification; this is not a hardware guard or complete stack bound. A fixed serial peer exercises PING/ECHO, LED/PWM and invalid commands, LOAD/Bridge two-line streaming and automatic raw replies, coherent CNC STAT, full STAT/TASK and real health reports. Control/watchdog backends only count calls. Final observation requires fresh heartbeats, positive stack margin above the warning threshold, no legacy full-stack scan and exactly two eligible idle queue waits (command receive and TX receive); normal active waits are not leaks. It uses 160,000-cycle SysTick and a watchdog backend without a hardware countdown/reset, not physical timing or PC serial Fake Bridge. APP raw lines and receipts are preserved in stdout.
+- `command-worker`: the four production workers run alongside a test peer in the fifth domain. The fixture checks nine commands, STAT, heartbeat, feed and stack observations.
 
-- `boot-pending`: the same five production tasks plus actual startup rejection checks (PRIGROUP/priority, masks, running clock, zero reload, duplicate prepare, ISR and running PSP sources). The fixture sets real SysTick and PendSV pending bits while prepared; tick and switch counts must stay zero. After the bootstrap, the first PendSV must retain the original initial PSP and trampoline PC and no new scheduler PendSV request may have occurred; this is not a late task-block or slice-expiry substitute. The first SysTick, first switch and runtime rejection are all required (seen=7, rejections=10). Initial switch tick is observed, not forced to 0/1. Drop/cancel is tested without pending PendSV; abort with pending PendSV is fail-stop, not an unmask/recovery promise. No test writes TICKS or simulates CPU protection.
+- `boot-pending`: the same four workers and a fixture peer plus actual startup rejection checks (PRIGROUP/priority, masks, running clock, zero reload, duplicate prepare, ISR and running PSP sources). The fixture sets real SysTick and PendSV pending bits while prepared; tick and switch counts must stay zero. After the bootstrap, the first PendSV must retain the original initial PSP and trampoline PC and no new scheduler PendSV request may have occurred; this is not a late task-block or slice-expiry substitute. The first SysTick, first switch and runtime rejection are all required (seen=7, rejections=10). Initial switch tick is observed, not forced to 0/1. Drop/cancel is tested without pending PendSV; abort with pending PendSV is fail-stop, not an unmask/recovery promise. No test writes TICKS or simulates CPU protection.
 
 The build selects observers by the validated `cortexos_case` value, including the individual service and worker fixtures; mutually exclusive observers are not linked into the same debug ELF. This avoids combined-fixture Flash overflow without increasing the original 512 KiB Flash/RAM mapping, optimizing away debug, removing service checks or skipping cases. Group/row counts are defined above; an unsupported case is a build error.
 
@@ -664,7 +658,7 @@ Protected FPU access is an explicit Domain::FPU capability, not a PROBE or servi
 
 Each case must exit successfully with its own `PASS MPU` marker and no panic/failure marker. Missing MPU capability is an error, not a skip. Data access fixtures require valid MMFAR plus DACCVIOL; execution requires IACCVIOL. The fixtures replace only the final diagnostic sink with semihosting and terminate QEMU after checking the recorded hardware fault. Product fault handlers instead halt.
 
-`boot-rollback` uses production five-task registration and the original Manifest,
+`boot-rollback` uses five-image fixture registration and the original Manifest,
 with APP identities2-6 after a trusted reserved task. Original cases0-6 retain
 unready UARTs, incomplete health membership, missing/repeated watchdog and
 missing LED/PWM bindings. Cases7-13 add invalid Log geometry, absent last channel,
@@ -687,7 +681,7 @@ final baseline. These tests do not prove physical UART/GPIO/PWM/IWDG or rollback
 of physical initialization/fatal commit failures. APP budgets are unchanged;
 the original LED counterexample remains in report42.
 
-`domain-matrix` runs all five F411 domain indices (Sender/Command/Health/RX/TX) against each other domain, with a read and a write per directed pair. The runner supplies a canonical selector through trusted boot semihosting and starts a separate QEMU process for each of forty rows. All five tasks/arenas are present, with zero PROBE/FPU permissions; the selected source has fixture priority 0 and the other four priority 6. These are CPU access actors, not the five normal business workers or their production priorities.
+`domain-matrix` runs all five F411 domain indices (peer/Command/Health/RX/TX) against each other domain, with a read and a write per directed pair. The runner supplies a canonical selector through trusted boot semihosting and starts a separate QEMU process for each of forty rows. All five tasks/arenas are present, with zero PROBE/FPU permissions; the selected source has fixture priority 0 and the other four priority 6. These are CPU access actors, not the five normal business workers or their production priorities.
 
 The naked source entry first writes/reads its own arena marker and records CONTROL/current SP, then performs one direct LDR or STR at target arena + 0x100. Unexpected success or bad own readback reaches UDF, not a success marker. The trusted fault sink requires the actual source pid/domain, all five configured identities, CONTROL=3, legal stack, own marker, untouched other markers, MemManage/CFSR=0x82, exact MMFAR and the precise LDR/STR PC label. It validates the fault stack before reading PC. The old mapping-revocation, guard/XN/kernel/peripheral and all other cases remain separate; this matrix does not prove normal APP ownership, full offset coverage or hardware acceptance.
 
@@ -697,83 +691,10 @@ Result rows retain `case`, add unique `id` and nullable `parameters`; matrix par
 
 The logical SysTick interval in this firmware is not a product millisecond performance measurement. Passing this suite does not validate full APP migration, every timeout race, all FP register patterns, DMA isolation, or F411 hardware behavior. See [architecture/status](../../docs/dev/MPU_NATIVE_ARCHITECTURE.md).
 
-Wire details and current supported operations: [SVC ABI v1](../../docs/dev/MPU_SYSCALL_ABI_v1.md). The fixed request is at most 20 bytes; payloads are independently checked and copied. RPC request/reply output headers are 12/8 bytes and payloads at most 192 bytes. Passing the fixture does not complete Sender business RPC, normal APP, UART/log services or F411 acceptance; the exact reply-deadline IRQ matrix remains separate work.
+`-StartupIndex` accepts selectors 0 through 15 and 20. The runner rejects retired IDs instead of reassigning them.
 
-The original `protected-startup` family retains selectors0-23: two successes/five early stops (0-6), nine late commit failures (7-15), capacity (16-18/22), bridge control (19), slow TX (20) and fairness (21/23). Selector24 is the separate joint-load family described below. Late cases change PRIMASK, FAULTMASK, BASEPRI, SVC priority, SysTick counter/interrupt/reload/source or an extra enabled IRQ after actual registration. They first check the read-only final-start error without repair, then invoke the real scheduler/arm and require a production architecture panic before scheduler-start publication. All five tasks/services and one watchdog start already exist: late stops are not rollback. Their receipt requires pending preservation, unchanged configuration/headers, zero ticks/switches/feeds and no protocol output. Early rejection still requires untouched arenas/no publication. Original selectors share one ELF. The QEMU eight-bit/test-I/O model and F411 gaps remain explicit. See [final commit contract](../../docs/dev/FIRST_TASK_BOOT_v1.md#11-最终提交的来源掩码与时钟快照).
+Selector 20 sends sixteen unique ECHO commands, paced by empty test RX rings, while leaving UART output undrained. Each reply is 176 payload bytes plus CRLF: five fit the 1024-byte UART, one can be staged by TX, and eight can occupy the reliable queue, so the input exceeds output capacity without needing to overflow the command queue. A trusted read-only TaskBlock observer validates the non-FP task's complete integer frame on its own stack during SVC and identifies Command QueueSend/OUT and TX UartWaitTx/APP. No task receives extra grants or a callback. With both blocking paths observed and a real TX-ready wait present, a further 500 logical ticks must leave UART occupancy unchanged while all five heartbeat timestamps and health feed counts advance; both finite wait paths must block again. Resuming the usual 64-byte-per-tick test sink requires all sixteen payloads, order and CRLF exactly once (2816 payload / 2848 wire bytes), then quiet waits and the original protocol/health regression. Late numbered duplicates fail even after the prelude. SLOW_TX_RESULT is required exactly once only for 20. This does not exhaust the diagnostic pool or establish physical throughput, worst-case stacks or hardware watchdog behavior.
 
-Selectors 16/17 first run a serial-only capacity prelude through the unchanged production five workers and grants. The line case stores 128 distinct eight-byte lines (1024 bytes); the byte case stores 68 distinct 120-byte lines plus one 32-byte line (8192 bytes, 69 lines). A one-byte extra line must return ERR job_full, and a copied snapshot must retain all original lines with zero sent/acked. Each accepted line is then checked byte-for-byte and in sequence on CNCOUT, ACKed through the command/RPC path, and a final snapshot must report all sent/acked with no inflight/error state. The original 16-step protocol, two-line bridge, STAT/TASK, health and quiet-wait checks run afterward. The bridge sequence is retained across jobs, not reset to fit the observer. The canonical CAPACITY_RESULT contract is extended to selector 18 below. This is test-I/O integration, not a physical PC Fake Bridge, sustained-load or stack-peak certificate.
-
-Capacity LOAD LINE replies may legally be OutcomeUnknown. The serial peer then sends a read-only CNC STAT query, requires the expected increment by exactly one line with no streaming/inflight effects, and continues without resubmitting that LOAD LINE. A read-only snapshot may itself return OutcomeUnknown before any snapshot output; at most eight such retries are allowed across the prelude. Unexpected errors, partial snapshots and inconclusive effects still fail. CAPACITY_RESULT reports equal unknown/confirmed LOAD counts and exactly N+1 observed LOAD LINE submissions (including the rejected extra line), guarding against blind replay; only selectors 16/17/18/22 may emit this marker.
-
-Raw Bridge ACKs first execute a Snapshot (business opcode 12), then InjectResponse (11). An unknown result does not identify which step failed. A later successful CNC STAT from the same client crosses the same FIFO and single Sender worker after the earlier operation: the peer permits either exactly one committed ACK, with no replay, or no increment, followed by an explicit CNC RX ok only after that confirmation. Skipped/duplicate counts fail. CAPACITY_ACK_RESULT requires every unknown ACK to be resolved, no outstanding confirmation, and exactly N+1 accepted InjectResponse submissions (N ACKs and the final Idle response). This is a scoped peer protocol, not automatic production retry or a general multi-client deduplication service.
-
-Selector 22 deterministically delays the first eligible accepted Snapshot and then InjectResponse by 110 ticks before unchanged business execution. Both real 100-tick waits must deliver OutcomeUnknown at their original deadlines and reject the later replies as StaleRequest. The first branch must confirm no ACK effect and replay only afterward; the second must confirm the existing effect without replay. Two unique RPC_ACK_DEADLINE receipts require distinct IDs, complete timelines, opcodes 12/11, actual wait registration, acceptance before the deadline, exact timeout delivery and later resumption. Snapshot's accepted payload length is zero; its nonzero ID and validated request header, not a positive payload length, establish acceptance. Neither case changes production SVC code, priorities, capacities or deadlines.
-
-Selector 18 uses a fixed trusted test stimulus after the first real RpcAccept/copy: the current Sender sleeps 110 ticks before its unchanged worker executes the request. Priorities, grants, payloads and the real 100-tick reply deadline are unchanged. The trace must show acceptance before the deadline, OutcomeUnknown delivery exactly at it, a later StaleRequest reply, one query recovering the committed line and no replay. It must still complete the full 128-line job and original regression. RPC_DEADLINE_RESULT is mandatory only for 18; it is a deterministic contract/capture check, not attribution of the earlier uninstrumented failure.
-
-The startup-only SVC wrapper always calls the unchanged production dispatcher. Its observer range-checks basic frames and copied request spans before reading, keeps a bounded RAM timeline for LOAD LINE, and uses existing TaskBlock/TaskUnblock/ContextSwitch hooks. No task writes privileged trace RAM, no service accepts user callbacks, and no UART timing line is printed inside these observation points. RPC_TIMING is emitted on completion or panic, freezes the first unknown-result request, and records submit/wait/registration/accept/reply/delivery/selection/continuation with UINT32_MAX for unknown fields. Accept-return and reply-entry bound business execution; they are not exact timestamps inside Engine. Instrumentation changes QEMU timing/stack costs and is not part of native firmware or a native resource/performance certificate.
-
-Selector 19 loads 32 distinct 64-byte lines through the same production startup/workers/grants. The GRBL window fits one line but not two. The peer pauses after line 1, ACKs it while held, then checks two unchanged Hold snapshots at least 500 logical ticks apart with a now-free window; all five heartbeat timestamps must advance and health feeds must increase. Resume must emit the next line in order; after ACK 2 and line 3, ABORT emits hold/reset control records in the expected sequence. Two injected Hold statuses precede the reset observation, which must occur before the 1000-tick fallback measured from command submission. The aborting snapshot retains the third inflight line; a banner clears runtime to Idle while retaining the job. Two Idle snapshots and a further 500-tick no-stream interval reject automatic continuation. All emitted G-code is checked byte-for-byte, and the original protocol/health regression follows. LOAD LINE unknown results use read-only confirmation without replay. BRIDGE_CONTROL_RESULT is required exactly once only for 19. No private JOB access, priority changes, extra grants, controller motion, physical reset or physical stop verification is involved.
-
-Selector 20 sends sixteen unique ECHO commands, paced by empty test RX rings, while leaving UART output undrained. Each reply is 176 payload bytes plus CRLF: five fit the 1024-byte UART, one can be staged by TX, and eight can occupy the reliable queue, so the input exceeds output capacity without needing to overflow the command queue. A trusted read-only TaskBlock observer validates the non-FP task's complete integer frame on its own stack during SVC and identifies Command QueueSend/OUT and TX UartWaitTx/APP. No task receives extra grants or a callback. With both blocking paths observed and a real TX-ready wait present, a further 500 logical ticks must leave UART occupancy unchanged while all five heartbeat timestamps and health feed counts advance; both finite wait paths must block again. Resuming the usual 64-byte-per-tick test sink requires all sixteen payloads, order and CRLF exactly once (2816 payload / 2848 wire bytes), then quiet waits and the original protocol/health regression. Late numbered duplicates fail even after the prelude. SLOW_TX_RESULT is required exactly once only for 20. This does not exhaust the diagnostic pool or establish sustained Sender business progress, physical throughput, worst-case stacks or hardware watchdog behavior.
-
-Selectors 21/23 first load eight distinct 64-byte lines for the CNC UART transport, wait for a normal health report to leave a fresh bounded window, and start without reset. They fill APP output through sixteen real ECHO commands, then send twelve 193-byte invalid lines plus LF. Real RX LogSubmit SVC results must accept eight diagnostics and reject four; only the checked basic return frame is observed, not private RX state. The APP sink remains stopped for 500 logical ticks while a fixed CNC peer validates complete raw lines and ACKs them: pre-start status queries are drained before START, and the pre-window CNC TX count must be 65-127 bytes with no prior ACK, so it cannot already contain two complete 65-byte job lines. At least four job lines, all five heartbeat timestamps and health feeds must advance during the window. On resuming APP transmission, a fixed test-backend observer counts only successful whole-record UART commits. Its independent oracle rejects a ninth consecutive reliable commit while accepted diagnostics remain uncommitted; at least one full eight-record burst must occur. All sixteen ECHOs and eight diagnostic records must appear with exact CRLF. A copied CNC snapshot must show all eight job lines sent/ACKed/completed, followed by the original Bridge/protocol/health regression with exact line_drop=12 and cmd_drop=0. CNC polling is drained after the prelude too; the final CNC rings must be empty. OUTPUT_FAIRNESS_RESULT is required once for either selector. The observer and peer add no user grants or production callbacks. Submit acceptance/rejection is observed, not a separate read of the global diagnostic-drop counter. This bounded UART job is not physical serial, PC Fake Bridge, a throughput or worst-case-stack proof, or sustained-load acceptance.
-
-For selectors 21/23, Logs completion need not imply that Sender has already queued its first line. The fixture retains APP output pressure and waits for that first full 65-byte CNC line before starting the unchanged 500-tick Hold window; it still rejects occupancy above 127 and requires at least four actual job lines during Hold. Selector 23 holds Sender immediately after its actual successful StartNoReset reply, releases it after Logs readiness, and requires FAIR_SENDER_GATE with initial_pending=0 and released=true. OUTPUT_FAIRNESS_RESULT is required once for either selector. This fixed trusted QEMU stimulus proves the asynchronous setup interleaving without adding task grants or weakening progress/fairness checks.
-
-Optional StartupIndex selects unique indices 0-25 only when protected-startup is present; omission keeps the full 26-row group. The filter is recorded in result.json. A selected subset must not be reported as a full group or suite pass.
-
-Selector24 runs the original sixteen-command/Fake Bridge/STAT/health baseline,
-then10000 logical ticks of combined serial input, unique128-byte ECHO replies,
-Sender snapshot RPCs,193-character invalid lines and periodic TX backpressure.
-Each1000-tick window stops APP output for its first400 ticks; input has40-tick
-slots and at most8 outstanding commands, without changing queues, grants,
-priorities or deadlines. Each window must advance replies, actual Sender
-RpcReply attempts, RX/TX bytes, heartbeats and successful watchdog feeds. Client
-OutcomeUnknown and server StaleRequest are counted separately from successful
-snapshots and reconciled without replay. Actual TX blocking, once-only ordered
-replies, accepted/dropped diagnostics, exact injected RX bytes and final empty
-queues/zero deferred copies/two eligible receive waits are required. Drain is
-bounded to2000 additional ticks. This is not10000 completion races, physical
-baud-rate/F411 timing, hardware watchdog or one-hour acceptance.
-
-The runner automatically selects the QEMU-only joint-load feature for24/25 and
-the original family for0-23, including mixed/out-of-order subsets. Each result
-records the actual build arguments, ELF/hash and family. Both families keep the
-same512KiB/64+8+56KiB map; the joint family omits unrelated capacity, Bridge,
-slow-TX/fairness actors, not production workers, services or the original cases.
-An incorrect runtime selector/family is rejected.
-The aggregation initially overflowed debug Flash; that failure is retained, not
-worked around by expanding memory. Report99 retains earlier window failures and
-the subsequent debug stop on an unknown baseline ACK. Report100 adds bounded
-read-only confirmation of committed baseline effects and successful ten-window
-debug/release runs. Do not combine historical models into a current starvation
-proof, extend deadlines, or infer physical performance from logical ticks.
-
-Selector25 exercises the original baseline with nine actual side-effect requests
-and the first read-only confirmation query. A fixed trusted handshake holds the
-client after successful submit, then holds Sender after actual accept while
-releasing the client to register its real wait. Sender is released at exactly
-registration+110 ticks, not before. This removes the old implicit assumption
-that an asynchronous accept always precedes the original deadline. The old
-29-PASS/1-FAIL regression is retained. No Handler busy-waits, TICKS writes,
-fabricated frame return, priority change or deadline extension is involved.
-All ten distinct IDs must deliver OutcomeUnknown exactly at the unchanged100-tick
-deadline and reject late replies as StaleRequest. Complete later same-client
-snapshots must prove nine effects with exactly nine submissions and no replay;
-one confirmation-query timeout is recovered by a bounded read-only retry.
-BASELINE_ACK_DEADLINE is mandatory ten times only for25; submit<=accept<=register,
-delivery=register+100 and reply>=register+110 are checked. BASELINE_ACK_SCHEDULE
-requires ten client holds, ten server holds and ten actual releases only for25.
-BASELINE_ACK_RPC is
-mandatory only for24/25; their detailed observer is not linked into0-23.
-BASELINE_ACK_RESULT is mandatory once for every successful startup selector,
-and absent on rejected startup. Queries are bounded to eight retries; no-effect,
-duplicate-effect, malformed or partial snapshots fail rather than count as
-success. This fixed-job oracle is not a general deduplication/recovery service.
-ACKs are serialized, with final Idle separate; the original two G-code lines,
-STAT/TASK/health, quiet waits and capacities remain required. Other baseline
-fixtures share this confirmation path without acquiring the startup observer.
 
 `-Case fault-matrix` adds six fresh processes for a protected UsageFault, a guard-induced stacking error, trusted TASKS/production LOG_LOCK held faults, a clock-disabled USART2 and permanently busy test transport. It uses the real exception/MPU/minimal-record path and the actual production log.rs/IrqMutex/F411 bounded-poll implementation. Only transport readiness is replaced; the disabled-clock case additionally checks actual QEMU RCC and calls the raw production UART function. The RAM record must already be committed before the output attempt; invalid PC/address flags, held borrows, exact poll totals and no tick/feed progress are checked. Trusted actors are not called isolated APP tasks. The observer exits after diagnostics return, not after a ten-second product halt or physical watchdog reset. See [fault contract](../../docs/dev/FAULT_DIAGNOSTICS_v1.md); physical UART, full stack/WCET and F411 acceptance remain separate.
 
@@ -998,38 +919,6 @@ BOOT/RUNTIME MSP boundaries remain mandatory. Report114/coverage.json marks
 finite H/Q output-context supplementation ready, not full K04.3/gate6 accepted.
 Other copy-before-return error paths are explicit source composition, not fresh
 CPU execution of every status. Per-operation disposition and F411 remain separate.
-## Timing Epoch Component
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_qemu_mpu.ps1 -Case timing-epoch -ClockMode instruction
-```
-
-This dedicated binary runs the production atomic Clock with explicit trusted
-test I/O, not MPU, DWT or TIM2 hardware. It verifies real Thread/SysTick/SVC
-preemption, raw rollover and sticky rejection. The exact result identifies the
-source and says `target_timing=false`. It is not a protected-APP or timing
-acceptance firmware. Existing MPU cases still require their real MPU behaviour.
-Adding this case makes the full default 41 groups / 161 executions; a selected
-subset must not be reported as the complete matrix. Report135 records the
-current five-group/six-execution per-profile increment.
-
-## Experimental Timing Hooks
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/run_qemu_mpu.ps1 -Case protected-startup -StartupIndex 0 -ClockMode instruction -TimingHooks -Release
-```
-
-`-TimingHooks` requires explicit unique startup indices from 0 and 6. It compiles the real MPU and
-five production workers without prototype dispatch. Only this fixture uses a
-synthetic counter and a 10000-sequence-unit window; product firmware rejects its
-test cfg. The result must explicitly say `target_timing=false`, include all five
-roles and conserve published/selected and started/completed epochs after drain.
-This selected test does not join the default 41-group matrix or prove physical
-DWT/TIM2 timing. Report137 has functional passes for both profiles and both
-indices, including a cache-only stack-warning gate and zero full scans.
-The native mask subchains fit 64 bytes, but three debug observer chains still
-exceed it; whole augmented-stack and physical timing acceptance remain open.
-
 ## UART Completion Pressure
 
 ```powershell
@@ -1164,7 +1053,7 @@ Repeat with `-Release`. The exclusive feature keeps the actual production
 tx_worker::run/ServiceIo/ServiceTx,2KiB TX stack,512-byte/depth8 channels and
 1024-byte UART with64-byte IRQ drain budget. Controlled protected producers and
 a lower-priority health observer are dedicated test actors, not a substitute
-normal command/RX/health configuration. No CNC business is required here.
+normal command/RX/health configuration. No auxiliary business is required here.
 
 Each of512 epochs formats16 reliable and12 diagnostic full512-byte records in
 private task buffers, accepting8 diagnostics and counting4 drops. Exact commit
@@ -1209,7 +1098,7 @@ CPU integration pressure, not physical performance, F411 pressure or full N22.
 
 ## Production Startup Feature Boundary
 
-The `protected-startup` family, including its joint-load variants, builds without
+The `protected-startup` family builds without
 default features and without `mpu-probe`. It uses the production versioned SVC
 dispatcher; the trusted test observer still inspects service installation and
 all existing startup/rollback/wait/health/output assertions remain enabled.
@@ -1281,19 +1170,3 @@ does not measure physical latency or operate F411. Other fixture flags are refus
 The default executes both selectors. Explicit `-ReferenceRpcLateIndex 0` or `1`
 can run only an unexecuted selector after a preserved runner/checker failure;
 it requires this mode and does not reinterpret the existing selector numbers.
-
-## SVC Envelope Protocol
-
-`-Case reference-app -TimingHooks -SvcEnvelope -ClockMode instruction`
-runs the existing normal/pending reference selectors with production START,
-target SVC and END processing. Add `-Release` for the second profile. The
-explicit mode cannot mix other fixture switches. The existing bounded timeout,
-four protected worker loops, MPU mappings and protocol assertions remain.
-
-Only counter reads use the existing trusted logical sequence (`test-io`): the
-guest checks target R12 outcomes, pending ownership before/after blocking,
-progress by all four roles and immutable frozen state. The runner requires one
-complete `TIMING_SVC_ENVELOPE` receipt with conserved counts. Default timing
-runs reject that receipt. This is CPU protocol coverage, not DWT/TIM2 frequency
-or physical microsecond acceptance. The F411 hardware counter branch is unchanged.
-

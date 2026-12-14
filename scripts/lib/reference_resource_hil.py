@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from uuid import uuid4
 
-import timing_hil as common
+import hil_common as common
 import reference_resources as resource
 import reference_resource_idle as idle_boundary
 

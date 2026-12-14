@@ -1,6 +1,5 @@
 pub mod context;
 pub(crate) mod critical;
-#[cfg(feature="mpu-timing")] pub(crate) mod timing;
 pub mod diagnostics;
 pub mod domain;
 #[cfg(feature = "mpu")]
@@ -15,8 +14,6 @@ pub mod stack_sample;
 pub mod image;
 #[cfg(feature = "mpu")]
 pub mod message;
-#[cfg(feature = "mpu-probe")]
-pub mod probe;
 #[cfg(feature = "mpu")]
 pub mod protection;
 #[cfg(feature = "mpu")]

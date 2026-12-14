@@ -10,15 +10,9 @@ pub use crate::task::diagnostics::{
     TraceHook,
 };
 use crate::task::scheduler;
-#[cfg(feature = "mpu-timing")]
-pub(crate) use crate::task::context::timing_clock;
 use crate::timer::{soft_timer, systick};
 
 pub type TaskEntry = fn(usize) -> !;
-#[cfg(feature="mpu-timing")]
-pub(crate) fn timing_begin(){crate::task::timing::begin();}
-#[cfg(feature = "mpu-lse-prepared")]
-pub(crate) fn timing_capture_start() { crate::platform::diagnostics::timing_capture_start(); }
 pub use crate::task::domain::{CreateError, Domain, Region, TaskPrivilege, TaskSpec};
 #[cfg(feature = "mpu")]
 pub use crate::task::image::{BootImage, ImageError, StaticTask};
@@ -40,8 +34,6 @@ pub use crate::task::{
     wait::Wait,
 };
 pub type TaskId = usize;
-#[cfg(feature = "mpu-lse-prepared")]
-pub use crate::task::protection::timing_window_snapshot;
 #[cfg(feature = "mpu")]
 pub use crate::task::protection::{
     HealthSpec, HealthSnapshot, TaskInfo, LedAction, StackSample, health_sample_stack, heartbeat_own, watchdog_feed,

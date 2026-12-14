@@ -13,7 +13,7 @@ param(
     [switch]$StartupByteDiagnostic,
     [switch]$Flash,
     [string]$Image,
-    [ValidateSet('app','protected-app','protected-reference','protected-reference-rx-latency','protected-reference-timing')][string]$Mode = 'app',
+    [ValidateSet('app','protected-reference')][string]$Mode = 'app',
     [string]$BuildMeta,
     [switch]$FramingValidation,
     [switch]$MaxLineValidation,
@@ -23,51 +23,38 @@ param(
     [string]$ControlOpenOcd,
     [string]$ControlOpenOcdScripts,
     [string]$ControlPython,
-    [ValidatePattern('^[0-9a-f]{6}$')][string]$FramingNonce,
-    [string]$TimingOutputDir
+    [ValidatePattern('^[0-9a-f]{6}$')][string]$FramingNonce
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$ProtocolMode = if ($Mode -in @('protected-reference-rx-latency','protected-reference-timing')) { 'protected-reference' } else { $Mode }
+$ProtocolMode = $Mode
 if($ControlPinValidation) {
     if($ControlEndpointsOnly -and !$ControlPausedFlash){throw 'CONTROL_PINS: Remaining endpoints require ControlPausedFlash'}
     if($Board -cne 'f411-nucleo' -or $Mode -cne 'protected-reference' -or $Port -cne 'COM6' -or
        $Probe -cne '0483:374b:02290191523200213638414B' -or !$BuildMeta -or $Image -or
        !$ControlOpenOcd -or !$ControlOpenOcdScripts -or !$ControlPython -or $Flash -or $ResetBeforeCapture -or
        $RequireBootBanner -or $StartupByteDiagnostic -or $FramingValidation -or $MaxLineValidation -or
-       $FramingNonce -or $TimingOutputDir -or $BaudRate -notin @(0,115200) -or $ReadTimeoutMs -notin @(0,3000)) {
+       $FramingNonce -or $BaudRate -notin @(0,115200) -or $ReadTimeoutMs -notin @(0,3000)) {
         throw 'CONTROL_PINS: Explicit D459 normal warm configuration and tools required'
     }
 } elseif($ControlEndpointsOnly -or $ControlPausedFlash -or $ControlOpenOcd -or $ControlOpenOcdScripts -or $ControlPython) {throw 'CONTROL_PINS: Options require ControlPinValidation'}
 if ($StartupByteDiagnostic -and ($Board -cne 'f411-nucleo' -or $Mode -cne 'protected-reference' -or
     !$ResetBeforeCapture -or !$RequireBootBanner -or $Flash -or !$BuildMeta -or $Image -or
-    $FramingValidation -or $MaxLineValidation -or $FramingNonce -or $TimingOutputDir -or
+    $FramingValidation -or $MaxLineValidation -or $FramingNonce -or
     $Port -cne 'COM6' -or $Probe -cne '0483:374b:02290191523200213638414B' -or
     $BaudRate -notin @(0,115200) -or $ReadTimeoutMs -notin @(0,3000) -or $StartupWindowMs -notin @(0,2500))) {
     throw 'APP_STARTUP_BYTES: Exact D459 strict reset diagnostic selectors required; no flash or mixed modes'
 }
-if ($MaxLineValidation -and ($FramingValidation -or $Mode -notin @('protected-app','protected-reference'))) {
-    throw 'APP_MAXLINE: MaxLineValidation requires ordinary protected-app/reference and cannot be combined with FramingValidation'
+if ($MaxLineValidation -and ($FramingValidation -or $Mode -ne 'protected-reference')) {
+    throw 'APP_MAXLINE: MaxLineValidation requires ordinary reference and cannot be combined with FramingValidation'
 }
-if ($FramingValidation -and $Mode -notin @('protected-app','protected-reference','protected-reference-timing')) {
-    throw 'APP_FRAMING: FramingValidation requires protected-app or protected-reference mode'
+if ($FramingValidation -and $Mode -ne 'protected-reference') {
+    throw 'APP_FRAMING: FramingValidation requires protected-reference mode'
 }
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = Split-Path -Parent (Split-Path -Parent $scriptDir)
-if ($Mode -eq 'protected-reference-timing') {
-    if ($Flash -or $ResetBeforeCapture -or $RequireBootBanner -or !$FramingValidation -or !$FramingNonce -or
-        !$TimingOutputDir -or $FramingNonce -cnotmatch '^[0-9a-f]{6}$' -or
-        $BaudRate -ne 115200 -or $ReadTimeoutMs -ne 3000 -or $StartupWindowMs -ne 2500) {
-        throw 'APP_FRAMING: Timing errors load requires fixed parameters, nonce/output and no flash/reset/banner requirement'
-    }
-    $TimingOutputDir = [IO.Path]::GetFullPath($TimingOutputDir)
-    $runsPrefix = [IO.Path]::GetFullPath((Join-Path $repoRoot 'runs')) + [IO.Path]::DirectorySeparatorChar
-    if (!$TimingOutputDir.StartsWith($runsPrefix,[StringComparison]::OrdinalIgnoreCase)) {
-        throw 'APP_FRAMING: Timing output must be a new directory under runs'
-    }
-} elseif ($TimingOutputDir) { throw 'APP_FRAMING: TimingOutputDir requires explicit timing mode' }
 if ($FramingNonce -and !$FramingValidation -and !$MaxLineValidation) { throw 'APP_FRAMING: FramingNonce requires FramingValidation or MaxLineValidation' }
 . (Join-Path (Join-Path (Split-Path -Parent $scriptDir) 'lib') 'board_profiles.ps1')
 . (Join-Path (Join-Path (Split-Path -Parent $scriptDir) 'lib') 'app_test_image.ps1')
@@ -118,14 +105,14 @@ function Send-ExpectLine {
         }
         $line = Normalize-Line -Line $rawLine
         Add-Content -Path $script:SessionLog -Value $line
-        $matched=if($ProtocolMode -in @('protected-app','protected-reference')){Test-AppSerialReply -Command $Command -Line $line}else{& $Match $line}
+        $matched=if($ProtocolMode -eq 'protected-reference'){Test-AppSerialReply -Command $Command -Line $line}else{& $Match $line}
         if ($matched) {
             return [ordered]@{ ok = $true; line = $line; label = $Label }
         }
-        if ($ProtocolMode -in @('protected-app','protected-reference') -and $line.StartsWith('ERR ')) { throw "APP_SERIAL_PROTOCOL: $line; no command replay" }
+        if ($ProtocolMode -eq 'protected-reference' -and $line.StartsWith('ERR ')) { throw "APP_SERIAL_PROTOCOL: $line; no command replay" }
     }
 
-    if ($ProtocolMode -in @('protected-app','protected-reference')) { throw "APP_SERIAL_PROTOCOL: $Label reply timeout; stop before another command" }
+    if ($ProtocolMode -eq 'protected-reference') { throw "APP_SERIAL_PROTOCOL: $Label reply timeout; stop before another command" }
     return [ordered]@{ ok = $false; line = ''; label = $Label }
 }
 
@@ -144,7 +131,7 @@ if ($StartupByteDiagnostic -and $imageSelection.Provenance.firmware_sha256 -cne 
     throw 'APP_STARTUP_BYTES: Unreviewed startup diagnostic image'
 }
 $timestamp = (Get-Date -Format 'yyyyMMdd_HHmmss') + '_' + [guid]::NewGuid().ToString('N').Substring(0,6)
-$outDir = if ($TimingOutputDir) { $TimingOutputDir } else { Join-Path (Join-Path $repoRoot 'runs/smoke') ("{0}_{1}" -f $timestamp, $boardConfig.name) }
+$outDir = Join-Path (Join-Path $repoRoot 'runs/smoke') ("{0}_{1}" -f $timestamp, $boardConfig.name)
 New-Item -ItemType Directory -Path $outDir | Out-Null
 $smokeSources = @((Join-Path $repoRoot 'scripts/lib/app_serial.ps1'), (Join-Path $repoRoot 'scripts/lib/app_framing.ps1'))
 if($ControlPinValidation){$smokeSources+=@((Join-Path $repoRoot 'scripts/lib/app_control_pins.ps1'),(Join-Path $repoRoot 'scripts/lib/control_pin_observation.py'))}
@@ -178,7 +165,7 @@ $summaryJson = Join-Path $outDir 'summary.json'
 $summaryCsv = Join-Path $outDir 'summary.csv'
 
 $gitSha = (& git -C $repoRoot rev-parse HEAD).Trim()
-$startupObservation=if($ProtocolMode -in @('protected-app','protected-reference')){New-AppSerialStartup -Mode $ProtocolMode}else{$null}
+$startupObservation=if($ProtocolMode -eq 'protected-reference'){New-AppSerialStartup -Mode $ProtocolMode}else{$null}
 $meta = [ordered]@{
     board = $boardConfig.name
     port = $Port
@@ -216,7 +203,7 @@ $serial.ReadTimeout = 200
 $serial.WriteTimeout = $effectiveReadTimeoutMs
 $serial.DtrEnable = $effectiveDtrEnable
 $serial.RtsEnable = $effectiveRtsEnable
-if ($ProtocolMode -in @('protected-app','protected-reference')) { $serial.Encoding = [Text.Encoding]::GetEncoding(28591) }
+if ($ProtocolMode -eq 'protected-reference') { $serial.Encoding = [Text.Encoding]::GetEncoding(28591) }
 
 $bootSeen = $false
 $taskBannerSeen = $false

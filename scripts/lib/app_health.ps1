@@ -1,4 +1,5 @@
-. (Join-Path $PSScriptRoot 'bridge_protocol.ps1')
+. (Join-Path $PSScriptRoot 'app_serial.ps1')
+
 
 function Assert-AppHealth($Condition, [string]$Message) {
     if (!$Condition) { throw "APP_HEALTH: $Message" }
@@ -28,7 +29,7 @@ function Convert-AppHealthFields([string]$Line, [string]$Prefix, [string[]]$Keys
     return $record
 }
 function Convert-AppHealthHeader([string]$Line, [switch]$Periodic,
-    [ValidateSet('protected-app','protected-reference')][string]$Mode='protected-app') {
+    [ValidateSet('protected-reference')][string]$Mode='protected-reference') {
     $keys=@('uptime','reset','wd','feeds','live','hb','stale','stack_warn','rx','tx','rxov','txov','rxerr','txerr','txrec')
     $keys+=if($Periodic){@('line_drop','cmd_drop','queue')}else{@('rx_pending','tx_pending','line_drop','cmd_drop','queue')}
     $r=Convert-AppHealthFields $Line $(if($Periodic){'health:'}else{'STAT'}) $keys
@@ -36,7 +37,7 @@ function Convert-AppHealthHeader([string]$Line, [switch]$Periodic,
     $r.wd=Convert-AppHealthBoolean $r.wd
     Assert-AppHealth (@('power_on','pin_reset','software','iwdg','wwdg','brownout','low_power') -ccontains $r.reset) 'Unknown reset reason'
     foreach($key in $keys | Where-Object {$_ -notin @('uptime','reset','wd')}) { $r[$key]=Convert-AppHealthNumber $r[$key] }
-    $workers=if($Mode -eq 'protected-reference'){4}else{5}
+    $workers=4
     Assert-AppHealth ($r.wd -and $r.feeds -gt 0 -and $r.live -eq ($workers+1) -and $r.hb -eq $workers) 'Watchdog/liveness contract not established'
     foreach($key in @('stale','stack_warn','rxov','txov','rxerr','txerr','txrec','line_drop','cmd_drop')) {
         Assert-AppHealth ($r[$key] -eq 0) "Unhealthy counter: $key"
@@ -48,7 +49,7 @@ function Convert-AppHealthHeader([string]$Line, [switch]$Periodic,
     return $r
 }
 function Convert-AppHealthTask([string]$Line,
-    [ValidateSet('protected-app','protected-reference')][string]$Mode='protected-app') {
+    [ValidateSet('protected-reference')][string]$Mode='protected-reference') {
     $r=Convert-AppHealthFields $Line 'TASK' @('pid','state','prio','runtime','stack_used','stack_free_low','hb','age','timeout','stale','warn')
     foreach($key in @('pid','runtime','age','timeout')) { $r[$key]=Convert-AppHealthNumber $r[$key] }
     Assert-AppHealth ($r.pid -lt 8 -and @('Ready','Running','Blocked','Sleeping') -ccontains $r.state) 'Invalid task pid/state'
@@ -68,9 +69,8 @@ function Convert-AppHealthTask([string]$Line,
         Assert-AppHealth ($r.prio -eq 7 -and !$r.hb -and $r.timeout -eq 0) 'Idle contract mismatch'
     } else {
         $roles=@{1='command';2='rx';3='tx';4='health'}
-        if($Mode -eq 'protected-app'){$roles[5]='sender'}
         Assert-AppHealth ($roles.ContainsKey([int]$r.prio)) 'Unexpected normal task priority'
-        $role=$roles[[int]$r.prio];$words=@{command=1016;rx=504;tx=504;health=1016;sender=2040}[$role]
+        $role=$roles[[int]$r.prio];$words=@{command=1016;rx=504;tx=504;health=1016}[$role]
         Assert-AppHealth ($r.hb -and $r.timeout -eq 1000 -and $r.age -le $r.timeout) 'Task heartbeat contract mismatch'
     }
     Assert-AppHealth ($r.stack_words -eq $words) 'Frozen usable stack size mismatch'
@@ -78,9 +78,8 @@ function Convert-AppHealthTask([string]$Line,
     return $r
 }
 function New-AppHealthSession {
-    param([ValidateSet('protected-app','protected-reference')][string]$Mode='protected-app')
+    param([ValidateSet('protected-reference')][string]$Mode='protected-reference')
     $roles=@('idle','command','rx','tx','health')
-    if($Mode -eq 'protected-app'){$roles+=@('sender')}
     [pscustomobject]@{Mode=$Mode;ExpectedRoles=$roles;LastNow=[long]0;Pending=$null;Frames=[long]0;Periodic=[long]0;Samples=[long]0;
         FirstStat=$null;LastStat=$null;FirstHealth=$null;LastHealth=$null;Roles=@{};MinFree=@{};
         LastTasks=@{};Failure=$null;LastFrame=$null;Sample=$null}
@@ -94,7 +93,7 @@ function Assert-AppHealthTime($Session,[long]$NowMs) {
 function Start-AppHealthStat($Session,[long]$NowMs,[int]$TimeoutMs) {
     Assert-AppHealthTime $Session $NowMs
     Assert-AppHealth (!$Session.Pending -and $TimeoutMs -gt 0 -and $NowMs -le [long]::MaxValue-$TimeoutMs) 'Invalid/overlapping STAT request'
-    $Session.Pending=[pscustomobject]@{Header=$null;Cnc=[Collections.Generic.List[string]]::new();Snapshot=$null;Tasks=@{};Started=$NowMs;Deadline=$NowMs+$TimeoutMs}
+    $Session.Pending=[pscustomobject]@{Header=$null;Tasks=@{};Started=$NowMs;Deadline=$NowMs+$TimeoutMs}
 }
 function Assert-AppHealthForward($Before,$After,[string[]]$Counters) {
     if(!$Before){return}
@@ -129,23 +128,9 @@ function Receive-AppHealthLine($Session,[AllowEmptyString()][string]$Line,[long]
             Assert-AppHealthForward $Session.LastStat $h @('uptime','feeds','rx','tx')
             $Session.Pending.Header=$h;return 'stat-part'
         }
-        if($Line.StartsWith('CNC ')) {
-            Assert-AppHealth ($Session.Mode -eq 'protected-app') 'CNC report in reference configuration'
-            $p=$Session.Pending
-            Assert-AppHealth ($p -and $p.Header -and !$p.Snapshot -and $p.Tasks.Count -eq 0) 'Unexpected CNC report'
-            $prefix=@('CNC state=','CNC lines=','CNC errors=')[$p.Cnc.Count]
-            Assert-AppHealth ($Line.StartsWith($prefix)) 'Out-of-order CNC report'
-            $p.Cnc.Add($Line)
-            if($p.Cnc.Count -eq 3) {
-                $p.Snapshot=Convert-BridgeSnapshot -Lines @($p.Cnc) -LoadingForm boolean -AllowUart
-                Assert-AppHealth ($p.Snapshot.errors -eq 0 -and $p.Snapshot.last_error -eq 0 -and
-                    $p.Snapshot.acked -le $p.Snapshot.sent -and $p.Snapshot.sent -le $p.Snapshot.lines) 'Unhealthy/inconsistent CNC report'
-            }
-            return 'stat-part'
-        }
         if($Line.StartsWith('TASK ')) {
             $p=$Session.Pending
-            Assert-AppHealth ($p -and $p.Header -and ($Session.Mode -eq 'protected-reference' -or $p.Snapshot)) 'Unsolicited/out-of-order TASK'
+            Assert-AppHealth ($p -and $p.Header) 'Unsolicited/out-of-order TASK'
             $t=Convert-AppHealthTask $Line -Mode $Session.Mode
             Assert-AppHealth (!$p.Tasks.ContainsKey($t.role)) 'Duplicate task role/PID'
             Assert-AppHealth (@($p.Tasks.Values | Where-Object {$_.pid -eq $t.pid}).Count -eq 0) 'Duplicate task PID'

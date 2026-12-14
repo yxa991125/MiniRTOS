@@ -6,8 +6,8 @@ from pathlib import Path
 import re
 import struct
 
-import timing_hil as common
-import timing_reference_capture as normal
+import hil_common as common
+import reference_restore as normal
 
 ROOT = common.ROOT
 require = common.clock.require

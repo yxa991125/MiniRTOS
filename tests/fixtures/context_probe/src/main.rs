@@ -15,7 +15,6 @@ include!(concat!(env!("OUT_DIR"), "/selection.rs"));
 #[path = "../../../../src/bsp/mod.rs"] mod bsp;
 #[path = "../../../../src/bsp/f411_interrupt_policy.rs"] mod board_policy;
 #[path = "../../../../src/device/mod.rs"] mod device;
-#[path = "../../../../src/driver/mod.rs"] mod driver;
 #[path = "../../../../src/ipc/mod.rs"] mod ipc;
 #[path = "../../../../src/kernel.rs"] mod kernel;
 #[path = "../../../../src/monitor.rs"] mod monitor;

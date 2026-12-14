@@ -77,14 +77,6 @@ dependencies = [
  "cortex-m",
  "cortex-m-rt",
  "cortex-m-semihosting",
- "cortexos-timing-runtime",
-]
-
-[[package]]
-name = "cortexos-timing-runtime"
-version = "0.1.0"
-dependencies = [
- "cortex-m",
 ]
 
 [[package]]

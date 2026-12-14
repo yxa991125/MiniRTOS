@@ -1,5 +1,5 @@
 //! Signal completion records and scheduler sleep are observed separately.
-use crate::{app_state::CommandPrivate,cnc_state::SenderPrivate,wait_wrap_case::{Case,WAIT_TICKS,WRAP_SEED},
+use crate::{app_state::CommandPrivate,peer_state::PeerPrivate,wait_wrap_case::{Case,WAIT_TICKS,WRAP_SEED},
     rpc_deadline_case::TickAudit,task::{diagnostics::{TraceEvent,TraceEventKind},
         domain::{Domain,F411_DOMAINS,TaskPrivilege,TaskSpec,reached},image::BootImage,protection as gate,scheduler,
         service_policy::{Handle,MAX_SERVICE_OBJECTS,ObjectKind,Operation,PolicyBuilder},
@@ -67,7 +67,7 @@ fn images(){
     let images=unsafe{[BootImage::zeroed(domains[0],0,peer).unwrap(),BootImage::zeroed(domains[1],2,client).unwrap()]};
     let pids=scheduler::preview_boot_images(&images).unwrap();assert_eq!(pids,[1,2]);gate::create_boot_system(&images,&pids,policy(),&[]).unwrap();
     let index=free(|cs|STATE.borrow(cs).borrow().case.0)as u32;
-    unsafe{core::ptr::addr_of_mut!((*(images[0].layout().state.start as *mut SenderPrivate)).bridge_sequence).write(index);
+    unsafe{core::ptr::addr_of_mut!((*(images[0].layout().state.start as *mut PeerPrivate)).sequence).write(index);
         core::ptr::addr_of_mut!((*(images[1].layout().state.start as *mut CommandPrivate)).request_sequence).write(index);}
 }
 pub fn register(){let stack=BLOCKER_STACK.claim().unwrap();images();assert_eq!(scheduler::create_task_spec(TaskSpec::trusted(blocker,0,stack,1)).unwrap(),3);scheduler::set_trace_hook(Some(trace));}
@@ -197,8 +197,8 @@ pub fn after(observed:Option<Observed>){
         }
     });
 }
-fn peer(state:&'static mut SenderPrivate)->!{
-    assert!(cortex_m::register::control::read().bits()&3==3);let case=Case::new(state.bridge_sequence as usize).unwrap();
+fn peer(state:&'static mut PeerPrivate)->!{
+    assert!(cortex_m::register::control::read().bits()&3==3);let case=Case::new(state.sequence as usize).unwrap();
     for _ in 0..if case.sleep(){0}else{2*repeats()}{gate::clock_sleep(CLOCK,1_000_000).unwrap();for _ in 0..3{gate::give_signal(SIGNAL).unwrap();}}
     loop{gate::clock_sleep(CLOCK,1_000_000).unwrap();}
 }

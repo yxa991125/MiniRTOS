@@ -16,8 +16,6 @@ mod board_policy;
 mod bsp;
 #[path = "../../../../src/device/mod.rs"]
 mod device;
-#[path = "../../../../src/driver/mod.rs"]
-mod driver;
 #[path = "../../../../src/ipc/mod.rs"]
 mod ipc;
 #[path = "../../../../src/kernel.rs"]

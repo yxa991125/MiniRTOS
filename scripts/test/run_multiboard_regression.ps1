@@ -1,10 +1,7 @@
 param(
     [switch]$IncludeBench,
-    [switch]$IncludeF103Debug,
     [switch]$SkipSmoke,
-    [string]$F103Port,
     [string]$F411Port,
-    [string]$F103Probe,
     [string]$F411Probe,
     [string[]]$SmokeBoardPorts = @(),
     [string[]]$SmokeBoardProbes = @(),
@@ -12,8 +9,7 @@ param(
     [string[]]$BuildMatrix = @(
         'f411-nucleo:debug:app:required',
         'f411-nucleo:release:app:required',
-        'f407vet6-c63a:release:app:required',
-        'f103c8-bluepill:release:app:required'
+        'f407vet6-c63a:release:app:required'
     ),
     [ValidateSet('Manual', 'BoardSpec')]
     [string]$BuildMatrixSource = 'Manual',
@@ -196,7 +192,7 @@ function Parse-BuildEntry {
     if ($profile -notin @('debug', 'release')) {
         throw "invalid profile '$profile' in build matrix entry '$Entry'"
     }
-    if ($mode -notin @('app', 'bench', 'uart-probe')) {
+    if ($mode -notin @('app', 'bench')) {
         throw "invalid mode '$mode' in build matrix entry '$Entry'"
     }
 
@@ -265,9 +261,6 @@ function Get-BuildMatrixFromBoardSpecs {
         if ($IncludeOptionalBuilds) {
             if ([bool](Get-JsonProp -Object $capabilities -Name 'bench')) {
                 $entries.Add("$name`:release`:bench`:optional")
-            }
-            if ([bool](Get-JsonProp -Object $capabilities -Name 'uart_probe')) {
-                $entries.Add("$name`:release`:uart-probe`:optional")
             }
         }
     }
@@ -353,11 +346,8 @@ if ($BuildMatrixSource -eq 'BoardSpec') {
 $meta = [ordered]@{
     timestamp = $timestamp
     include_bench = [bool]$IncludeBench
-    include_f103_debug = [bool]$IncludeF103Debug
     skip_smoke = [bool]$SkipSmoke
-    f103_port = $F103Port
     f411_port = $F411Port
-    f103_probe = $F103Probe
     f411_probe = $F411Probe
     smoke_board_ports = @($SmokeBoardPorts)
     smoke_board_probes = @($SmokeBoardProbes)
@@ -396,29 +386,6 @@ if ($buildEntries.Count -eq 0) {
     throw "build matrix produced no entries after board filtering"
 }
 
-if ($IncludeF103Debug) {
-    $hasF103Debug = $false
-    foreach ($entry in $buildEntries) {
-        if ($entry.Board -eq 'f103c8-bluepill' -and $entry.Profile -eq 'debug' -and $entry.Mode -eq 'app') {
-            $hasF103Debug = $true
-            break
-        }
-    }
-    if (-not $hasF103Debug) {
-        if ($boardFilter.Count -eq 0 -or $boardFilter.ContainsKey('f103c8-bluepill')) {
-            $buildEntries.Add([pscustomobject]@{
-                    Board = 'f103c8-bluepill'
-                    Profile = 'debug'
-                    Mode = 'app'
-                    Required = $false
-                })
-        }
-    }
-} else {
-    if ($boardFilter.Count -eq 0 -or $boardFilter.ContainsKey('f103c8-bluepill')) {
-        Add-SkippedStep -Name 'build_f103_debug_app' -Reason 'disabled by default (64K conservative FLASH often overflows in debug profile)'
-    }
-}
 
 if ($IncludeBench) {
     $hasBench = $false
@@ -470,13 +437,6 @@ if (@($SmokeBoardPorts).Count -gt 0) {
             })
     }
 } else {
-    if ($F103Port) {
-        $smokeTargets.Add([pscustomobject]@{
-                Board = 'f103rct6-generic'
-                Port = $F103Port
-                Probe = $F103Probe
-            })
-    }
     if ($F411Port) {
         $smokeTargets.Add([pscustomobject]@{
                 Board = 'f411-nucleo'

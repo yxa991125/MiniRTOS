@@ -8,7 +8,7 @@ import app_isolation_image as typed
 from app_isolation_observation import field_type
 from elftools.elf.elffile import ELFFile
 import reference_watchdog_observation as ordinary
-from timing_calibration import require, parse_values
+from hil_observation import require, parse_values
 
 PROTOCOL='reference-sampling-observation-v1'
 BANK=0x20005CBC

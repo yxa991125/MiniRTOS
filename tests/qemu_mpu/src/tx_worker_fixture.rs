@@ -1,9 +1,7 @@
-// Production TX run loop and CNC formatter, real Sender RPC, controlled UART sink.
+// Real RPC copy and TX ordering under a controlled UART drain.
 use crate::{
+    peer_state::PeerPrivate,
     app_state::{CommandPrivate, HealthPrivate, TxPrivate},
-    cnc_engine::{SendError, SenderIo},
-    cnc_rpc::{self, Request, Response, Snapshot},
-    cnc_state::{SenderPrivate, SenderTransport},
     output::services::ServiceTx,
     task::{
         domain::{Domain, F411_DOMAINS},
@@ -22,13 +20,14 @@ use cortex_m::interrupt::{Mutex, free};
 const REL: Handle = Handle::from_raw(0xC001_0200);
 const DIAG: Handle = Handle::from_raw(0xC001_0601);
 const APP: Handle = Handle::from_raw(0xC001_0302);
-const CNC: Handle = Handle::from_raw(0xC001_0303);
+const AUX: Handle = Handle::from_raw(0xC001_0303);
 const CLOCK: Handle = Handle::from_raw(0xC001_0704);
 const HEALTH: Handle = Handle::from_raw(0xC001_0505);
 const REQUEST: Handle = Handle::from_raw(0xC001_0206);
 const REPLY: Handle = Handle::from_raw(0xC001_0207);
 const READY: Handle = Handle::from_raw(0xC001_0108);
-const STAT:&[u8]=b"CNC state=idle machine=unknown loading=0 runtime=online link=bridge\r\nCNC lines=2 sent=0 acked=0 inflight=0 inflight_lines=0\r\nCNC errors=0 last_error=0 last_resp_len=0\r\n";
+// Keep the original 168-byte record and queue pressure.
+const STAT: &[u8; 168] = &[0x6B; 168];
 const FIRST: usize = 1024 + 512 + 7 * 4 + 4 + STAT.len() + 4;
 const TOTAL: usize = FIRST + 8 * 4 + 4 + 4;
 struct Capture {
@@ -94,7 +93,7 @@ pub fn on_tick(now: u32) {
     }
     if ack {
         uart_io::receive_control(&[2]);
-        gate::uart_irq(UartRole::CncUart);
+        gate::uart_irq(UartRole::AuxUart);
     }
     gate::uart_irq(UartRole::AppUart);
 }
@@ -192,9 +191,9 @@ fn policy() -> gate::ServicePolicy {
     }
     b.grant(2, APP, Operation::UartWrite).unwrap();
     b.grant(3, APP, Operation::UartStats).unwrap();
-    b.grant(3, CNC, Operation::UartWrite).unwrap();
-    b.grant(3, CNC, Operation::UartRead).unwrap();
-    b.grant(3, CNC, Operation::UartWaitRx).unwrap();
+    b.grant(3, AUX, Operation::UartWrite).unwrap();
+    b.grant(3, AUX, Operation::UartRead).unwrap();
+    b.grant(3, AUX, Operation::UartWaitRx).unwrap();
     b.grant(3, REL, Operation::QueueSend).unwrap();
     b.grant(3, DIAG, Operation::LogSubmit).unwrap();
     b.grant(1, REQUEST, Operation::RpcAccept).unwrap();
@@ -262,7 +261,7 @@ pub fn register() {
             },
             gate::UartSpec {
                 slot: 3,
-                port: gate::UartPort::Cnc,
+                port: gate::UartPort::Aux,
             },
         ],
         Some(gate::HealthSpec {
@@ -282,69 +281,23 @@ fn protected() {
             .is_unprivileged()
     );
 }
-struct DryIo;
-impl SenderIo for DryIo {
-    fn ready(&self, _: SenderTransport) -> bool {
-        true
-    }
-    fn line(&mut self, _: SenderTransport, _: u32, _: &[u8]) -> Result<(), SendError> {
-        Err(SendError::Unavailable)
-    }
-    fn realtime(&mut self, _: SenderTransport, _: u32, _: u8) -> Result<(), SendError> {
-        Err(SendError::Unavailable)
-    }
-}
-fn server(state: &'static mut SenderPrivate) -> ! {
+fn server(state: &'static mut PeerPrivate) -> ! {
     protected();
-    state.runtime_online = true;
     let mut packet = [0; 204];
-    let mut response = [0; 192];
     loop {
         gate::heartbeat_own(HEALTH).unwrap();
         match gate::rpc_accept(REQUEST, &mut packet, Wait::Poll) {
             Ok(r) => {
-                let now = gate::clock_now(CLOCK).unwrap();
-                let n = cnc_rpc::dispatch(
-                    state,
-                    r.opcode,
-                    r.payload(&packet).unwrap(),
-                    now,
-                    &mut DryIo,
-                    &mut response,
-                );
-                gate::rpc_reply(REPLY, r.id, &response[..n]).unwrap();
+                state.sequence += 1;
+                assert_eq!(r.opcode as u32, state.sequence);
+                let payload = r.payload(&packet).unwrap();
+                assert_eq!(payload, STAT);
+                gate::rpc_reply(REPLY, r.id, payload).unwrap();
             }
             Err(e) => assert_eq!(e.code, E::TimedOut),
         }
         gate::clock_sleep(CLOCK, 20).unwrap();
     }
-}
-#[inline(never)]
-fn request(state: &mut CommandPrivate, request: Request<'_>) -> Response {
-    gate::heartbeat_own(HEALTH).unwrap();
-    let (op, n) = request.encode(&mut state.line).unwrap();
-    let id = gate::rpc_submit(REQUEST, op, &state.line[..n], Wait::For(200)).unwrap();
-    let r = gate::rpc_wait_reply(REPLY, id, &mut state.incoming, Wait::For(200)).unwrap();
-    gate::heartbeat_own(HEALTH).unwrap();
-    Response::decode(r.payload(&state.incoming).unwrap()).unwrap()
-}
-#[inline(never)]
-fn unit(state: &mut CommandPrivate, command: Request<'_>) {
-    assert!(matches!(request(state, command), Response::Unit));
-}
-#[inline(never)]
-fn load_line(state: &mut CommandPrivate, line: &str) {
-    assert!(matches!(
-        request(state, Request::LoadLine(line)),
-        Response::Load(_)
-    ));
-}
-#[inline(never)]
-fn snapshot(state: &mut CommandPrivate) -> Snapshot {
-    let Response::Snapshot(s) = request(state, Request::Snapshot) else {
-        panic!("missing snapshot");
-    };
-    s
 }
 fn command(state: &'static mut CommandPrivate) -> ! {
     protected();
@@ -365,28 +318,25 @@ fn command(state: &'static mut CommandPrivate) -> ! {
     }
     assert!(gate::log_submit(DIAG, b"D1\r\n").unwrap());
     assert!(gate::log_submit(DIAG, b"D2\r\n").unwrap());
-    unit(state, Request::BeginLoad);
-    for line in ["G1 X1", "G1 X2"] {
-        load_line(state, line);
+    for op in 1..=7 {
+        gate::heartbeat_own(HEALTH).unwrap();
+        state.line[..STAT.len()].copy_from_slice(STAT);
+        let id = gate::rpc_submit(REQUEST, op, &state.line[..STAT.len()], Wait::For(200)).unwrap();
+        state.line.fill(0);
+        let reply = gate::rpc_wait_reply(REPLY, id, &mut state.incoming, Wait::For(200)).unwrap();
+        gate::heartbeat_own(HEALTH).unwrap();
+        let record = reply.payload(&state.incoming).unwrap();
+        assert_eq!(record, STAT);
+        if op == 7 {
+            gate::queue_send(REL, 0, record, Wait::For(200)).unwrap();
+            state.incoming.fill(0xCC);
+        }
     }
-    unit(state, Request::EndLoad);
-    unit(state, Request::SetTransport(SenderTransport::Bridge));
-    let s = snapshot(state);
-    assert_eq!(s.sender.job_lines, 2);
-    unit(state, Request::Clear);
-    publish(state, &s);
     gate::give_signal(READY).unwrap();
     loop {
         gate::heartbeat_own(HEALTH).unwrap();
         gate::clock_sleep(CLOCK, 100).unwrap();
     }
-}
-#[inline(never)]
-fn publish(state: &mut CommandPrivate, snapshot: &Snapshot) {
-    let record = crate::cnc_output::stat(&mut state.output, snapshot).unwrap();
-    assert_eq!(record, STAT);
-    gate::queue_send(REL, 0, record, Wait::For(200)).unwrap();
-    state.output.fill(0xCC);
 }
 fn transmitter(state: &'static mut TxPrivate) -> ! {
     protected();
@@ -412,7 +362,7 @@ fn controller(state: &'static mut HealthPrivate) -> ! {
             Err(e) => assert_eq!(e.code, E::TimedOut),
         }
     }
-    gate::uart_write(CNC, &[1], Wait::Poll).unwrap();
+    gate::uart_write(AUX, &[1], Wait::Poll).unwrap();
     loop {
         gate::heartbeat_own(HEALTH).unwrap();
         let s = gate::uart_stats(APP).unwrap();
@@ -458,10 +408,10 @@ fn late_diagnostic(state: &mut HealthPrivate) {
         state.output[..4].copy_from_slice(&[b'A', b'0' + n, b'\r', b'\n']);
         gate::queue_send(REL, 0, &state.output[..4], Wait::For(100)).unwrap();
     }
-    gate::uart_write(CNC, &[2], Wait::Poll).unwrap();
+    gate::uart_write(AUX, &[2], Wait::Poll).unwrap();
     // The fixed IRQ only acknowledges after observing the actual Log wait.
     assert_eq!(
-        gate::uart_read(CNC, &mut state.output[..1], Wait::For(200)),
+        gate::uart_read(AUX, &mut state.output[..1], Wait::For(200)),
         Ok(1)
     );
     assert_eq!(state.output[0], 2);

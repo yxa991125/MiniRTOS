@@ -1,6 +1,5 @@
 #![forbid(unsafe_code)]
 
-pub const JOB_LINES: usize = 8;
 pub const BAD_LINES: usize = 12;
 pub const DIAGNOSTICS: usize = 8;
 pub const BAD_BYTES: usize = 194;

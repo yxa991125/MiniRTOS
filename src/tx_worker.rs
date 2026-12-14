@@ -65,7 +65,7 @@ impl Worker {
             Ok(Progress::Committed(stream)) => {
                 self.batch += 1;
                 if self.batch == COMMIT_BATCH {
-                    // A yield alone does not give lower-priority Sender/Health CPU time.
+                    // A yield alone does not give lower-priority Health CPU time.
                     io.sleep(BATCH_SLEEP_MS)?;
                     self.batch = 0;
                 }

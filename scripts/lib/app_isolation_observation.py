@@ -12,8 +12,8 @@ from elftools.dwarf.dwarf_expr import DWARFExprParser
 from elftools.elf.elffile import ELFFile
 
 import app_isolation_image as image
-from timing_calibration import parse_values, require, uint
-from timing_calibration_image import sha
+from hil_observation import parse_values, require, uint
+from hil_digest import sha
 
 PROTOCOL = "app-isolation-observation-v2"
 TRACE_FIELDS = ("task_creates", "context_switches", "task_sleeps", "task_blocks",
@@ -139,7 +139,7 @@ def runtime_layout(data, *, watchdog=False):
 def expected_sources(root):
     names = {"Cargo.toml", "Cargo.lock", "build.rs", ".cargo/config.toml",
              "scripts/config/board_profiles.json", "scripts/lib/board_profiles.ps1",
-             "scripts/build/build_board.ps1", "scripts/lib/mpu_layout_report.ps1",
+             "scripts/build/build_board.ps1",
              "scripts/lib/stack_audit.py", "scripts/lib/stack_audit_requirements.txt",
              "scripts/lib/firmware_identity.ps1"}
     for directory in ("src", "tests/fixtures/app_isolation_probe"):
@@ -149,6 +149,7 @@ def expected_sources(root):
 
 
 def prepare(meta_path, root, *, reference=False):
+    require(reference is True, "reference fixture required")
     root, path = Path(root).resolve(), Path(meta_path).resolve()
     path.relative_to(root)
     raw = path.read_bytes()
@@ -156,10 +157,10 @@ def prepare(meta_path, root, *, reference=False):
     require(meta["status"] == "passed" and type(meta["exit_code"]) is int and meta["exit_code"] == 0
             and meta["runnable"] is True and meta["flash_allowed"] is True, "passed runnable receipt required")
     require((meta["board"], meta["feature"], meta["chip"], meta["target"], meta["mode"], meta["profile"])
-            == ("f411-nucleo", "board-f411-nucleo", "STM32F411RETx", "thumbv7em-none-eabihf", "reference-fault-probe" if reference else "app-isolation-probe", "release")
+            == ("f411-nucleo", "board-f411-nucleo", "STM32F411RETx", "thumbv7em-none-eabihf", "reference-fault-probe", "release")
             and meta["mpu_case"] is None and meta["timing_case"] is None and meta["timing_stage"] is None
-            and meta["timing_verified"] is False, "dedicated F411 role10 release receipt required")
-    variant = image.variant_for(meta['app_actor'],meta['fault_case'],meta.get('watchdog_policy') if reference else None,reference=reference)
+            and meta["timing_verified"] is False, "dedicated F411 role14 release receipt required")
+    variant = image.variant_for(meta['app_actor'],meta['fault_case'],meta.get('watchdog_policy'),reference=reference)
     folder = path.parent
     require(Path(meta["output_dir"]).resolve() == folder
             and Path(meta["snapshot"]).resolve() == folder / "CortexOS.elf", "receipt must own archived ELF")
@@ -192,17 +193,14 @@ def prepare(meta_path, root, *, reference=False):
         spans=sorted((v['address'],v['address']+v['bytes']) for v in runtime.values())
         require(all(end<=start for (_,end),(start,_) in zip(spans,spans[1:])), 'boundary/runtime objects overlap')
     for name in ("scripts/lib/context_save_gate.py", "scripts/lib/app_isolation_observation.py", "scripts/lib/app_isolation_image.py",
-                 "scripts/lib/timing_calibration.py", "scripts/lib/timing_calibration_image.py"):
+                 "scripts/lib/hil_observation.py", "scripts/lib/hil_digest.py"):
         inputs[name] = sha((root / name).read_bytes())
-    result = {"schema": 1, "status": "offline-isolation-observation-plan", "fixture_protocol": PROTOCOL,
+    result = {"schema": 1, "status": "offline-isolation-observation-plan", "reference": True, "fixture_protocol": "reference-fault-observation-v1",
             "firmware_sha256": sha(data), "inputs": inputs, "inspection": inspection, "runtime": runtime,
             "sampling": {"samples": 3, "settle_ns": 1_000_000_000, "period_ns": PERIOD_NS,
                          "max_read_ns": READ_NS, "total_ns": TOTAL_NS, "min_span_ns": MIN_SPAN_NS},
             "hardware_access": False, "hardware_authorized": False, "isolation_verified": False,
             "stable_halt_verified": False, "complete_goal": False}
-    if reference:
-        result["reference"] = True
-        result["fixture_protocol"] = "reference-fault-observation-v1"
     return result
 
 
@@ -286,8 +284,8 @@ def validate(snapshot, plan):
             and snapshot["reset_reason"] == [runtime["reset_reason"]["software_value"]], "watchdog enabled/fed/reset or wrong reset epoch")
     indices = runtime["trace"]["indices"]
     require(set(indices) == set(TRACE_FIELDS) and set(indices.values()) == set(range(9)), "trace indices mismatch")
-    require(snapshot["trace"][indices["task_creates"]] == (4 if plan.get("reference") else 5) and snapshot["trace"][indices["task_deletes"]] == 0,
-            "five APP task-create events missing or a task deleted")
+    require(snapshot["trace"][indices["task_creates"]] == 4 and snapshot["trace"][indices["task_deletes"]] == 0,
+            "four APP task-create events missing or a task deleted")
     return {"actor": spec["actor"], "fault_case": spec["fault_case"], "pid": actor + 1,
             "cfsr": cfsr, "pc": w[16], "fault_address": spec["fault_address"]}
 

@@ -1,5 +1,5 @@
 //! Full queues are built by actual protected clients, not direct pool writes.
-use crate::{app_state::{CommandPrivate,HealthPrivate},cnc_state::SenderPrivate,
+use crate::{app_state::{CommandPrivate,HealthPrivate},peer_state::PeerPrivate,
     rpc_submit_case::{Case,Mode,WAIT_TICKS,REQUEST_DEPTH,REQUEST_BYTES},rpc_deadline_case::{TickAudit,WRAP_SEED},
     task::{diagnostics::{TraceEvent,TraceEventKind},domain::{Domain,F411_DOMAINS,TaskPrivilege,TaskSpec,reached},
         image::BootImage,protection as gate,scheduler,
@@ -105,7 +105,7 @@ fn register_images(){
     scheduler::assert_submit_initial(1);
     let index=free(|cs|STATE.borrow(cs).borrow().case.0) as u32;
     unsafe{
-        core::ptr::addr_of_mut!((*(images[0].layout().state.start as *mut SenderPrivate)).bridge_sequence).write(index);
+        core::ptr::addr_of_mut!((*(images[0].layout().state.start as *mut PeerPrivate)).sequence).write(index);
         core::ptr::addr_of_mut!((*(images[1].layout().state.start as *mut CommandPrivate)).request_sequence).write(index);
         for rank in 0..2 {
             let state=images[2+rank].layout().state.start as *mut HealthPrivate;
@@ -326,8 +326,8 @@ fn raw_zero(opcode:u32,bytes:&[u8])->Result<gate::RequestId,Error>{
     gate::RequestId::from_raw(id).ok_or(Error::new(ErrorCode::Protocol))
 }
 fn stale_reply(id:u32){assert_eq!(gate::rpc_reply(REPLY,gate::RequestId::from_raw(id).unwrap(),&[0xED;16]),Err(Error::new(ErrorCode::StaleRequest)));}
-fn server(state:&'static mut SenderPrivate)->!{
-    let case=Case::new(state.bridge_sequence as usize).unwrap();let mut bytes=[0xCC;28];
+fn server(state:&'static mut PeerPrivate)->!{
+    let case=Case::new(state.sequence as usize).unwrap();let mut bytes=[0xCC;28];
     for pair in 0..repeats(){
     for round in 0..case.phases(){
         gate::clock_sleep(CLOCK,1_000_000).unwrap();

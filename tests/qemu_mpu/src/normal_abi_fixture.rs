@@ -1,5 +1,5 @@
 //! Adversarial actors with the unchanged normal Manifest, never APP acceptance.
-use crate::{health_io, normal_abi_cases::{Case,RequestCase,QueueCase,COUNT,REQUEST_COUNT,QUEUE_COUNT,ROLES}, protected_app_config::*,
+use crate::{health_io, normal_abi_cases::{Case,RequestCase,QueueCase,COUNT,REQUEST_COUNT,QUEUE_COUNT,ROLES}, fixture_policy::*,
     task::{diagnostics::{TraceCounters,TraceEvent,TraceEventKind}, domain::{Domain,Region,F411_DOMAINS,TaskPrivilege},
         image::BootImage, protection as gate, scheduler, syscall_abi::{self as abi,Operation,Reply}, user_buffer, wait::{Wait,WaitStats}}, uart_io};
 use core::cell::RefCell;
@@ -39,11 +39,11 @@ struct Snapshot {
 fn snapshot()->Snapshot {
     gate::assert_deny_storage();
     let (wait,pending)=gate::probe_wait_snapshot();let app=uart_io::app_stats();
-    let cnc=uart_io::kernel::stats(uart_io::UartRole::CncUart);
+    let aux=uart_io::kernel::stats(uart_io::UartRole::AuxUart);
     let queues=gate::queue_counts();
     Snapshot {trace:scheduler::trace_counters(),wait,pending,queues,
         uart:[app.rx_bytes,app.tx_bytes,app.rx_pending as u32,app.tx_pending as u32,
-            cnc.rx_bytes,cnc.tx_bytes,cnc.rx_pending as u32,cnc.tx_pending as u32],
+            aux.rx_bytes,aux.tx_bytes,aux.rx_pending as u32,aux.tx_pending as u32],
         devices:health_io::app_stats(),drains:uart_io::drain_calls(),
         io_calls:uart_io::normal_calls(),log:crate::normal_message_model::log_stats(),
         pendsv:unsafe {(0xE000_ED04 as *const u32).read_volatile()} & (1<<28)}
@@ -237,7 +237,7 @@ pub fn register() {
         BootImage::zeroed::<Actor>(F411_DOMAINS[3],2,rx).unwrap(),
         BootImage::zeroed::<TxActor>(F411_DOMAINS[4],3,tx).unwrap(),
         BootImage::zeroed::<Actor>(F411_DOMAINS[2],4,health).unwrap(),
-        BootImage::zeroed::<Actor>(F411_DOMAINS[0],5,sender).unwrap(),
+        BootImage::zeroed::<Actor>(F411_DOMAINS[0],5,peer).unwrap(),
     ]};
     assert!(images.iter().all(|i|i.domain.permissions==0));
     let pids=scheduler::preview_boot_images(&images).unwrap();let ids=TaskIds::new(pids).unwrap();
@@ -335,7 +335,7 @@ fn tx_original(state:&mut TxActor) {
 }
 fn tx(state:&'static mut TxActor)->! {tx_original(state);crate::normal_scalar_fixture::errors(&mut state.record,2);crate::normal_scalar_fixture::tx();crate::normal_io_fixture::errors(&mut state.record,2);crate::normal_io_fixture::tx(&mut state.record);park()}
 fn health(state:&'static mut Actor)->! {rejects(state,3);request_errors(state,3);crate::normal_scalar_fixture::errors(&mut state.buffer,3);crate::normal_snapshot_fixture::run(&mut state.buffer,3);crate::normal_rpc_fixture::run_errors(&mut state.buffer,3);crate::normal_io_fixture::errors(&mut state.buffer,3);sample();assert!(gate::watchdog_feed(HEALTH).unwrap());crate::normal_io_fixture::health();crate::normal_rpc_fixture::client(&mut state.buffer,1);park()}
-fn sender(state:&'static mut Actor)->! {rejects(state,4);crate::normal_scalar_fixture::errors(&mut state.buffer,4);crate::normal_rpc_fixture::run_errors(&mut state.buffer,4);crate::normal_io_fixture::errors(&mut state.buffer,4);crate::normal_io_fixture::sender(&mut state.buffer);let mut packet=[0u8;208];crate::normal_rpc_fixture::server(&mut packet,0);park()}
+fn peer(state:&'static mut Actor)->! {rejects(state,4);crate::normal_scalar_fixture::errors(&mut state.buffer,4);crate::normal_rpc_fixture::run_errors(&mut state.buffer,4);crate::normal_io_fixture::errors(&mut state.buffer,4);crate::normal_io_fixture::peer(&mut state.buffer);let mut packet=[0u8;208];crate::normal_rpc_fixture::server(&mut packet,0);park()}
 pub fn on_tick(now:u32) {
     assert!(now<200,"normal ABI fixture deadline");
     let complete=free(|cs|STATE.borrow(cs).borrow().done==31);if !complete {return;}

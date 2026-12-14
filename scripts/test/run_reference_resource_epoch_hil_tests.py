@@ -16,7 +16,7 @@ from uuid import uuid4
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT / "scripts/lib"))
 import reference_resource_epoch_hil as hil
-from timing_calibration_image import sha
+from hil_digest import sha
 
 META=ROOT / "runs/build/20261111_152459_4edfb5_f411-nucleo_release_protected-reference/build_meta.json"
 BUDGET=ROOT / "runs/mpu-coalesced-resource-pressure/20261111-v1/normal-budget.json"

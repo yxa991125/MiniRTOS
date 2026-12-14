@@ -1,7 +1,7 @@
 //! Fixed snapshot outputs under the unchanged normal authorization graph.
 use crate::{normal_snapshot_cases::{Case,COUNT,GROUPS},normal_abi_cases::ROLES,
     task::{domain::{Domain,Region},protection as gate,scheduler,syscall_abi::Reply,user_buffer},
-    protected_app_config::{HEALTH,TaskIds}};
+    fixture_policy::{HEALTH,TaskIds}};
 use core::cell::RefCell;
 use cortex_m::interrupt::{free,Mutex};
 use cortex_m_semihosting::hprintln;

@@ -29,20 +29,6 @@ static FIRST_SWITCH: AtomicU32 = AtomicU32::new(u32::MAX);
 static IRQ_PROBED: AtomicU32 = AtomicU32::new(0);
 static FAST_IRQS: AtomicU32 = AtomicU32::new(0);
 static DEFERRED_IRQS: AtomicU32 = AtomicU32::new(0);
-#[cfg(feature="mpu-svc-envelope")]
-static VIEW_PHASE:AtomicU32=AtomicU32::new(0);
-#[cfg(feature="mpu-svc-envelope")]
-static VIEW_BORROW:AtomicU32=AtomicU32::new(0);
-#[cfg(feature="mpu-svc-envelope")]
-static VIEW_FAST:AtomicU32=AtomicU32::new(0);
-#[cfg(feature="mpu-svc-envelope")]
-static VIEW_DEFERRED:AtomicU32=AtomicU32::new(0);
-#[cfg(feature="mpu-svc-envelope")]
-static VIEW_THREAD_DENIED:AtomicU32=AtomicU32::new(0);
-#[cfg(feature="mpu-svc-envelope")]
-static VIEW_IRQ_DENIED:AtomicU32=AtomicU32::new(0);
-#[cfg(feature="mpu-svc-envelope")]
-static VIEW_BOUNDS:AtomicU32=AtomicU32::new(0);
 #[path = "../../../src/ipc/rx_stream.rs"]
 mod rx_stream;
 #[path = "../../../src/ipc/rx_spsc.rs"]
@@ -55,8 +41,6 @@ static POLICY: kernel::InterruptPolicy = kernel::InterruptPolicy {
     irqs: &[
         kernel::IrqPriority { number: 38, priority: 0 },
         kernel::IrqPriority { number: 6, priority: 0x20 },
-        #[cfg(feature="mpu-lse-reference")]
-        kernel::IrqPriority { number: 50, priority: 0 },
     ],
 };
 
@@ -96,11 +80,7 @@ fn probe_critical_restore() {
 }
 
 pub fn probe_fast_irq_in_svc() {
-    #[cfg(feature="mpu-timing")]
-    crate::timing_fixture::svc_nested_probe();
     if IRQ_PROBED.swap(1, Ordering::AcqRel) != 0 { return; }
-    #[cfg(feature="mpu-lse-reference")]
-    crate::lse_fixture::svc_probe();
     assert_eq!(read(0xE000_ED04) & 0x1ff, 11);
     assert_eq!(cortex_m::register::basepri::read(), 0x10);
     assert!(cortex_m::register::primask::read().is_active());
@@ -118,53 +98,10 @@ pub fn probe_fast_irq_in_svc() {
     assert_eq!(DEFERRED_IRQS.load(Ordering::Acquire), 0);
 }
 
-#[cfg(feature="mpu-svc-envelope")]
-pub fn probe_svc_view_borrowed() {
-    if DEFERRED_IRQS.load(Ordering::Acquire)!=1 ||
-        VIEW_PHASE.compare_exchange(0,1,Ordering::AcqRel,Ordering::Acquire).is_err() {return}
-    assert_eq!(read(0xE000_ED04)&0x1ff,11);
-    assert_eq!(cortex_m::register::basepri::read(),0);
-    assert!(cortex_m::register::primask::read().is_active());
-    VIEW_BORROW.store(1,Ordering::Release);
-    let pending=read(0xE000_ED04)&(1<<28);
-    unsafe{(0xE000_E204 as *mut u32).write_volatile(1<<6);}
-    cortex_m::asm::dsb();cortex_m::asm::isb();
-    assert_eq!(VIEW_FAST.load(Ordering::Acquire),1);
-    assert_eq!(VIEW_DEFERRED.load(Ordering::Acquire),0);
-    assert_eq!(read(0xE000_ED04)&(1<<28),pending);
-}
-
-#[cfg(feature="mpu-svc-envelope")]
-pub fn svc_view_released() {VIEW_BORROW.store(0,Ordering::Release);}
-
-#[cfg(feature="mpu-svc-envelope")]
-pub fn report_svc_view() {
-    assert_eq!(VIEW_PHASE.load(Ordering::Acquire),2);
-    assert_eq!(VIEW_FAST.load(Ordering::Acquire),1);
-    assert_eq!(VIEW_DEFERRED.load(Ordering::Acquire),1);
-    assert_eq!(VIEW_BORROW.load(Ordering::Acquire),0);
-    assert_eq!(VIEW_THREAD_DENIED.load(Ordering::Acquire),1);
-    assert_eq!(VIEW_IRQ_DENIED.load(Ordering::Acquire),1);
-    assert_eq!(VIEW_BOUNDS.load(Ordering::Acquire),5);
-    hprintln!("TIMING_SVC_VIEW fast=1 deferred=1 basepri=0 thread_denied=true irq_denied=true bounds=5 borrowed=true released=true source=test-io target_timing=false");
-}
-
 #[unsafe(no_mangle)]
 extern "C" fn DefaultHandler() {
     match read(0xE000_ED04) & 0x1ff {
-        #[cfg(feature="mpu-lse-reference")]
-        66 => crate::lse_fixture::irq(),
         54 => {
-            #[cfg(feature="mpu-svc-envelope")]
-            if VIEW_PHASE.load(Ordering::Acquire)==1 {
-                assert_eq!(cortex_m::register::basepri::read(),0);
-                assert_eq!(VIEW_BORROW.load(Ordering::Acquire),1);
-                assert_eq!(scheduler::svc_frame_privilege(usize::MAX,32),None);
-                VIEW_IRQ_DENIED.store(1,Ordering::Release);
-                VIEW_FAST.fetch_add(1,Ordering::Release);
-                unsafe{(0xE000_E200 as *mut u32).write_volatile(1<<6);}
-                return
-            }
             assert_eq!(cortex_m::register::basepri::read(), 0x10);
             assert_eq!(DEFERRED_IRQS.load(Ordering::Acquire), 0);
             assert!(IRQ_RX.push_sample(b'A', false));
@@ -174,15 +111,6 @@ extern "C" fn DefaultHandler() {
             unsafe { (0xE000_E200 as *mut u32).write_volatile(1 << 6); }
         }
         22 => {
-            #[cfg(feature="mpu-svc-envelope")]
-            if VIEW_PHASE.load(Ordering::Acquire)==1 {
-                assert_eq!(cortex_m::register::basepri::read(),0);
-                assert_eq!(VIEW_FAST.load(Ordering::Acquire),1);
-                assert_eq!(VIEW_BORROW.load(Ordering::Acquire),0);
-                VIEW_DEFERRED.fetch_add(1,Ordering::Release);
-                VIEW_PHASE.store(2,Ordering::Release);
-                return
-            }
             assert_eq!(cortex_m::register::basepri::read(), 0);
             assert_eq!(FAST_IRQS.load(Ordering::Acquire), 1);
             crate::task::critical::free(|_| {
@@ -270,10 +198,6 @@ pub fn run() -> ! {
 
 pub struct BoardContext;
 impl BoardContext {
-    #[cfg(feature="mpu-timing")]
-    pub fn init_timing(&mut self,_:&mut cortex_m::peripheral::DCB,_:&mut cortex_m::peripheral::DWT) {
-        crate::timing_fixture::initialize();
-    }
     pub fn take() -> Option<Self> {
         let at = (0xE000_E400usize + 38) as *mut u8;
         unsafe {
@@ -287,12 +211,10 @@ impl BoardContext {
         unsafe {
             (0xE000_E104 as *mut u32).write_volatile(1 << 6);
             (0xE000_E100 as *mut u32).write_volatile(1 << 6);
-            #[cfg(feature="mpu-lse-reference")]
-            (0xE000_E104 as *mut u32).write_volatile(1 << 18);
         }
         cortex_m::asm::dsb();
         cortex_m::asm::isb();
-        uart_io::set_ready(UartRole::CncUart, false);
+        uart_io::set_ready(UartRole::AuxUart, false);
         Some(Self)
     }
     pub fn emit_boot_banner(&self) {
@@ -302,17 +224,9 @@ impl BoardContext {
         160_000_000
     }
     pub fn reset_reason(&self) -> ResetReason {
-        #[cfg(feature="mpu-lse-reference")]
-        crate::lse_fixture::thread_probe();
-        #[cfg(feature="mpu-svc-envelope")]
-        {
-            assert_eq!(scheduler::svc_frame_privilege(usize::MAX,32),None);
-            VIEW_THREAD_DENIED.store(1,Ordering::Release);
-        }
         let mut ids = [usize::MAX; 8];
         assert_eq!(kernel::list_tasks(&mut ids), 1);
         assert_eq!(ids[0], 0);
-        #[cfg(not(feature="mpu-queue-cost"))]
         kernel::set_trace_hook(Some(trace));
         ResetReason::Software
     }
@@ -322,10 +236,6 @@ impl BoardContext {
 }
 
 fn trace(event: TraceEvent) {
-    #[cfg(feature="mpu-svc-envelope")]
-    if event.kind==TraceEventKind::ContextSwitch {
-        crate::svc_envelope_fixture::switched(event.pid,event.aux);
-    }
     #[cfg(feature="reference-rpc-late")]
     crate::reference_rpc_late_fixture::trace(event);
     #[cfg(feature="reference-pressure")]
@@ -415,15 +325,6 @@ pub fn before_svc(sp: *mut u32, exc: u32) {
     let pid = kernel::current_pid().unwrap();
     let r = role(pid);
     let domain = crate::reference_app_config::DOMAINS[r];
-    #[cfg(feature="mpu-svc-envelope")]
-    if VIEW_BOUNDS.compare_exchange(0,u32::MAX,Ordering::AcqRel,Ordering::Acquire).is_ok() {
-        assert_eq!(scheduler::svc_frame_privilege(sp as usize,32),Some(TaskPrivilege::Protected(domain)));
-        for (address,bytes) in [(usize::MAX-7,32),(sp as usize,usize::MAX),
-            (domain.stack.start-8,32),(domain.stack.end().unwrap()-24,32),(sp as usize+4,32)] {
-            assert_eq!(scheduler::svc_frame_privilege(address,bytes),None);
-        }
-        VIEW_BOUNDS.store(5,Ordering::Release);
-    }
     assert_eq!(kernel::task_priority(pid), Some((r + 1) as u8));
     assert!(
         matches!(scheduler::current_privilege(), Some(TaskPrivilege::Protected(d)) if d == domain)
@@ -464,8 +365,6 @@ pub fn before_svc(sp: *mut u32, exc: u32) {
         (0xE000_ED98 as *mut u32).write_volatile(selected);
     });
     let selector = read(sp as usize);
-    #[cfg(feature="svc-entry-scratch")]
-    crate::svc_entry_scratch::ordinary_selector(selector);
     let op = crate::task::syscall_abi::operation(selector).expect("invalid production selector")
         as usize;
     assert!((1..=29).contains(&op));
@@ -672,8 +571,6 @@ pub fn on_tick(now: u32) {
             && CALLS[0][9].load(Ordering::Relaxed) == CALLS[0][12].load(Ordering::Relaxed)
             && CALLS[3][9].load(Ordering::Relaxed) == CALLS[3][12].load(Ordering::Relaxed)
         {
-            #[cfg(feature="mpu-timing")]
-            if !crate::timing_fixture::verify_frozen(){return}
             receipt(now);
         }
     }

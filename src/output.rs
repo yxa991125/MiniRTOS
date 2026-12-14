@@ -68,26 +68,6 @@ pub fn line<'a>(buffer: &'a mut [u8], args: fmt::Arguments<'_>) -> Result<&'a [u
     let len = record.bytes()?.len();
     Ok(&record.buffer[..len])
 }
-pub fn bridge_line<'a>(
-    buffer: &'a mut [u8],
-    sequence: u32,
-    line: &[u8],
-) -> Result<&'a [u8], RecordError> {
-    let text = core::str::from_utf8(line).map_err(|_| RecordError::InvalidText)?;
-    if text.contains(['\r', '\n']) {
-        return Err(RecordError::InvalidText);
-    }
-    let mut record = Record::new(buffer);
-    writeln!(record, "CNCOUT LINE {} {}", sequence, text).map_err(|_| RecordError::Format)?;
-    let len = record.bytes()?.len();
-    Ok(&record.buffer[..len])
-}
-pub fn bridge_realtime(buffer: &mut [u8], sequence: u32, byte: u8) -> Result<&[u8], RecordError> {
-    let mut record = Record::new(buffer);
-    writeln!(record, "CNCOUT RT {} {:02X}", sequence, byte).map_err(|_| RecordError::Format)?;
-    let len = record.bytes()?.len();
-    Ok(&record.buffer[..len])
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stream {

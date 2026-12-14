@@ -13,7 +13,7 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/lib'))
 import context_probe_image as image
-import timing_hil as common
+import hil_common as common
 
 
 def leaves(value, path=()):
@@ -149,7 +149,7 @@ def main():
         (folder / 'tests.log').write_text(output.getvalue(), encoding='utf-8')
         assert tested.wasSuccessful()
         for path in (Path(__file__), args.build_matrix, args.prior_result, args.corrected_runner,
-                     ROOT / 'scripts/lib/context_probe_image.py', ROOT / 'scripts/lib/timing_hil.py'):
+                     ROOT / 'scripts/lib/context_probe_image.py', ROOT / 'scripts/lib/hil_common.py'):
             inputs[path.resolve().relative_to(ROOT).as_posix()] = image.sha(path.read_bytes())
     except Exception as failure:
         error = repr(failure)

@@ -1,33 +1,9 @@
 #![forbid(unsafe_code)]
 
-pub const ACTORS: [&str; 5] = ["command", "rx", "tx", "health", "sender"];
+pub const ACTORS: [&str; 4] = ["command", "rx", "tx", "health"];
 pub const CASES: [&str; 6] = ["peer-read", "peer-write", "kernel", "peripheral", "guard", "execute"];
 pub const REFERENCE_CASES: [&str; 11] = ["peer-read", "peer-write", "kernel", "peripheral", "guard", "execute", "stale-addresses", "guard-stack", "table-held", "logger-held", "uart-disabled"];
-pub const DOMAINS: [usize; 5] = [1, 3, 4, 2, 0];
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Spec {
-    pub actor: usize,
-    pub case: usize,
-}
-
-impl Spec {
-    pub fn named(actor: &str, case: &str) -> Option<Self> {
-        Some(Self { actor: ACTORS.iter().position(|v| *v == actor)?, case: CASES.iter().position(|v| *v == case)? })
-    }
-    pub const fn decode(variant: u32) -> Option<Self> {
-        if variant == 0 || variant > 30 { return None; }
-        Some(Self { actor: ((variant - 1) / 6) as usize, case: ((variant - 1) % 6) as usize })
-    }
-    pub const fn variant(self) -> Option<u32> {
-        if self.actor >= 5 || self.case >= 6 { return None; }
-        Some(1 + self.actor as u32 * 6 + self.case as u32)
-    }
-    pub const fn domain(self) -> usize { DOMAINS[self.actor] }
-    pub const fn peer_domain(self) -> usize { DOMAINS[(self.actor + 1) % 5] }
-    pub const fn watchdog_ms(self) -> u32 { 0 }
-    pub const fn clock_now_allowed(self) -> bool { true }
-}
+pub const DOMAINS: [usize; 4] = [1, 3, 4, 2];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReferenceSpec {
@@ -38,7 +14,7 @@ pub struct ReferenceSpec {
 
 impl ReferenceSpec {
     pub fn named(actor: &str, case: &str, watchdog: &str) -> Option<Self> {
-        let actor = ACTORS[..4].iter().position(|v| *v == actor)?;
+        let actor = ACTORS.iter().position(|v| *v == actor)?;
         let case = REFERENCE_CASES.iter().position(|v| *v == case)?;
         let watchdog = match watchdog { "disabled" => false, "enabled" => true, _ => return None };
         if case >= 8 && (actor != 0 || case == 10 && watchdog) { return None; }

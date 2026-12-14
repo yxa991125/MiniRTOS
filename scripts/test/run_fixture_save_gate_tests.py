@@ -15,8 +15,8 @@ import app_isolation_image as app
 import context_save_gate as gate
 import startup_probe_image as startup
 import uart_deadline_probe_image as uart
-import timing_hil as common
-from timing_calibration_image import sha
+import hil_common as common
+from hil_digest import sha
 from elftools.elf.elffile import ELFFile
 
 

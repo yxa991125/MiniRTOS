@@ -182,7 +182,7 @@ fn assignments(mut check: impl FnMut([usize; 4])) -> usize {
 }
 
 #[test]
-fn every_assignment_has_exact_grants_and_cnc_slots_are_not_defined() {
+fn every_assignment_has_exact_grants_and_reserved_slots_are_not_defined() {
     assert_eq!(
         assignments(|pids| {
             let manifest = Manifest::new(TaskIds::new(pids).unwrap());
@@ -293,13 +293,13 @@ fn every_assignment_binds_two_rx_clients_one_uart_and_only_the_health_manager() 
             assert!(!bindings.validate(
                 &[uart::UartSpec {
                     slot: 2,
-                    port: uart::Port::Cnc
+                    port: uart::Port::Aux
                 }],
                 &policy
             ));
             bindings.install(&UARTS);
             assert_eq!(bindings.get(1), Some(uart::Port::App));
-            assert_eq!(bindings.slot(uart::Port::Cnc), None);
+            assert_eq!(bindings.slot(uart::Port::Aux), None);
         }),
         840
     );

@@ -3,18 +3,19 @@ mod startup_case;
 use startup_case::{Case, COUNT};
 
 #[test]
-fn startup_selectors_cover_twelve_successes_and_fourteen_distinct_failures() {
+fn startup_selectors_cover_three_successes_and_fourteen_distinct_failures() {
     let mut names = std::collections::BTreeSet::new();
     let mut successes = Vec::new();
-    for index in 0..COUNT {
+    for index in (0..16).chain([20]) {
         let case = Case::from_index(index).unwrap();
         assert_eq!(case as u8, index);
         assert!(names.insert(case.name()));
         assert_eq!(Case::parse(format!("protected-startup {index}").as_bytes()), Some(case));
         if case.failure_stage().is_none() { successes.push(index); }
     }
-    assert_eq!(successes, [0, 6, 16, 17, 18, 19, 20, 21, 22, 23, 24,25]);
-    for index in COUNT..=u8::MAX { assert!(Case::from_index(index).is_none()); }
+    assert_eq!(successes, [0, 6, 20]);
+    assert_eq!(COUNT, 17);
+    for index in (16..20).chain(21..=u8::MAX) { assert!(Case::from_index(index).is_none()); }
 }
 #[test]
 fn startup_failure_stages_do_not_alias_success_or_later_publication() {
@@ -29,7 +30,7 @@ fn startup_failure_stages_do_not_alias_success_or_later_publication() {
         assert_eq!(case.failure_stage(), Some(14));
     }
     for index in 0..7 { assert!(!Case::from_index(index).unwrap().is_late()); }
-    for index in 16..COUNT { assert!(!Case::from_index(index).unwrap().is_late()); }
+    assert!(!Case::SlowTx.is_late());
 }
 #[test]
 fn startup_command_line_rejects_noncanonical_or_foreign_input() {

@@ -1,5 +1,5 @@
 //! Production RPC SVCs, actual Thread replies and explicitly deferred scanning.
-use crate::{app_state::CommandPrivate,cnc_state::SenderPrivate,
+use crate::{app_state::CommandPrivate,peer_state::PeerPrivate,
     task::{diagnostics::{TraceEvent,TraceEventKind},domain::{Domain,F411_DOMAINS,TaskPrivilege,TaskSpec,reached},
         image::BootImage,protection as gate,scheduler,service_policy::{Handle,MAX_SERVICE_OBJECTS,ObjectKind,Operation,PolicyBuilder},
         syscall_abi::{self as abi,Error,ErrorCode,Operation as Call},wait::Wait},
@@ -108,7 +108,7 @@ pub fn register() {
     // Task-side code must not read the trusted observer's kernel-RAM state.
     let first=free(|cs|STATE.borrow(cs).borrow().program.first) as u32;
     unsafe {
-        core::ptr::addr_of_mut!((*(images[0].layout().state.start as *mut SenderPrivate)).bridge_sequence).write(first);
+        core::ptr::addr_of_mut!((*(images[0].layout().state.start as *mut PeerPrivate)).sequence).write(first);
         core::ptr::addr_of_mut!((*(images[1].layout().state.start as *mut CommandPrivate)).request_sequence).write(first);
     }
     assert_eq!(scheduler::create_task_spec(TaskSpec::trusted(blocker,0,BLOCKER_STACK.claim().unwrap(),1)).unwrap(),3);
@@ -276,8 +276,8 @@ pub fn after(observed:Option<Observed>) {
         }
     });
 }
-fn server(state:&'static mut SenderPrivate)->! {
-    let program=task_program(state.bridge_sequence as usize);
+fn server(state:&'static mut PeerPrivate)->! {
+    let program=task_program(state.sequence as usize);
     let mut packet=[0;204];let mut previous=None;
     #[cfg(feature="rpc-reply-pressure")]
     let mut previous_pair=None;
@@ -286,7 +286,7 @@ fn server(state:&'static mut SenderPrivate)->! {
         let case=Case::new(index).unwrap();
         let request=gate::rpc_accept(REQUEST,&mut packet,Wait::Forever).unwrap();
         assert_eq!(request.opcode,64+index as u32);assert_eq!(request.payload(&packet).unwrap(),&[index as u8,0x5C]);
-        state.bridge_sequence+=1;
+        state.sequence+=1;
         gate::clock_sleep(CLOCK,1_000_000).unwrap();
         #[cfg(feature="rpc-reply-pressure")]
         if !case.recovery(){if let Some(id)=previous_pair{
@@ -296,7 +296,7 @@ fn server(state:&'static mut SenderPrivate)->! {
         if case.recovery(){
             assert_eq!(gate::rpc_reply(REPLY,previous.unwrap(),&[0xED;16]),Err(Error::new(ErrorCode::StaleRequest)));
         } else {previous=Some(request.id);}
-        let mut payload=[0;8];let len=crate::rpc_deadline_case::payload(case,state.bridge_sequence,&mut payload);
+        let mut payload=[0;8];let len=crate::rpc_deadline_case::payload(case,state.sequence,&mut payload);
         let result=gate::rpc_reply(REPLY,request.id,&payload[..len]);
         if case.success(){result.unwrap();}else{assert_eq!(result,Err(Error::new(ErrorCode::StaleRequest)));}
         assert_eq!(gate::rpc_reply(REPLY,request.id,&[0xDD;16]),Err(Error::new(ErrorCode::StaleRequest)));
@@ -304,7 +304,7 @@ fn server(state:&'static mut SenderPrivate)->! {
         if case.recovery(){previous_pair=Some(request.id);}
     }
     }
-    assert_eq!(state.bridge_sequence,(program.first+program.phases()*repeats()) as u32);
+    assert_eq!(state.sequence,(program.first+program.phases()*repeats()) as u32);
     loop {gate::clock_sleep(CLOCK,1_000_000).unwrap();}
 }
 fn client(state:&'static mut CommandPrivate)->! {

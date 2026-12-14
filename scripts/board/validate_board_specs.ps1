@@ -258,18 +258,6 @@ function New-BoardTestManifest {
                 -Note 'Only boards that explicitly support bench expose this step.'))
         }
 
-        if ([bool](Get-Prop -Object $capabilities -Name 'uart_probe')) {
-            $steps.Add((New-TestStep `
-                -Board $name `
-                -Category 'build' `
-                -Name 'uart_probe_build' `
-                -Command "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build_board.ps1 -Board $name -Profile release -Mode uart-probe" `
-                -Required $false `
-                -HardwareRequired $false `
-                -ManualGate '' `
-                -Note 'Compile-only UART probe regression.'))
-        }
-
         if ([bool](Get-Prop -Object $capabilities -Name 'default_app')) {
             $steps.Add((New-TestStep `
                 -Board $name `
@@ -282,29 +270,6 @@ function New-BoardTestManifest {
                 -Note 'Does not run automatically from board onboarding validation.'))
         }
 
-        if ([bool](Get-Prop -Object $capabilities -Name 'bridge_transport')) {
-            $steps.Add((New-TestStep `
-                -Board $name `
-                -Category 'hardware' `
-                -Name 'pc_bridge_fake_grbl' `
-                -Command "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test/cnc_bridge.ps1 -Board $name -ControllerPort <PORT> -FakeGrbl" `
-                -Required $false `
-                -HardwareRequired $true `
-                -ManualGate 'requires flashed controller and serial port; fake GRBL only' `
-                -Note 'Bridge transport uses AppUart and does not imply direct external-link UART support.'))
-        }
-
-        if ([bool](Get-Prop -Object $capabilities -Name 'direct_external_link')) {
-            $steps.Add((New-TestStep `
-                -Board $name `
-                -Category 'manual' `
-                -Name 'direct_external_link_assignment' `
-                -Command '' `
-                -Required $false `
-                -HardwareRequired $true `
-                -ManualGate 'requires external device wiring and separate safety review' `
-                -Note 'This is a capability declaration only; no real external device command is generated.'))
-        }
     }
 
     return [pscustomobject]@{
@@ -413,7 +378,6 @@ function Validate-Board {
         Add-Issue -Board $name -Severity ERROR -Message 'missing uart section'
     } else {
         Validate-Uart -Board $name -Uart (Get-Prop -Object $uart -Name 'app') -Name 'app' -Required $true
-        Validate-Uart -Board $name -Uart (Get-Prop -Object $uart -Name 'external_link') -Name 'external_link' -Required $false
     }
 
     if ($null -eq $controls) {
@@ -432,22 +396,10 @@ function Validate-Board {
     if ($null -eq $capabilities) {
         Add-Issue -Board $name -Severity ERROR -Message 'missing capabilities section'
     } else {
-        foreach ($field in @('default_app', 'bench', 'uart_probe', 'bridge_transport', 'direct_external_link')) {
+        foreach ($field in @('default_app', 'bench')) {
             [void](Test-RequiredBool -Board $name -Object $capabilities -Name $field -Path 'capabilities')
         }
 
-        $cncRuntime = Get-Prop -Object $capabilities -Name 'cnc_sender_runtime'
-        if ([string]::IsNullOrWhiteSpace([string]$cncRuntime)) {
-            Add-Issue -Board $name -Severity ERROR -Message 'missing capabilities.cnc_sender_runtime'
-        }
-
-        $bridgeTransport = [bool](Get-Prop -Object $capabilities -Name 'bridge_transport')
-        if ($bridgeTransport) {
-            $appUart = if ($null -ne $uart) { Get-Prop -Object $uart -Name 'app' } else { $null }
-            if ($null -eq $appUart -or -not [bool](Get-Prop -Object $appUart -Name 'supported')) {
-                Add-Issue -Board $name -Severity ERROR -Message 'bridge_transport requires supported uart.app'
-            }
-        }
     }
 
     $profile = Find-Profile -Profiles $Profiles -Name $name
@@ -475,9 +427,6 @@ function Validate-Board {
         if ($null -ne $capabilities -and $null -ne $profile.supports) {
             if ([bool](Get-Prop -Object $capabilities -Name 'bench') -ne [bool]$profile.supports.bench) {
                 Add-Issue -Board $name -Severity ERROR -Message "bench capability mismatch: spec=$((Get-Prop -Object $capabilities -Name 'bench')) profile=$($profile.supports.bench)"
-            }
-            if ([bool](Get-Prop -Object $capabilities -Name 'uart_probe') -ne [bool]$profile.supports.uart_probe) {
-                Add-Issue -Board $name -Severity ERROR -Message "uart_probe capability mismatch: spec=$((Get-Prop -Object $capabilities -Name 'uart_probe')) profile=$($profile.supports.uart_probe)"
             }
         }
     }

@@ -8,8 +8,8 @@ from capstone.arm import ARM_OP_IMM
 from elftools.elf.elffile import ELFFile
 
 import reference_resources as resource
-from timing_calibration import require
-from timing_calibration_image import sha
+from hil_observation import require
+from hil_digest import sha
 
 ROOT = Path(__file__).resolve().parents[2]
 IMAGE = "033EAEDDF78CF0F3C78C6DF137E6C45EB022CC506D11FE338B8A02A3F46AF880"

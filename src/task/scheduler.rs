@@ -676,22 +676,10 @@ pub extern "C" fn __cortexos_validate_bootstrap() {
         "invalid bootstrap SVC"
     );
     super::context::startup::on_bootstrap_svc();
-    #[cfg(feature="mpu-timing")]
-    super::timing::runtime();
 }
 
 pub fn current_privilege() -> Option<TaskPrivilege> {
     task_privilege(CURRENT_PID.load(Ordering::Relaxed))
-}
-
-#[cfg(feature = "mpu-timing")]
-pub(super) fn current_waiting() -> bool {
-    free(current_waiting_in)
-}
-#[cfg(feature = "mpu-timing")]
-pub(crate) fn current_waiting_in(cs: &CriticalSection) -> bool {
-    TASKS.borrow(cs).borrow().get(CURRENT_PID.load(Ordering::Relaxed)).and_then(|t| t.as_ref())
-        .is_some_and(|t| matches!(t.state, TaskState::Blocked | TaskState::Sleeping))
 }
 
 pub fn task_privilege(pid: usize) -> Option<TaskPrivilege> {
@@ -819,8 +807,6 @@ pub fn tick() {
     tick_at(now);
 }
 
-// Keep timing-only scheduler temporaries out of earlier SysTick stages.
-#[cfg_attr(all(feature = "mpu-reference", feature = "mpu-timing"), inline(never))]
 pub fn tick_at(now: u32) {
     if !SCHED_STARTED.load(Ordering::Relaxed) {
         return;
@@ -888,8 +874,6 @@ pub fn tick_at(now: u32) {
         if requeue_current {
             let _ = ready_push_back(&mut ready_queues, &mut tasks, current_pid);
         }
-        #[cfg(feature="mpu-timing")]
-        super::timing::tick_masked();
     });
 
     if pend_switch {
@@ -1091,25 +1075,11 @@ pub fn context_switch(save_sp: *mut u32) -> *mut u32 {
 
     emit_trace(TraceEventKind::ContextSwitch, switched_to, switched_from);
 
-    #[cfg(all(feature = "mpu-reference", feature = "mpu-timing"))]
-    {
-        activate_context(next_sp)
-    }
-    #[cfg(not(all(feature = "mpu-reference", feature = "mpu-timing")))]
     {
         #[cfg(feature = "mpu")]
         super::protection::activate(current_privilege().unwrap());
         next_sp
     }
-}
-
-// Let the completed selection frame end before the final MPU lookup/install.
-#[cfg(all(feature = "mpu-reference", feature = "mpu-timing"))]
-#[inline(never)]
-#[unsafe(export_name = "__cortexos_activate_context")]
-extern "C" fn activate_context(next_sp: *mut u32) -> *mut u32 {
-    super::protection::activate(current_privilege().unwrap());
-    next_sp
 }
 
 pub fn sleep_ms(ms: u32) {
@@ -1502,8 +1472,7 @@ fn update_effective_priority_locked(
     need_switch
 }
 
-#[cfg_attr(all(feature = "mpu-reference", feature = "mpu-timing"), inline(never))]
-#[cfg_attr(not(all(feature = "mpu-reference", feature = "mpu-timing")), inline)]
+#[inline]
 fn ready_push_back(
     ready_queues: &mut ReadyQueues,
     tasks: &mut [Option<Tcb>; MAX_TASKS],
@@ -1519,10 +1488,6 @@ fn ready_push_back(
     }
 
     let prev_tail = ready_queues.tails[prio];
-    #[cfg(feature="mpu-timing")]
-    let timing_key=super::timing::key(&task.privilege);
-    #[cfg(feature="mpu-timing")]
-    let timing_since=super::timing::ready_start(timing_key);
 
     if let Some(task) = tasks.get_mut(pid).and_then(|slot| slot.as_mut()) {
         task.ready_prev = prev_tail;
@@ -1543,8 +1508,6 @@ fn ready_push_back(
     if ready_queues.counts[prio] == 1 {
         READY_MASK.fetch_or(1u32 << prio, Ordering::Relaxed);
     }
-    #[cfg(feature="mpu-timing")]
-    super::timing::ready_commit(timing_key,timing_since);
 
     true
 }
@@ -1607,8 +1570,6 @@ fn ready_pop_highest(
     let prio = highest_ready_priority(READY_MASK.load(Ordering::Relaxed))? as usize;
     let pid = ready_queues.heads[prio]?;
     let removed = ready_remove(ready_queues, tasks, pid);
-    #[cfg(feature="mpu-timing")]
-    if removed {super::timing::selected(super::timing::key(&tasks[pid].as_ref().unwrap().privilege));}
     if removed { Some(pid) } else { None }
 }
 
@@ -1929,14 +1890,6 @@ fn ready_count(ready_queues: &ReadyQueues, prio: u8) -> u8 {
     }
 }
 
-#[cfg(feature = "mpu-idle-read-diagnostic")]
-core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/idle_read_wait.S")));
-
-#[cfg(feature = "mpu-idle-read-diagnostic")]
-unsafe extern "C" {
-    fn cortexos_idle_read_wait();
-}
-
 fn idle_task(_arg: usize) -> ! {
     loop {
         soft_timer::dispatch();
@@ -1948,14 +1901,9 @@ fn idle_task(_arg: usize) -> ! {
                 cortex_m::asm::nop();
             }
         }
-        #[cfg(all(not(feature = "bench"), not(feature = "mpu-idle-read-diagnostic")))]
+        #[cfg(not(feature = "bench"))]
         {
             cortex_m::asm::wfi();
-        }
-        // Identical diagnostic call paths; only the wait instruction differs.
-        #[cfg(feature = "mpu-idle-read-diagnostic")]
-        unsafe {
-            cortexos_idle_read_wait();
         }
     }
 }
@@ -2048,31 +1996,4 @@ fn init_stack_frame(
         assert!(layout.initialize(frame, entry as usize as u32, arg as u32, task_exit_trap as usize as u32));
         sw
     }
-}
-
-#[cfg(feature="mpu-svc-envelope")]
-pub(crate) fn svc_frame_privilege(address:usize,bytes:usize)->Option<TaskPrivilege> {
-    if !super::context::startup::svc_kernel_exclusion() {return None}
-    if address&7!=0 || !matches!(bytes,32|104) {return None}
-    // Active SVC at priority 0x10 excludes the same kernel-aware IRQs as
-    // critical::free's BASEPRI=0x10. Priority-zero capture remains atomic-only.
-    let cs=unsafe{crate::task::critical::CriticalSection::new()};
-    let tasks=TASKS.borrow(&cs).try_borrow().ok()?;
-    let task=tasks.get(CURRENT_PID.load(Ordering::Relaxed))?.as_ref()?;
-    if address<task.stack_start as usize || address.checked_add(bytes)? > task.stack_end as usize {
-        return None
-    }
-    let privilege=task.privilege;
-    #[cfg(cortexos_uart_fixture)]
-    crate::reference_fixture::probe_svc_view_borrowed();
-    drop(tasks);
-    #[cfg(cortexos_uart_fixture)]
-    crate::reference_fixture::svc_view_released();
-    Some(privilege)
-}
-
-#[cfg(feature = "mpu-svc-envelope")]
-#[inline(always)]
-pub(crate) fn envelope_switch_count() -> u32 {
-    TRACE_COUNTERS.context_switches.load(Ordering::Relaxed)
 }

@@ -1,8 +1,10 @@
 use crate::{kernel, task::context::startup};
 use cortex_m_semihosting::hprintln;
 
-#[path = "../../../src/bsp/f411_interrupt_policy.rs"]
-mod board_policy;
+mod board_policy {
+    use crate::kernel::{InterruptPolicy, IrqPriority};
+    include!("fixture_irqs.rs");
+}
 
 const UART_BITS: u32 = (1 << 5) | (1 << 6);
 unsafe fn read(address: usize) -> u32 { unsafe { (address as *const u32).read_volatile() } }

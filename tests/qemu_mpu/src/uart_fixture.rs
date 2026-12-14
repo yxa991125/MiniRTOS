@@ -16,7 +16,7 @@ use crate::uart_io::UartRole;
 #[cfg(cortexos_case = "uart")]
 use cortex_m::interrupt::free;
 const APP: Handle = Handle::from_raw(0xC001_0300);
-const CNC: Handle = Handle::from_raw(0xC001_0301);
+const AUX: Handle = Handle::from_raw(0xC001_0301);
 const CLOCK: Handle = Handle::from_raw(0xC001_0702);
 #[derive(Clone, Copy)]
 struct Stimulus {
@@ -46,7 +46,7 @@ fn policy() -> gate::ServicePolicy {
     ] {
         b.grant(1, APP, op).unwrap();
     }
-    b.grant(1, CNC, Operation::UartWrite).unwrap();
+    b.grant(1, AUX, Operation::UartWrite).unwrap();
     for op in [Operation::ClockNow, Operation::ClockSleep] {
         b.grant(1, CLOCK, op).unwrap();
     }
@@ -59,7 +59,7 @@ const SPECS: [gate::UartSpec; 2] = [
     },
     gate::UartSpec {
         slot: 1,
-        port: gate::UartPort::Cnc,
+        port: gate::UartPort::Aux,
     },
 ];
 pub fn register() {
@@ -134,8 +134,6 @@ pub fn on_tick(now: u32) {
     crate::command_worker_fixture::on_tick(now);
     #[cfg(cortexos_rx_worker_fixture)]
     crate::rx_worker_fixture::on_tick(now);
-    #[cfg(cortexos_case = "sender-worker")]
-    crate::sender_worker_fixture::on_tick();
     #[cfg(cortexos_case = "tx-worker")]
     crate::tx_worker_fixture::on_tick(now);
     #[cfg(cortexos_case = "output")]
@@ -238,7 +236,7 @@ fn check(ok: bool, code: u32) {
     }
 }
 fn control(value: u8) {
-    gate::uart_write(CNC, &[value], Wait::Poll).unwrap();
+    gate::uart_write(AUX, &[value], Wait::Poll).unwrap();
 }
 #[inline(never)]
 fn receive(state: &mut CommandPrivate) {
@@ -312,18 +310,18 @@ fn late(state: &mut CommandPrivate) {
 fn rejected(state: &mut CommandPrivate) {
     use crate::task::syscall_abi::ErrorCode as E;
     check(
-        gate::uart_read(CNC, &mut state.incoming[..1], Wait::Poll)
+        gate::uart_read(AUX, &mut state.incoming[..1], Wait::Poll)
             .unwrap_err()
             .code
             == E::Denied,
         512,
     );
     check(
-        gate::uart_write(CNC, b"x", Wait::For(1)).unwrap_err().code == E::Denied,
+        gate::uart_write(AUX, b"x", Wait::For(1)).unwrap_err().code == E::Denied,
         513,
     );
     check(
-        gate::uart_write(CNC, &state.incoming[..193], Wait::Poll)
+        gate::uart_write(AUX, &state.incoming[..193], Wait::Poll)
             .unwrap_err()
             .code
             == E::InvalidArgument,

@@ -1,13 +1,12 @@
-// Five production run loops with a fixed serial peer and test device backend.
+// Four production workers and one fixture peer with a fixed serial peer and test device backend.
 use crate::{
-    protected_app_config::TaskIds,
+    fixture_policy::TaskIds,
     task::protection as gate,
     uart_io::{self, UartRole},
 };
 use core::cell::RefCell;
 use cortex_m::interrupt::{Mutex, free};
 use cortex_m_semihosting::hprintln;
-use crate::baseline_ack_program::{self as ack_plan,Confirmation};
 
 static IDS: Mutex<RefCell<Option<TaskIds>>> = Mutex::new(RefCell::new(None));
 pub fn task_ids() -> TaskIds {
@@ -26,13 +25,6 @@ const PROGRAM: &[(&[u8], &str)] = &[
     (b"PWM 101\n", "ERR pwm"),
     (b"LED BAD\n", "ERR led"),
     (b"BOGUS\n", "ERR unknown"),
-    (b"CNC BAD\n", "ERR cnc"),
-    (b"CNC LINK BRIDGE\n", "OK"),
-    (b"CNC LOAD BEGIN\n", "OK"),
-    (b"CNC LOAD LINE G1 X1\n", "OK"),
-    (b"CNC LOAD LINE G1 X2\n", "OK"),
-    (b"CNC LOAD END\n", "OK"),
-    (b"CNC START NORESET\n", "OK"),
 ];
 struct Capture {
     line: [u8; 512],
@@ -40,22 +32,11 @@ struct Capture {
     step: usize,
     sent: bool,
     stage: u8,
-    lines: usize,
-    ack_sent: usize,
-    ack_replies: usize,
-    triplet: u8,
     task_mask: u32,
     stat_header: bool,
     health_report: bool,
     bytes: usize,
     start: Option<u32>,
-    confirm: Option<Confirmation>,
-    unknown: usize,
-    confirmed: usize,
-    queries: usize,
-    query_timeouts: usize,
-    effects: [u8;ack_plan::EFFECTS],
-    bridge_sequence: usize,
 }
 static CAPTURE: Mutex<RefCell<Capture>> = Mutex::new(RefCell::new(Capture {
     line: [0; 512],
@@ -63,74 +44,16 @@ static CAPTURE: Mutex<RefCell<Capture>> = Mutex::new(RefCell::new(Capture {
     step: 0,
     sent: false,
     stage: 0,
-    lines: 0,
-    ack_sent: 0,
-    ack_replies: 0,
-    triplet: 0,
     task_mask: 0,
     stat_header: false,
     health_report: false,
     bytes: 0,
     start: None,
-    confirm: None, unknown: 0, confirmed: 0, queries: 0, query_timeouts: 0,
-    effects: [0;ack_plan::EFFECTS],
-    bridge_sequence: 0,
 }));
-impl Capture {
-    fn advance(&mut self) {
-        self.sent=false;
-        if self.stage==0 {
-            self.step+=1;
-            if self.step==PROGRAM.len(){self.stage=1;}
-        } else {
-            assert_eq!(self.stage,1);assert_eq!(self.ack_sent,self.ack_replies+1);
-            self.ack_replies+=1;
-            if self.ack_replies==3 {
-                assert_eq!(self.lines,2);self.stage=2;
-                #[cfg(all(cortexos_case = "protected-startup", feature = "joint-load"))]
-                crate::baseline_ack_fixture::finish();
-            }
-        }
-    }
-}
-pub fn baseline_step()->Option<usize> {
-    free(|cs| {let c=CAPTURE.borrow(cs).borrow();
-        if c.confirm.is_some(){None}else if c.stage==0 && c.sent {Some(c.step)}
-        else if c.stage==1 && c.sent {Some(16+c.ack_replies)}else{None}})
-}
-pub fn baseline_receipt() {
-    free(|cs| {
-        let c=CAPTURE.borrow(cs).borrow();
-        for &count in &c.effects { assert_eq!(count,1); }
-        assert_eq!(c.unknown,c.confirmed);
-        assert!(c.confirm.is_none());
-        hprintln!("BASELINE_ACK_RESULT effects=9 submissions=9 unknown={} confirmed={} queries={} query_timeouts={} replayed=0 valid=true",
-            c.unknown,c.confirmed,c.queries,c.query_timeouts);
-    });
-    #[cfg(all(cortexos_case = "protected-startup", feature = "joint-load"))]
-    crate::baseline_ack_fixture::receipt();
-}
 pub fn observe_byte(b: u8) {
-    #[cfg(all(cortexos_case = "protected-startup",feature = "joint-load"))]
-    if crate::joint_load_fixture::active() {crate::joint_load_fixture::observe(b);return;}
-    #[cfg(all(cortexos_case = "protected-startup", not(any(feature = "joint-load", feature = "timing-hooks"))))]
-    if crate::protected_startup_fixture::output_fairness() && !crate::output_fairness_fixture::done() {
-        crate::output_fairness_fixture::observe_byte(b);
-        return;
-    }
-    #[cfg(all(cortexos_case = "protected-startup", not(any(feature = "joint-load", feature = "timing-hooks"))))]
+    #[cfg(cortexos_case = "protected-startup")]
     if crate::protected_startup_fixture::slow_tx() && !crate::slow_tx_fixture::done() {
         crate::slow_tx_fixture::observe_byte(b);
-        return;
-    }
-    #[cfg(all(cortexos_case = "protected-startup", not(any(feature = "joint-load", feature = "timing-hooks"))))]
-    if crate::protected_startup_fixture::bridge_control() && !crate::bridge_control_fixture::done() {
-        crate::bridge_control_fixture::observe_byte(b);
-        return;
-    }
-    #[cfg(all(cortexos_case = "protected-startup",not(any(feature = "joint-load", feature = "timing-hooks"))))]
-    if crate::protected_startup_fixture::capacity_limit().is_some() && !crate::capacity_fixture::done() {
-        crate::capacity_fixture::observe_byte(b);
         return;
     }
     free(|cs| {
@@ -157,81 +80,14 @@ pub fn observe_byte(b: u8) {
             c.health_report = true;
         }
         if text.starts_with("health") || text.starts_with("diag:") {return;}
-        if c.triplet != 0 {
-            assert!(text.starts_with(if c.triplet == 1 {
-                "CNC lines="
-            } else {
-                "CNC errors="
-            }));
-            c.triplet += 1;
-            if c.triplet == 3 {
-                c.triplet = 0;
-                if c.stage == 2 {
-                    c.stage = 3;
-                    c.sent = false;
-                }
-            }
-            return;
-        }
-        if text.starts_with("CNCOUT LINE ") || text.starts_with("CNCOUT RT ") {
-            let base = 0;
-            #[cfg(all(cortexos_case = "protected-startup",not(any(feature = "joint-load", feature = "timing-hooks"))))]
-            let base = if crate::protected_startup_fixture::capacity_limit().is_some() {
-                crate::capacity_fixture::last_sequence()
-            } else if crate::protected_startup_fixture::bridge_control() {
-                crate::bridge_control_fixture::last_sequence()
-            } else { base };
-            let realtime=text.starts_with("CNCOUT RT ");
-            let (sequence, payload) = text.strip_prefix(if realtime {"CNCOUT RT "}else{"CNCOUT LINE "}).unwrap().split_once(' ').unwrap();
-            assert_eq!(sequence.parse::<usize>().unwrap(), base + c.bridge_sequence + 1);c.bridge_sequence+=1;
-            if realtime {assert_eq!(payload,"3F");return;}
-            assert_eq!(payload, if c.lines == 0 { "G1 X1" } else { "G1 X2" });
-            c.lines += 1;
-            assert!(c.lines <= 2);
-            return;
-        }
-        if let Some(confirm)=c.confirm.as_mut() {
-            if text=="ERR outcome_unknown" && confirm.part()==0 {
-                c.query_timeouts+=1;assert!(c.query_timeouts<=ack_plan::QUERY_RETRIES);
-                c.sent=false;return;
-            }
-            if confirm.accept(text).expect("baseline effect not confirmed") {
-                c.confirm=None;c.confirmed+=1;c.advance();
-            }
-            return;
-        }
-        if text=="ERR outcome_unknown" && c.sent && (c.stage==0 || c.stage==1) {
-            let step=if c.stage==0 {c.step}else{16+c.ack_replies};
-            c.confirm=Some(Confirmation::new(step).expect("unknown reply outside stateful baseline"));
-            c.unknown+=1;c.sent=false;
-            #[cfg(all(cortexos_case = "protected-startup", feature = "joint-load"))]
-            hprintln!("BASELINE_ACK_UNKNOWN step={} opcode={} confirmed=false",step,ack_plan::opcode(step).unwrap());
-            return;
-        }
         if c.stage == 0 && c.sent && text == PROGRAM[c.step].1 {
-            c.advance();
-            return;
-        }
-        if c.stage == 1 && text == "OK" {
-            assert!(c.sent);c.advance();
-            return;
-        }
-        if c.stage==2 && text=="ERR outcome_unknown" && c.triplet==0 {
-            c.query_timeouts+=1;assert!(c.query_timeouts<=ack_plan::QUERY_RETRIES);c.sent=false;
-            return;
-        }
-        if c.stage == 2 && text.starts_with("CNC state=") {
-            assert_eq!(
-                text,
-                "CNC state=completed machine=idle loading=0 runtime=online link=bridge"
-            );
-            c.triplet = 1;
+            c.sent = false;
+            c.step += 1;
+            if c.step == PROGRAM.len() { c.stage = 3; }
             return;
         }
         if c.stage == 3 && text.starts_with("STAT ") {
             let line_drop = "line_drop=0";
-            #[cfg(cortexos_case = "protected-startup")]
-            let line_drop = if crate::protected_startup_fixture::output_fairness() { "line_drop=12" } else { line_drop };
             for key in [
                 "uptime=",
                 "reset=",
@@ -254,11 +110,6 @@ pub fn observe_byte(b: u8) {
             c.stat_header = true;
             return;
         }
-        if c.stage == 3 && text.starts_with("CNC state=") {
-            assert!(text.contains("loading=false"));
-            c.triplet = 1;
-            return;
-        }
         if c.stage == 3 && text.starts_with("TASK pid=") {
             let pid = text[9..]
                 .split_ascii_whitespace()
@@ -274,42 +125,13 @@ pub fn observe_byte(b: u8) {
             }
             return;
         }
-        assert!(!text.starts_with("ERR "), "unexpected protocol error");
+        panic!("unexpected protocol reply: {}", text);
     });
 }
 pub fn on_tick(now: u32) {
-    #[cfg(all(cortexos_case = "protected-startup",feature = "joint-load"))]
-    if crate::joint_load_fixture::active() {
-        crate::joint_load_fixture::tick_begin(now);
-        let done=crate::joint_load_fixture::on_tick(now);
-        crate::joint_load_fixture::tick_end();
-        if done {
-            crate::joint_load_fixture::timing_receipt();
-            free(|cs|CAPTURE.borrow(cs).borrow_mut().stage=5);
-            crate::log::probe_result(0);
-        }
-        return;
-    }
-    #[cfg(all(cortexos_case = "protected-startup", not(any(feature = "joint-load", feature = "timing-hooks"))))]
-    if crate::protected_startup_fixture::output_fairness() && !crate::output_fairness_fixture::done() {
-        crate::output_fairness_fixture::on_tick(now);
-        return;
-    }
-    #[cfg(all(cortexos_case = "protected-startup", not(any(feature = "joint-load", feature = "timing-hooks"))))]
-    if crate::protected_startup_fixture::output_fairness() { crate::output_fairness_fixture::after_tick(now); }
-    #[cfg(all(cortexos_case = "protected-startup", not(any(feature = "joint-load", feature = "timing-hooks"))))]
+    #[cfg(cortexos_case = "protected-startup")]
     if crate::protected_startup_fixture::slow_tx() && !crate::slow_tx_fixture::done() {
         crate::slow_tx_fixture::on_tick(now);
-        return;
-    }
-    #[cfg(all(cortexos_case = "protected-startup", not(any(feature = "joint-load", feature = "timing-hooks"))))]
-    if crate::protected_startup_fixture::bridge_control() && !crate::bridge_control_fixture::done() {
-        crate::bridge_control_fixture::on_tick(now);
-        return;
-    }
-    #[cfg(all(cortexos_case = "protected-startup",not(any(feature = "joint-load", feature = "timing-hooks"))))]
-    if crate::protected_startup_fixture::capacity_limit().is_some() && !crate::capacity_fixture::done() {
-        crate::capacity_fixture::on_tick();
         return;
     }
     if is_boot_test() && now == 1 {
@@ -320,32 +142,14 @@ pub fn on_tick(now: u32) {
     }
     uart_io::transmit();
     gate::uart_irq(UartRole::AppUart);
-    gate::uart_irq(UartRole::CncUart);
-    #[cfg(all(cortexos_case = "protected-startup", feature = "joint-load"))]
-    crate::baseline_ack_fixture::start();
+    gate::uart_irq(UartRole::AuxUart);
     let mut bytes = [0; 64];
     let n = free(|cs| {
         let mut c = CAPTURE.borrow(cs).borrow_mut();
         let start = *c.start.get_or_insert(now);
-        let input = if c.confirm.is_some() && !c.sent {
-            c.sent=true;c.queries+=1;Some(c.confirm.as_ref().unwrap().query())
-        } else if c.stage == 0 && !c.sent {
+        let input = if c.stage == 0 && !c.sent {
             c.sent = true;
-            if c.step>=10 {let i=c.step-10;c.effects[i]+=1;assert_eq!(c.effects[i],1);}
             Some(PROGRAM[c.step].0)
-        } else if c.stage==1 && !c.sent && c.confirm.is_none() &&
-            ((c.ack_sent<2 && c.lines>c.ack_sent) || c.ack_sent==2) {
-            let i=6+c.ack_sent;c.effects[i]+=1;assert_eq!(c.effects[i],1);
-            c.ack_sent += 1;
-            c.sent=true;
-            Some(if c.ack_sent == 3 {
-                &b"<Idle|MPos:0,0,0>\n"[..]
-            } else {
-                &b"ok\n"[..]
-            })
-        } else if c.stage == 2 && !c.sent {
-            c.sent = true;
-            Some(&b"CNC STAT\n"[..])
         } else if c.stage == 3 && !c.sent {
             c.sent = true;
             Some(&b"STAT\n"[..])
@@ -360,8 +164,6 @@ pub fn on_tick(now: u32) {
         };
         if c.stage == 4 && c.health_report && now.wrapping_sub(start) >= 7500 && quiet_waits() {
             c.stage = 5;
-            #[cfg(all(cortexos_case = "protected-startup",feature = "joint-load"))]
-            if crate::protected_startup_fixture::joint_load() {c.stage=6;}
         }
         n
     });
@@ -369,39 +171,19 @@ pub fn on_tick(now: u32) {
         uart_io::receive(&bytes[..n]);
         gate::uart_irq(UartRole::AppUart);
     }
-    #[cfg(all(cortexos_case = "protected-startup",feature = "joint-load"))]
-    if free(|cs|CAPTURE.borrow(cs).borrow().stage==6) {crate::joint_load_fixture::start(now);}
     if free(|cs| CAPTURE.borrow(cs).borrow().stage == 5) {
-        #[cfg(feature="timing-hooks")]
-        if !crate::timing_fixture::verify_frozen(){return}
         crate::log::probe_result(0);
     }
 }
 pub fn verified() -> bool {
-    #[cfg(all(cortexos_case = "protected-startup",feature = "joint-load"))]
-    if crate::protected_startup_fixture::joint_load() && !crate::joint_load_fixture::verified() {return false;}
-    #[cfg(all(cortexos_case = "protected-startup", not(any(feature = "joint-load", feature = "timing-hooks"))))]
-    if crate::protected_startup_fixture::output_fairness() && !crate::output_fairness_fixture::verified() {
-        return false;
-    }
-    #[cfg(all(cortexos_case = "protected-startup", not(any(feature = "joint-load", feature = "timing-hooks"))))]
+    #[cfg(cortexos_case = "protected-startup")]
     if crate::protected_startup_fixture::slow_tx() && !crate::slow_tx_fixture::verified() {
-        return false;
-    }
-    #[cfg(all(cortexos_case = "protected-startup", not(any(feature = "joint-load", feature = "timing-hooks"))))]
-    if crate::protected_startup_fixture::bridge_control() && !crate::bridge_control_fixture::verified() {
-        return false;
-    }
-    #[cfg(all(cortexos_case = "protected-startup",not(any(feature = "joint-load", feature = "timing-hooks"))))]
-    if crate::protected_startup_fixture::capacity_limit().is_some() && !crate::capacity_fixture::verified() {
         return false;
     }
     let c = free(|cs| {
         let c = CAPTURE.borrow(cs).borrow();
         c.stage == 5
             && c.step == PROGRAM.len()
-            && c.lines == 2
-            && c.ack_replies == 3
             && c.task_mask == all_tasks()
             && c.stat_header
             && c.health_report
@@ -453,7 +235,7 @@ pub fn register() {
     initialize_boot_guard();
     #[cfg(cortexos_case = "boot-rollback")]
     crate::boot_rollback::reject_configs();
-    let ids = crate::protected_boot::register().unwrap();
+    let ids = crate::fixture_boot::register().unwrap();
     #[cfg(cortexos_case = "boot-rollback")]
     crate::boot_rollback::committed();
     assert!(ids.as_array().into_iter().all(|pid| matches!(
@@ -606,7 +388,7 @@ fn boot_trace(event: crate::task::diagnostics::TraceEvent) {
 }
 #[inline(never)]
 fn first_entry() -> u32 {
-    crate::protected_boot::images().unwrap()[0].trampoline as usize as u32
+    crate::fixture_boot::images().unwrap()[0].trampoline as usize as u32
 }
 fn configuration_preflight(scb: &mut cortex_m::peripheral::SCB, syst: &mut cortex_m::peripheral::SYST) {
     use startup::TickConfig;

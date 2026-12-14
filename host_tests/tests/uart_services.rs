@@ -276,7 +276,7 @@ const SPECS: [UartSpec; 2] = [
     },
     UartSpec {
         slot: 1,
-        port: Port::Cnc,
+        port: Port::Aux,
     },
 ];
 #[test]
@@ -288,7 +288,7 @@ fn illegal_last_binding_never_publishes_first_and_can_retry() {
     assert_eq!(bindings.get(0), None);
     assert!(bindings.validate(&SPECS, &policy()));
     bindings.install(&SPECS);
-    assert_eq!(bindings.slot(Port::Cnc), Some(1));
+    assert_eq!(bindings.slot(Port::Aux), Some(1));
     assert_eq!(bindings.get(0), Some(Port::App));
     assert!(!bindings.validate(&SPECS, &policy()));
 }
@@ -308,7 +308,7 @@ fn duplicate_port_slot_missing_and_out_of_range_bindings_are_rejected() {
             SPECS[0],
             UartSpec {
                 slot: 16,
-                port: Port::Cnc,
+                port: Port::Aux,
             },
         ],
     ] {
@@ -341,7 +341,7 @@ fn snapshots_are_explicit_full_width_and_reject_invalid_flags_lengths_counts() {
     assert_eq!(
         (
             Port::App.write_limit(),
-            Port::Cnc.write_limit(),
+            Port::Aux.write_limit(),
             uart::READ_BYTES,
             uart::DRAIN_BYTES
         ),

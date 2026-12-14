@@ -5,7 +5,7 @@ from capstone import Cs, CS_ARCH_ARM, CS_MODE_THUMB, CS_MODE_LITTLE_ENDIAN, CS_M
 from capstone.arm import ARM_OP_IMM
 from elftools.elf.elffile import ELFFile
 import app_isolation_image as helper
-from timing_calibration import require
+from hil_observation import require
 
 
 def audit(data,variant):

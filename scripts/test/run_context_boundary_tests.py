@@ -18,7 +18,7 @@ import context_probe as observe
 import context_probe_image as image
 import context_probe_hil as hil
 import context_boundary as boundary
-import timing_hil as common
+import hil_common as common
 from elftools.elf.elffile import ELFFile
 
 

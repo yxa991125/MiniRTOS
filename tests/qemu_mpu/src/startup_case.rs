@@ -19,18 +19,9 @@ pub enum Case {
     LateReload,
     LateSource,
     LateIrq,
-    CapacityLines,
-    CapacityBytes,
-    CapacityReplyTimeout,
-    BridgeControl,
-    SlowTx,
-    OutputFairness,
-    CapacityAckTimeout,
-    FairSenderDeferred,
-    JointLoad,
-    BaselineAckTimeout,
+    SlowTx = 20,
 }
-pub const COUNT: u8 = 26;
+pub const COUNT: u8 = 17;
 impl Case {
     pub const fn from_index(index: u8) -> Option<Self> {
         Some(match index {
@@ -39,11 +30,7 @@ impl Case {
             6 => Self::Pending, 7 => Self::LatePrimask, 8 => Self::LateFaultmask,
             9 => Self::LateBasepri, 10 => Self::LateSvc, 11 => Self::LateCounter,
             12 => Self::LateInterrupt, 13 => Self::LateReload, 14 => Self::LateSource,
-            15 => Self::LateIrq, 16 => Self::CapacityLines,
-            17 => Self::CapacityBytes, 18 => Self::CapacityReplyTimeout,
-            19 => Self::BridgeControl, 20 => Self::SlowTx, 21 => Self::OutputFairness,
-            22 => Self::CapacityAckTimeout, 23 => Self::FairSenderDeferred,
-            24 => Self::JointLoad, 25=>Self::BaselineAckTimeout, _ => return None,
+            15 => Self::LateIrq, 20 => Self::SlowTx, _ => return None,
         })
     }
     pub fn parse(command: &[u8]) -> Option<Self> {
@@ -67,24 +54,14 @@ impl Case {
             Self::LateCounter => "late-counter", Self::LateInterrupt => "late-interrupt",
             Self::LateReload => "late-reload", Self::LateSource => "late-source",
             Self::LateIrq => "late-irq",
-            Self::CapacityLines => "capacity-lines", Self::CapacityBytes => "capacity-bytes",
-            Self::CapacityReplyTimeout => "capacity-reply-timeout",
-            Self::BridgeControl => "bridge-control",
             Self::SlowTx => "slow-tx",
-            Self::OutputFairness => "output-fairness",
-            Self::CapacityAckTimeout => "capacity-ack-timeout",
-            Self::FairSenderDeferred => "fair-sender-deferred",
-            Self::JointLoad => "joint-load",
-            Self::BaselineAckTimeout=>"baseline-ack-timeout",
         }
     }
     pub const fn failure_stage(self) -> Option<u32> {
         match self {
             Self::CoreTaken => Some(1), Self::BadClock => Some(4), Self::BadPolicy => Some(11),
             Self::MissingUart | Self::MissingLed => Some(12),
-            Self::Normal | Self::Pending | Self::CapacityLines | Self::CapacityBytes
-                | Self::CapacityReplyTimeout | Self::BridgeControl | Self::SlowTx | Self::OutputFairness
-                | Self::CapacityAckTimeout | Self::FairSenderDeferred | Self::JointLoad | Self::BaselineAckTimeout => None,
+            Self::Normal | Self::Pending | Self::SlowTx => None,
             _ => Some(14),
         }
     }

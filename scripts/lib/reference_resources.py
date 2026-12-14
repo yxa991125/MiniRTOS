@@ -7,8 +7,8 @@ import struct
 
 from elftools.elf.elffile import ELFFile
 import app_isolation_image as typed
-from timing_calibration import require, uint
-from timing_calibration_image import sha
+from hil_observation import require, uint
+from hil_digest import sha
 
 PROTOCOL="reference-resources-v1"
 DEBUG_PROTOCOL="reference-resources-debug-v2"
@@ -193,7 +193,7 @@ def prepare(meta_path,budget_path,evidence_path,root):
 
 def prepare_release_epoch(meta_path,budget_path,evidence_path,root,evidence):
     """Keep the original hour qualification and a separately observed sample epoch."""
-    import timing_metrics_pressure as pressure
+    import reference_load_pressure as pressure
     require(evidence.get("profile")=="release","independent resource epoch requires Release evidence")
     manifest=evidence.get("inputs")
     require(type(manifest) is dict and bool(manifest),"resource epoch inputs required")

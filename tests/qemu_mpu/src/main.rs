@@ -8,14 +8,7 @@ use cortex_m_semihosting::{debug, hprintln};
 mod app_protocol;
 #[path = "../../../src/app_state.rs"]
 mod app_state;
-#[path = "../../../src/cnc_engine.rs"]
-mod cnc_engine;
-#[path = "../../../src/cnc_gcode.rs"]
-mod cnc_gcode;
-#[path = "../../../src/cnc_rpc.rs"]
-mod cnc_rpc;
-#[path = "../../../src/cnc_state.rs"]
-mod cnc_state;
+mod peer_state;
 #[path = "../../../src/output.rs"]
 mod output;
 #[path = "../../../src/ipc/ringbuf_core.rs"]
@@ -98,27 +91,9 @@ mod device {
 #[cfg(cortexos_case = "protected-startup")]
 mod protected_startup_fixture;
 #[cfg(cortexos_case = "protected-startup")]
-mod capacity_program;
-#[cfg(all(cortexos_case = "protected-startup",not(any(feature = "joint-load", feature = "timing-hooks"))))]
-mod capacity_fixture;
-#[cfg(all(cortexos_case = "protected-startup",not(feature="timing-hooks")))]
-mod rpc_timing;
-#[cfg(all(cortexos_case = "protected-startup", not(any(feature = "joint-load", feature = "timing-hooks"))))]
-mod bridge_program;
-#[cfg(all(cortexos_case = "protected-startup", not(any(feature = "joint-load", feature = "timing-hooks"))))]
-mod bridge_control_fixture;
-#[cfg(all(cortexos_case = "protected-startup", not(any(feature = "joint-load", feature = "timing-hooks"))))]
 mod slow_tx_program;
-#[cfg(all(cortexos_case = "protected-startup", not(any(feature = "joint-load", feature = "timing-hooks"))))]
+#[cfg(cortexos_case = "protected-startup")]
 mod slow_tx_fixture;
-#[cfg(all(cortexos_case = "protected-startup", not(any(feature = "joint-load", feature = "timing-hooks"))))]
-mod output_fairness_program;
-#[cfg(all(cortexos_case = "protected-startup", not(any(feature = "joint-load", feature = "timing-hooks"))))]
-mod output_fairness_fixture;
-#[cfg(all(cortexos_case = "protected-startup",feature = "joint-load"))]
-mod joint_load_program;
-#[cfg(all(cortexos_case = "protected-startup",feature = "joint-load"))]
-mod joint_load_fixture;
 #[cfg(cortexos_case = "protected-startup")]
 #[path = "../../../src/protected_startup.rs"]
 mod protected_startup;
@@ -126,12 +101,8 @@ mod protected_startup;
 mod bsp {
     pub mod current {
         pub use crate::protected_startup_fixture::BoardContext;
-        #[cfg(feature="timing-hooks")]
-        pub fn timing_checkpoint() {crate::timing_fixture::checkpoint();}
     }
 }
-#[cfg(feature="timing-hooks")]
-mod timing_fixture;
 #[cfg(cortexos_case = "boot-pending")]
 mod interrupt_policy_fixture;
 #[cfg(cortexos_fp_fixture)]
@@ -150,8 +121,6 @@ mod health_worker;
 mod health_worker_fixture;
 #[path = "../../../src/tx_worker.rs"]
 mod tx_worker;
-#[path = "../../../src/cnc_output.rs"]
-mod cnc_output;
 #[cfg(all(cortexos_case = "tx-worker",not(feature="output-pressure")))]
 mod tx_worker_fixture;
 #[cfg(feature="output-pressure")]
@@ -159,10 +128,6 @@ mod output_pressure_case;
 #[cfg(feature="output-pressure")]
 #[path="output_pressure_fixture.rs"]
 mod tx_worker_fixture;
-#[path = "../../../src/sender_worker.rs"]
-mod sender_worker;
-#[cfg(cortexos_case = "sender-worker")]
-mod sender_worker_fixture;
 #[path = "../../../src/rx_worker.rs"]
 mod rx_worker;
 #[cfg(cortexos_rx_worker_fixture)]
@@ -173,23 +138,21 @@ mod command_worker;
 mod command_output;
 #[cfg(cortexos_command_worker_fixture)]
 mod command_worker_fixture;
-#[cfg(cortexos_command_worker_fixture)]
-mod baseline_ack_program;
-#[cfg(all(cortexos_case = "protected-startup", feature = "joint-load"))]
-mod baseline_ack_fixture;
 #[cfg(cortexos_case = "boot-rollback")]
 mod boot_rollback;
 #[cfg(cortexos_case = "domain-matrix")]
 mod domain_matrix;
 #[cfg(cortexos_command_worker_fixture)]
-#[path = "../../../src/protected_app_config.rs"]
-mod protected_app_config;
+mod fixture_policy;
 #[cfg(cortexos_command_worker_fixture)]
-#[path = "../../../src/protected_app.rs"]
-mod protected_app;
+use fixture_policy as reference_app_config;
 #[cfg(cortexos_command_worker_fixture)]
-#[path = "../../../src/protected_boot.rs"]
-mod protected_boot;
+#[path = "../../../src/reference_app.rs"]
+mod reference_app;
+#[cfg(cortexos_command_worker_fixture)]
+mod fixture_boot;
+#[cfg(cortexos_case = "protected-startup")]
+use fixture_boot as reference_boot;
 #[path = "../../../src/monitor.rs"]
 mod monitor;
 #[path = "../../../src/platform/diagnostics.rs"]
@@ -198,8 +161,6 @@ pub(crate) mod health_io;
 pub(crate) mod uart_io;
 #[allow(unused_imports)]
 mod kernel {
-    #[cfg(feature="timing-hooks")]
-    pub(crate) fn timing_begin(){crate::task::timing::begin();}
     pub(crate) use crate::task::context::startup::{TickConfig, configure_systick};
     pub use crate::task::diagnostics::ResetReason;
     pub fn init() {
@@ -280,9 +241,6 @@ mod platform {
 
 mod task {
     #[path = "../../../../src/task/critical.rs"] pub(crate) mod critical;
-    #[cfg(feature="timing-hooks")]
-    #[path="../../../../src/task/timing.rs"]
-    pub(crate) mod timing;
     #[path = "../../../../src/task/fault.rs"]
     pub mod fault;
     #[path = "../../../../src/task/fault_text.rs"]
@@ -322,11 +280,6 @@ mod task {
     }
     pub mod scheduler {
         include!("../../../src/task/scheduler.rs");
-        #[cfg(feature="timing-hooks")]
-        pub(crate) fn timing_idle_bounds()->(u32,u32) {
-            let low=unsafe{core::ptr::addr_of!(IDLE_STACK.0)} as u32;
-            (low,low+(IDLE_STACK_WORDS*4)as u32)
-        }
         #[cfg(cortexos_case="wait-wrap")]
         pub fn wait_wrap_task()->(TaskState,bool,bool,u32,usize,usize){
             free(|cs|{
@@ -438,10 +391,15 @@ mod task {
         }
     }
     #[cfg(not(any(cortexos_rpc_identity_fixture,feature="output-pressure",cortexos_case = "protected-startup",cortexos_rpc_deadline_fixture,cortexos_case = "rpc-accept",cortexos_case = "rpc-submit",cortexos_case="uart-wrap",cortexos_case="queue-wrap",cortexos_case="wait-wrap",cortexos_probe_frame_fixture)))]
-    #[path = "../../../../src/task/protection.rs"]
-    pub mod protection;
+    pub mod protection {
+        include!("../../../src/task/protection.rs");
+        #[cfg(feature = "mpu-probe")]
+        mod deadline_probe { include!("deadline_probe.rs"); }
+    }
     #[cfg(any(cortexos_rpc_identity_fixture,feature="output-pressure",cortexos_case = "protected-startup",cortexos_rpc_deadline_fixture,cortexos_case = "rpc-accept",cortexos_case = "rpc-submit",cortexos_case="uart-wrap",cortexos_case="queue-wrap",cortexos_case="wait-wrap",cortexos_probe_frame_fixture))]
     mod protection_impl {
+        #[cfg(feature = "mpu-probe")]
+        mod deadline_probe { include!("deadline_probe.rs"); }
         include!("../../../src/task/protection.rs");
         #[cfg(feature="output-pressure")]
         pub fn output_pressure_storage()->([u32;2],bool){
@@ -453,11 +411,6 @@ mod task {
         #[cfg(all(cortexos_case = "protected-startup", not(feature = "mpu-probe")))]
         pub(crate) fn probe_services_installed()->bool {
             free(|cs|SERVICES.borrow(cs).borrow().is_some())
-        }
-        #[cfg(feature="timing-hooks")]
-        pub(crate) fn timing_sender_accept()->bool {
-            free(|cs|SERVICES.borrow(cs).borrow().as_ref().is_some_and(|p|
-                p.authorize(5,crate::protected_app_config::SREQ,Operation::RpcAccept).is_ok()))
         }
         #[cfg(cortexos_case="wait-wrap")]
         pub fn wait_wrap_ticket()->super::wait::Ticket{free(|cs|WAITS.borrow(cs).borrow().ticket(2).unwrap())}
@@ -531,18 +484,6 @@ mod task {
         pub fn rpc_submit_tickets()->[Option<super::wait::Ticket>;3]{
             free(|cs|{let waits=WAITS.borrow(cs).borrow();core::array::from_fn(|i|waits.ticket(i+2))})
         }
-        #[cfg(all(cortexos_case = "protected-startup",feature = "joint-load"))]
-        pub fn joint_queues()->[u32;7] {
-            [5,6,7,8,9,10,11].map(|slot|channels::inspect(slot).unwrap())
-        }
-        #[cfg(all(cortexos_case = "protected-startup",feature = "joint-load"))]
-        pub fn joint_copies_zero()->bool {
-            free(|cs|COPIES.borrow(cs).borrow().iter().all(|row|row.iter().all(|b|*b==0)))
-        }
-        #[cfg(all(cortexos_case = "protected-startup",feature = "joint-load"))]
-        pub fn joint_storage()->([u32;7],bool) {
-            (joint_queues(),joint_copies_zero())
-        }
     }
     #[cfg(any(cortexos_rpc_identity_fixture,feature="output-pressure",cortexos_case = "protected-startup",cortexos_rpc_deadline_fixture,cortexos_case = "rpc-accept",cortexos_case = "rpc-submit",cortexos_case="uart-wrap",cortexos_case="queue-wrap",cortexos_case="wait-wrap",cortexos_probe_frame_fixture))]
     pub mod protection {
@@ -550,8 +491,6 @@ mod task {
         pub unsafe extern "C" fn dispatch(sp: *mut u32, exc_return: u32) {
             #[cfg(feature="output-pressure")]
             let output=crate::tx_worker_fixture::before(sp,exc_return);
-            #[cfg(feature="timing-hooks")]
-            unsafe{crate::timing_fixture::report_panic(sp,exc_return);}
             #[cfg(cortexos_case="wait-wrap")]
             let wait=crate::wait_wrap_fixture::before(sp,exc_return);
             #[cfg(cortexos_case="queue-wrap")]
@@ -560,16 +499,6 @@ mod task {
             let submit=crate::rpc_submit_fixture::before(sp,exc_return);
             #[cfg(cortexos_case = "rpc-accept")]
             let accept=crate::rpc_accept_fixture::before(sp,exc_return);
-            #[cfg(all(cortexos_case = "protected-startup",not(any(feature="joint-load",feature="timing-hooks"))))]
-            let observed = crate::rpc_timing::before(sp, exc_return);
-            #[cfg(all(cortexos_case = "protected-startup",not(any(feature="joint-load",feature="timing-hooks"))))]
-            let log = crate::output_fairness_fixture::before_log(sp, exc_return);
-            #[cfg(all(cortexos_case = "protected-startup",feature = "joint-load"))]
-            let joint = crate::joint_load_fixture::before_log(sp, exc_return);
-            #[cfg(all(cortexos_case = "protected-startup",feature = "joint-load"))]
-            let joint_rpc = crate::joint_load_fixture::rpc_before(sp, exc_return);
-            #[cfg(all(cortexos_case = "protected-startup", feature = "joint-load"))]
-            let baseline = crate::baseline_ack_fixture::before(sp,exc_return);
             #[cfg(cortexos_rpc_deadline_fixture)]
             let rpc=crate::rpc_deadline_fixture::before(sp,exc_return);
             #[cfg(cortexos_probe_frame_fixture)]
@@ -585,16 +514,6 @@ mod task {
             crate::rpc_submit_fixture::after(submit);
             #[cfg(cortexos_case = "rpc-accept")]
             crate::rpc_accept_fixture::after(accept);
-            #[cfg(all(cortexos_case = "protected-startup", feature = "joint-load"))]
-            crate::baseline_ack_fixture::after(baseline);
-            #[cfg(all(cortexos_case = "protected-startup",not(any(feature="joint-load",feature="timing-hooks"))))]
-            crate::output_fairness_fixture::after_log(log);
-            #[cfg(all(cortexos_case = "protected-startup",feature = "joint-load"))]
-            crate::joint_load_fixture::after_log(joint);
-            #[cfg(all(cortexos_case = "protected-startup",feature = "joint-load"))]
-            crate::joint_load_fixture::rpc_after(joint_rpc);
-            #[cfg(all(cortexos_case = "protected-startup",not(any(feature="joint-load",feature="timing-hooks"))))]
-            crate::rpc_timing::after(observed);
             #[cfg(cortexos_rpc_deadline_fixture)]
             crate::rpc_deadline_fixture::after(rpc);
             #[cfg(cortexos_probe_frame_fixture)]
@@ -615,7 +534,7 @@ mod task {
     pub mod service_policy;
     pub mod probe {
         #[cfg(feature = "mpu-probe")]
-        include!("../../../src/task/probe.rs");
+        include!("probe.rs");
         #[cfg(not(feature = "mpu-probe"))]
         pub const CASE: &str = env!("CORTEXOS_MPU_CASE");
     }
@@ -673,14 +592,13 @@ mod log {
         if result==0 {crate::probe_frame_fixture::emit();}
         #[cfg(cortexos_command_worker_fixture)]
         {
-            crate::command_worker_fixture::baseline_receipt();
             let (s,pending)=task::protection::probe_wait_snapshot();
             hprintln!("MPU_WAIT_STATS started={} granted={} timed_out={} cancelled={} pending={} table_bytes={} switches={} failed={}",s.started,s.granted,s.timed_out,s.cancelled,pending,core::mem::size_of::<task::wait::WaitTable<8>>(),task::scheduler::trace_counters().context_switches,s.failed);
             let (steps,bytes,tasks)=crate::command_worker_fixture::receipt();
             let (led,pwm,percent,starts,feeds)=crate::health_io::app_stats();
             hprintln!("COMMAND_WORKER_RESULT steps={} bytes={} task_mask={} led_calls={} pwm_calls={} percent={} starts={} feeds={} full_scans={}",steps,bytes,tasks,led,pwm,percent,starts,feeds,task::scheduler::probe_full_stack_scans());
             let ids=crate::command_worker_fixture::task_ids();
-            hprintln!("APP_BOOT_IDENTITIES command={} rx={} tx={} health={} sender={} members={}",ids.command(),ids.rx(),ids.tx(),ids.health(),ids.sender(),ids.members());
+            hprintln!("APP_BOOT_IDENTITIES command={} rx={} tx={} health={} peer={} members={}",ids.command(),ids.rx(),ids.tx(),ids.health(),ids.peer(),ids.members());
             let (rejections,seen,first_switch_tick)=crate::command_worker_fixture::boot_receipt();
             hprintln!("BOOT_START_RESULT completed={} rejections={} seen={} first_switch_tick={} prototype_permissions=0",task::context::startup::completed(),rejections,seen,first_switch_tick);
             for pid in ids.as_array() {let t=task::scheduler::task_diagnostics_cached(pid).unwrap();hprintln!("COMMAND_WORKER_TASK pid={} stack_total={} stack_free_low={} heartbeat_age={}",pid,t.stack_size_words,t.stack_free_low_water_words,t.heartbeat_age_ticks);}
@@ -689,12 +607,6 @@ mod log {
         {
             let t=task::scheduler::task_diagnostics_cached(1).unwrap();
             hprintln!("RX_WORKER_RESULT continuous={} verified={} stack_total={} stack_free_low={} heartbeat_age={}",crate::rx_worker_fixture::continuous(),crate::rx_worker_fixture::verified(),t.stack_size_words,t.stack_free_low_water_words,t.heartbeat_age_ticks);
-        }
-        #[cfg(cortexos_case = "sender-worker")]
-        if task::probe::CASE=="sender-worker" {
-            let (bytes,lines,resets,polls,idle,exact)=crate::sender_worker_fixture::receipt();
-            let t=task::scheduler::task_diagnostics_cached(1).unwrap();
-            hprintln!("SENDER_WORKER_RESULT bytes={} raw_lines={} resets={} polls={} idle_seen={} exact={} stack_total={} stack_free_low={} heartbeat_age={}",bytes,lines,resets,polls,idle,exact,t.stack_size_words,t.stack_free_low_water_words,t.heartbeat_age_ticks);
         }
         #[cfg(all(cortexos_case = "tx-worker",not(feature="output-pressure")))]
         if task::probe::CASE=="tx-worker" {
@@ -739,8 +651,6 @@ mod log {
         let valid=valid && (task::probe::CASE!="health-worker" || crate::health_io::worker_verified());
         #[cfg(cortexos_case = "tx-worker")]
         let valid=valid && (task::probe::CASE!="tx-worker" || crate::tx_worker_fixture::verified());
-        #[cfg(cortexos_case = "sender-worker")]
-        let valid=valid && (task::probe::CASE!="sender-worker" || crate::sender_worker_fixture::verified());
         #[cfg(cortexos_rx_worker_fixture)]
         let valid=valid && crate::rx_worker_fixture::verified();
         #[cfg(cortexos_command_worker_fixture)]
@@ -832,8 +742,6 @@ mod log {
 
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
-    #[cfg(feature="timing-hooks")]
-    crate::timing_fixture::panic_if_unprivileged(info);
     #[cfg(cortexos_case = "protected-startup")]
     crate::protected_startup_fixture::on_panic(info);
     #[cfg(not(cortexos_case = "protected-startup"))]
@@ -871,7 +779,7 @@ fn main() -> ! {
     #[cfg(feature="output-pressure")]
     let cycles=output_pressure_case::CYCLES;
     #[cfg(not(any(feature="uart-pressure",feature="queue-pressure",feature="rpc-reply-pressure",feature="rpc-submit-pressure",feature="wait-pressure",feature="output-pressure")))]
-    let cycles = if task::probe::CASE=="health" {16_000} else if matches!(task::probe::CASE,"command-worker"|"boot-pending"|"boot-rollback") {160_000} else if matches!(task::probe::CASE,"health-worker"|"tx-worker"|"sender-worker") {80_000} else {1_600_000};
+    let cycles = if task::probe::CASE=="health" {16_000} else if matches!(task::probe::CASE,"command-worker"|"boot-pending"|"boot-rollback") {160_000} else if matches!(task::probe::CASE,"health-worker"|"tx-worker") {80_000} else {1_600_000};
     let tick = task::context::startup::TickConfig::from_cycles(cycles).unwrap();
     task::context::startup::configure_systick(&mut cp.SCB, &mut cp.SYST, tick).unwrap();
     #[cfg(cortexos_case = "rpc-wrap")]
@@ -956,8 +864,6 @@ fn main() -> ! {
     fp_fixture::register();
     #[cfg(cortexos_base_fixture)]
     task::probe::register();
-    #[cfg(cortexos_case = "sender-worker")]
-    sender_worker_fixture::register();
     #[cfg(cortexos_case = "tx-worker")]
     tx_worker_fixture::register();
     #[cfg(cortexos_case = "health-worker")]

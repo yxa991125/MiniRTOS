@@ -181,7 +181,7 @@ def main():
     RUN.mkdir(parents=True)
     BASE=read(EVIDENCE)
     sources=('scripts/lib/reference_resources.py','scripts/lib/reference_resource_hil.py',
-             'scripts/lib/reference_backpressure_hil.py','scripts/lib/timing_metrics_pressure.py',
+             'scripts/lib/reference_backpressure_hil.py','scripts/lib/reference_load_pressure.py',
              'scripts/test/run_reference_release_epoch_tests.py')
     inputs={name:sha(ROOT/name) for name in sources}
     for name in sources:

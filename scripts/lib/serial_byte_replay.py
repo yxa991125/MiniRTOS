@@ -2,7 +2,7 @@
 import base64
 import json
 from pathlib import Path
-from timing_calibration import require
+from hil_observation import require
 
 
 def replay(folder):

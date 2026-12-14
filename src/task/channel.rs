@@ -222,10 +222,6 @@ fn pump(
     now: u32,
 ) {
     if !waits.has_pending() {
-        #[cfg(feature = "mpu-queue-cost")]
-        crate::queue_cost_fixture::work(false);
-        #[cfg(feature = "mpu-svc-stages")]
-        cortexos_timing_runtime::stages::work(1);
         return;
     }
     // A trusted trace hook can change priorities during delivery. Preserve its
@@ -244,10 +240,6 @@ fn pump(
     };
     // Each iteration completes at least one of the at most MAX_TASKS records.
     for _ in 0..scheduler::MAX_TASKS {
-        #[cfg(feature = "mpu-queue-cost")]
-        crate::queue_cost_fixture::work(false);
-        #[cfg(feature = "mpu-svc-stages")]
-        cortexos_timing_runtime::stages::work(1);
         let mut progress = false;
         if !state.bank.is_empty(slot).unwrap()
             && let Some(ticket) = waits.select_with_priorities(key(slot, receive_kind), now, &mut priorities) {
@@ -377,7 +369,7 @@ fn consume(
 // Trusted fixture I/O runs in the real SysTick before expiry scanning. It
 // shares the SVC commit helpers, so selection must reject an expired ticket
 // even when that ticket is still present. No user pointer or callback is used.
-#[cfg(feature = "mpu-probe")]
+#[cfg(cortexos_mpu_probe)]
 pub(super) fn probe_irq_io(send: bool, now: u32) {
     free(|cs| {
         let mut waits = WAITS.borrow(cs).borrow_mut();
@@ -445,11 +437,6 @@ fn send_inner(
     live: Region,
     diagnostic: bool,
 ) -> Result<u32, Error> {
-    #[cfg(feature = "mpu-queue-cost")]
-    {
-        crate::queue_cost_fixture::begin_target(slot, tag, len, wait);
-        crate::queue_cost_fixture::q(0);
-    }
     wait.validate().map_err(native_wait_error)?;
     // Release each RefCell borrow before expiry/pump can complete another task.
     let result = (|| {
@@ -477,29 +464,14 @@ fn send_inner(
         if WAITS.borrow(cs).borrow().ticket(pid).is_some() {
             return Err(Error::new(ErrorCode::Busy));
         }
-        #[cfg(feature = "mpu-queue-cost")]
-        {
-            crate::queue_cost_fixture::q(1);
-            if slot == 13 && tag & 0xffff_0000 == 0x4341_0000 && len == 4 {
-                let status = u32::from_le_bytes(unsafe { (address as *const [u8; 4]).read() });
-                crate::queue_cost_fixture::thread_return(tag & 0xffff, status);
-            }
-            if slot == 13 && tag == 0x444f_0008 && len == 4 {
-                crate::queue_cost_fixture::thread_done(unsafe { core::slice::from_raw_parts(address as *const u8, 4) });
-            }
-        }
         let result = (|| {
             let mut waits = WAITS.borrow(cs).borrow_mut();
             let now = crate::timer::systick::now();
             expire(cs, &mut waits, now);
-            #[cfg(feature = "mpu-queue-cost")]
-            crate::queue_cost_fixture::q(2);
             let mut state = STATE.borrow(cs).borrow_mut();
-            if waits.has_pending() || cfg!(feature = "mpu-queue-cost") {
+            if waits.has_pending() {
                 pump(cs, &mut state, &mut waits, slot, now);
             }
-            #[cfg(feature = "mpu-queue-cost")]
-            crate::queue_cost_fixture::q(3);
             if waits.ticket(pid).is_some() {
                 return Err(Error::new(ErrorCode::Busy));
             }
@@ -508,7 +480,7 @@ fn send_inner(
                 unsafe { core::slice::from_raw_parts(address as *const u8, len) }
             };
             // Cost fixtures retain the measured enqueue/pump path and work counts.
-            if !cfg!(feature = "mpu-queue-cost") && state.bank.is_empty(slot).unwrap() && waits.has_pending() {
+            if state.bank.is_empty(slot).unwrap() && waits.has_pending() {
                 let key = key(slot, WaitKind::QueueReceive);
                 let mut cached = None;
                 while let Some(ticket) = waits.select_with_priorities(key, now,
@@ -532,11 +504,9 @@ fn send_inner(
                 }
             }
             let sent = state.bank.send(slot, tag, user_bytes);
-            #[cfg(feature = "mpu-queue-cost")]
-            crate::queue_cost_fixture::q(4);
             match sent {
                 Ok(()) => {
-                    if waits.has_pending() || cfg!(feature = "mpu-queue-cost") {
+                    if waits.has_pending() {
                         pump(cs, &mut state, &mut waits, slot, now);
                     }
                     Ok(if diagnostic { 1 } else { 0 })
@@ -549,11 +519,6 @@ fn send_inner(
                     if matches!(wait, Wait::Poll | Wait::For(0)) {
                         return Err(Error::new(ErrorCode::TimeoutNotSubmitted));
                     }
-                    #[cfg(feature = "mpu-queue-cost")]
-                    let wait = if slot == crate::queue_cost_fixture::model::AUXILIARY
-                        && pid != crate::queue_cost_fixture::caller() {
-                        crate::queue_cost_fixture::auxiliary_wait(pid, tag, len, wait, now)
-                    } else { wait };
                     let ticket = waits
                         .begin(
                             pid,
@@ -571,7 +536,7 @@ fn send_inner(
                         rpc: false,
                     });
                     scheduler::block_current_in(cs, None);
-                    #[cfg(feature = "mpu-probe")]
+                    #[cfg(cortexos_mpu_probe)]
                     super::deadline_probe::registered(
                         ticket,
                         key(slot, WaitKind::QueueSend),
@@ -583,19 +548,10 @@ fn send_inner(
                 Err(e) => Err(error(e)),
             }
         })();
-        #[cfg(feature = "mpu-queue-cost")]
-        crate::queue_cost_fixture::q(5);
         scheduler::request_preemption_if_needed_in(cs);
         result
     })();
-    #[cfg(feature = "mpu-queue-cost")]
-    crate::queue_cost_fixture::q(6);
     result
-}
-
-#[cfg(feature = "mpu-queue-cost")]
-pub(super) fn cost_occupied(cs: &CriticalSection, slot: usize) -> u32 {
-    STATE.borrow(cs).borrow().bank.stats(slot).unwrap().queued as u32
 }
 
 pub(super) fn receive(
@@ -700,7 +656,7 @@ fn receive_format(
                     raw,
                 });
                 scheduler::block_current_in(cs, None);
-                #[cfg(feature = "mpu-probe")]
+                #[cfg(cortexos_mpu_probe)]
                 super::deadline_probe::registered(
                     ticket,
                     key(slot, WaitKind::QueueReceive),

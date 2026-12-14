@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / 'scripts/test'))
 import context_probe_image as image
 import context_probe as observe
 import run_context_probe_tests as fixtures
-import timing_hil as common
+import hil_common as common
 from elftools.elf.elffile import ELFFile
 
 

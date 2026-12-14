@@ -16,7 +16,7 @@ use cortex_m::interrupt::{Mutex, free};
 const REL: Handle = Handle::from_raw(0xC001_0200);
 const DIAG: Handle = Handle::from_raw(0xC001_0601);
 const APP: Handle = Handle::from_raw(0xC001_0302);
-const CNC: Handle = Handle::from_raw(0xC001_0303);
+const AUX: Handle = Handle::from_raw(0xC001_0303);
 const DONE: Handle = Handle::from_raw(0xC001_0104);
 const CLOCK: Handle = Handle::from_raw(0xC001_0705);
 static DRAIN: Mutex<Cell<u8>> = Mutex::new(Cell::new(0));
@@ -39,7 +39,7 @@ const UARTS: [gate::UartSpec; 2] = [
     },
     gate::UartSpec {
         slot: 3,
-        port: gate::UartPort::Cnc,
+        port: gate::UartPort::Aux,
     },
 ];
 fn policy() -> gate::ServicePolicy {
@@ -71,7 +71,7 @@ fn policy() -> gate::ServicePolicy {
     for (handle, op) in [
         (APP, Operation::UartWrite),
         (APP, Operation::UartWaitTx),
-        (CNC, Operation::UartWrite),
+        (AUX, Operation::UartWrite),
     ] {
         b.grant(2, handle, op).unwrap();
     }
@@ -305,7 +305,7 @@ fn bulk_output(state: &mut TxPrivate) {
     }
     assert_eq!(gate::queue_inspect(REL), Ok(6));
     assert_eq!(gate::uart_stats(APP).unwrap().tx_pending, 1024);
-    gate::uart_write(CNC, &[1], Wait::Poll).unwrap();
+    gate::uart_write(AUX, &[1], Wait::Poll).unwrap();
     gate::uart_wait_tx(APP, 512, Wait::For(50)).unwrap();
     for index in 2..17 {
         loop {

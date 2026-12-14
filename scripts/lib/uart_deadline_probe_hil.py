@@ -9,8 +9,8 @@ import time
 from uuid import uuid4
 
 import app_isolation_hil as shared
-import timing_calibration as clock
-import timing_hil as common
+import hil_observation as clock
+import hil_common as common
 import uart_deadline_probe_image as image
 import uart_deadline_probe_observation as observe
 

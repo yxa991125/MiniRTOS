@@ -17,13 +17,9 @@ param(
     [string]$RunId,
     [switch]$NoFlash,
     [switch]$NoReset,
-    [ValidateSet('app','protected-app','protected-reference','protected-reference-timing')][string]$Mode = 'app',
+    [ValidateSet('app','protected-reference')][string]$Mode = 'app',
     [string]$BuildMeta,
     [switch]$FullHealth,
-    [switch]$TimingPressure,
-    [switch]$TimingCtsLogSaturation,
-    [string]$TimingCtsGate,
-    [string]$TimingCtsToken,
     [switch]$ReferencePressure,
     [switch]$CaptureSerialBytes,
     [switch]$DebugBackpressureStimulus,
@@ -41,15 +37,8 @@ $ErrorActionPreference = "Stop"
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = Split-Path -Parent (Split-Path -Parent $scriptDir)
-$protocolMode = if ($Mode -eq 'protected-reference-timing') { 'protected-reference' } else { $Mode }
-$protectedMode = $Mode -in @('protected-app','protected-reference','protected-reference-timing')
-if ([bool]$TimingCtsLogSaturation -ne [bool]$TimingCtsGate -or
-    [bool]$TimingCtsLogSaturation -ne [bool]$TimingCtsToken -or
-    ($TimingCtsLogSaturation -and (!$TimingPressure -or $Mode -ne 'protected-reference-timing' -or
-     $ReferencePressure -or $CtsLogSaturation -or $DebugTxPause -or $DebugBackpressureStimulus -or
-     $CaptureSerialBytes -or $DurationSec -ne 60 -or $TimingCtsToken -cnotmatch '^[0-9a-f]{32}$'))) {
-    throw 'APP_PRESSURE_CONFIG: TimingCtsLogSaturation requires its exclusive timing-pressure gate and token'
-}
+$protocolMode = $Mode
+$protectedMode = $Mode -eq 'protected-reference'
 if ([bool]$CtsLogSaturation -ne [bool]$CtsGate -or [bool]$CtsLogSaturation -ne [bool]$CtsToken -or
     ($CtsLogSaturation -and (!$ReferencePressure -or $DebugTxPause -or $DebugBackpressureStimulus -or
      $DurationSec -ne 60 -or $CtsToken -cnotmatch '^[0-9a-f]{32}$'))) {
@@ -72,20 +61,14 @@ if ($DebugBackpressureStimulus -and (!$ReferencePressure -or $DurationSec -ne 60
     throw 'APP_PRESSURE_CONFIG: DebugBackpressureStimulus requires the ordinary 60-second ReferencePressure load'
 }
 if ($ReferencePressure -and
-    ($TimingPressure -or $Mode -ne 'protected-reference' -or !$NoFlash -or !$NoReset -or !$FullHealth -or
+    ($Mode -ne 'protected-reference' -or !$NoFlash -or !$NoReset -or !$FullHealth -or
      $DurationSec -lt 60 -or $PauseMs -ne 100 -or $StatEvery -ne 1 -or $ReadSliceMs -ne 1800 -or
      $RetryLimit -ne 0 -or $Baud -ne 115200)) {
     throw 'APP_PRESSURE_CONFIG: ReferencePressure requires ordinary protected-reference, NoFlash/NoReset/FullHealth, DurationSec >= 60 and fixed 115200/100/1/1800/0 parameters'
 }
-$pressureEnabled = $TimingPressure -or $ReferencePressure
+$pressureEnabled = $ReferencePressure
 if($CaptureSerialBytes -and (!$ReferencePressure -or $DurationSec -ne 60 -or $CtsLogSaturation -or $DebugTxPause -or $DebugBackpressureStimulus)) {
     throw 'APP_SERIAL_BYTES: Explicit ordinary 60-second ReferencePressure only'
-}
-if ($TimingPressure -and $Mode -ne 'protected-reference-timing') { throw 'APP_IMAGE_PREFLIGHT: TimingPressure requires explicit timing mode' }
-if ($Mode -eq 'protected-reference-timing' -and
-    (!$NoFlash -or !$NoReset -or !$FullHealth -or $DurationSec -ne 60 -or $PauseMs -ne 100 -or
-     $StatEvery -ne 1 -or $ReadSliceMs -ne 1800 -or $RetryLimit -ne 0 -or $Baud -ne 115200)) {
-    throw 'APP_IMAGE_PREFLIGHT: Timing load requires NoFlash/NoReset/FullHealth and the frozen normal-load parameters'
 }
 . (Join-Path (Join-Path (Split-Path -Parent $scriptDir) 'lib') "board_profiles.ps1")
 . (Join-Path (Join-Path (Split-Path -Parent $scriptDir) 'lib') 'app_test_image.ps1')
@@ -130,20 +113,6 @@ if ($StatEvery -lt 0) {
 }
 $imageSelection = Open-AppTestImage -BoardConfig $boardConfig -Mode $Mode -BuildMeta $BuildMeta -Image $Binary -RepoRoot $repoRoot -WillFlash (!$NoFlash) -Chip $Chip
 try {
-if ($TimingCtsLogSaturation -and ($imageSelection.Provenance.profile -cne 'release' -or
-    $imageSelection.Provenance.firmware_sha256 -cnotin @(
-        '39FBFD003461936A15B123B401E0A8C7E120E5277E44C8B766A34A05D664491E',
-        '11B8353D999BCD42BB4F80B31868F55D39057121F92D400607C8D31A026F61C5',
-        'FE45FE19E23F9EF962E53F6028B0DB9C295AC624974F7D342CE0043847094C3E',
-        'A71087A368F8D4726F67D80E36ECBBB24A35D1ED2AB6C26CA47392D31386796F',
-        '0F14A29F947A98B928C88DA33AE3BF1A8631C541F5BB6CFB204F6ECCB9354FD0',
-        'F20F66ED177E066EBC03543A5D55B282C6461D7E7E862E3A3E57D7CE6DD165C5',
-        '0D0FE4E3E29BD412FE2922C3960365B1E6AB90F6004BEFBA976C7E4C48815886',
-        '6AAA45F0DB7A32132D54EBEA360B7A794FF34062A606758CCE473E548E2ACF77',
-        'CD52CC5277AEE25647634F1923460095348158CEEFAD66A82C4DF2EE11180CAB',
-        '71F52ACA178E8FF3D1E3480F45883C3FC7F00E13CB60D8C52BC71CF3A4647E4E'))) {
-    throw 'APP_PRESSURE_CONFIG: TimingCtsLogSaturation requires an exact admitted measurement Release (including serial-window CD52CC52)'
-}
 if($CaptureSerialBytes -and $imageSelection.Provenance.firmware_sha256 -cne 'B8F1AF5877A9A28554DBFCB6973834365ADE260EED28AD10E5696B803EE6AE69') {
     throw 'APP_SERIAL_BYTES: Exact current B8F ordinary image required'
 }
@@ -169,7 +138,7 @@ if ($DebugTxPause -and ($imageSelection.Provenance.profile -cne 'debug' -or
     throw 'APP_PRESSURE_CONFIG: DebugTxPause requires the current explicitly bound Debug receipt'
 }
 if ($FullHealth -and (!$protectedMode -or $StatEvery -le 0 -or $DurationSec -lt 15)) {
-    throw 'APP_IMAGE_PREFLIGHT: FullHealth requires protected-app or protected-reference, STAT enabled and DurationSec at least 15'
+    throw 'APP_IMAGE_PREFLIGHT: FullHealth requires protected-reference, STAT enabled and DurationSec at least 15'
 }
 $script:HealthSession=$null
 $script:HealthClock=$null
@@ -192,8 +161,7 @@ $outputDir = Join-Path $OutputRoot $timestamp
 New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
 $toolSources=@(
     (Join-Path $repoRoot 'scripts/lib/app_serial.ps1'),(Join-Path $repoRoot 'scripts/lib/app_health.ps1'),
-    (Join-Path $repoRoot 'scripts/lib/app_pressure.ps1'),
-    (Join-Path $repoRoot 'scripts/lib/bridge_protocol.ps1'))
+    (Join-Path $repoRoot 'scripts/lib/app_pressure.ps1'))
 if($CaptureSerialBytes){$toolSources+=Join-Path $repoRoot 'scripts/lib/app_serial_bytes.cs'}
 Save-AppTestImage -Selection $imageSelection -OutputDir $outputDir -EntryScript $MyInvocation.MyCommand.Path -AdditionalSources $toolSources
 $Binary = $imageSelection.Image
@@ -218,7 +186,6 @@ $meta = [ordered]@{
     debug_backpressure_stimulus_requested = [bool]$DebugBackpressureStimulus
     debug_tx_pause_requested = [bool]$DebugTxPause
     cts_log_saturation_requested = [bool]$CtsLogSaturation
-    timing_cts_log_saturation_requested = [bool]$TimingCtsLogSaturation
     duration_sec = $DurationSec
     serial_byte_diagnostic = [bool]$CaptureSerialBytes
     full_health_requested = [bool]$FullHealth; health_warmup_ms = $(if($FullHealth){15000}else{0})
@@ -474,12 +441,6 @@ try {
 
     while ($(if($FullHealth){$script:HealthClock.ElapsedMilliseconds -lt [long]$DurationSec*1000}else{(Get-Date) -lt $deadline})) {
         if($pressureEnabled) {
-            if($TimingCtsLogSaturation -and $script:PressureState.Bursts -eq 1 -and $null -eq $script:CtsGateReceipt) {
-                $script:CtsGateReceipt=Wait-AppCtsRelease -State $script:PressureState -Clock $script:HealthClock `
-                    -Serial $serial -WireLog $script:WireLog -GatePath $TimingCtsGate -GateToken $TimingCtsToken `
-                    -LogWriter $script:logWriter -LogLines $script:logLines -RunningTiming
-                $script:CtsGateReceipt | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $outputDir 'timing-cts-phase.json')
-            }
             if($CtsLogSaturation -and $script:PressureState.Bursts -eq 1 -and $null -eq $script:CtsGateReceipt) {
                 $script:CtsGateReceipt=Wait-AppCtsRelease -State $script:PressureState -Clock $script:HealthClock `
                     -Serial $serial -WireLog $script:WireLog -GatePath $CtsGate -GateToken $CtsToken `
@@ -614,7 +575,6 @@ $summary = [pscustomobject]@{
     debug_backpressure_stimulus_requested = [bool]$DebugBackpressureStimulus
     debug_tx_pause_requested = [bool]$DebugTxPause
     cts_log_saturation_requested = [bool]$CtsLogSaturation
-    timing_cts_log_saturation_requested = [bool]$TimingCtsLogSaturation
     stimulus_commands_sent = $(if($DebugBackpressureStimulus){256}else{0})
     stimulus_commands_passed = $(if($script:DebugStimulus){$script:DebugStimulus.expected_error_replies}else{0})
     expected_stimulus_error_lines = $(if($script:DebugStimulus){$script:DebugStimulus.expected_error_replies}else{0})

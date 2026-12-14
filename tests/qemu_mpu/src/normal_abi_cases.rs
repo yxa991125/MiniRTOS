@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-pub const ROLES: [&str; 5] = ["command", "rx", "tx", "health", "sender"];
+pub const ROLES: [&str; 5] = ["command", "rx", "tx", "health", "peer"];
 pub const COUNT: usize = 42;
 pub const MAGIC: u32 = 0x4358_0100;
 

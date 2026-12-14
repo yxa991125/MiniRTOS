@@ -17,7 +17,7 @@ fn main() {
     println!("cargo:rustc-link-arg=--wrap=SysTick");
     println!("cargo:rustc-link-arg=-Map={}",env::var("CORTEXOS_MAP_PATH").unwrap());
     for key in ["CORTEXOS_STARTUP_CASE","CORTEXOS_MAP_PATH"] {println!("cargo:rerun-if-env-changed={key}");}
-    for cfg in ["board_f103","cortexos_uart_fixture","cortexos_timing_fixture","context_native_irq"] {
+    for cfg in ["cortexos_uart_fixture","cortexos_mpu_probe","context_native_irq"] {
         println!("cargo:rustc-check-cfg=cfg({cfg})");}
     let mut asm=cc::Build::new();
     asm.define("CORTEXOS_MPU",None);

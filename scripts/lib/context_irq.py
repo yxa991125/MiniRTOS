@@ -1,6 +1,6 @@
 """Independent interpretation of the native IRQ frame matrix, never device I/O."""
 import app_isolation_observation as base
-from timing_calibration import require
+from hil_observation import require
 from context_probe_image import DOMAINS
 
 LIVE=[('nvic_enable',0xE000E100,3),('nvic_active',0xE000E300,3),('core_priorities',0xE000ED18,3),

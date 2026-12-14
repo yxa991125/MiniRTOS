@@ -11,7 +11,7 @@ function Close-AppTestImage {
 function Open-AppTestImage {
     param(
         [Parameter(Mandatory=$true)]$BoardConfig,
-        [ValidateSet('app','protected-app','protected-reference','protected-reference-rx-latency','protected-reference-timing')][string]$Mode = 'app',
+        [ValidateSet('app','protected-reference')][string]$Mode = 'app',
         [string]$BuildMeta,
         [string]$Image,
         [Parameter(Mandatory=$true)][string]$RepoRoot,
@@ -43,7 +43,7 @@ function Open-AppTestImage {
         return $resolved
     }
     try {
-        if ($Mode -in @('protected-app','protected-reference','protected-reference-rx-latency','protected-reference-timing')) {
+        if ($Mode -eq 'protected-reference') {
             if ($BoardConfig.name -ne 'f411-nucleo') { throw "$Mode requires f411-nucleo" }
             if (!$BuildMeta) { throw "$Mode requires -BuildMeta; no mutable target fallback" }
             if ($Chip -and $Chip -ne $BoardConfig.chip) { throw 'Chip does not match protected board profile' }

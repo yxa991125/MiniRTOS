@@ -20,7 +20,7 @@ const COMMANDS: Handle = Handle::from_raw(0xC001_0200);
 const REQUEST: Handle = Handle::from_raw(0xC001_0201);
 const REPLY: Handle = Handle::from_raw(0xC001_0202);
 const APP: Handle = Handle::from_raw(0xC001_0303);
-const CNC: Handle = Handle::from_raw(0xC001_0304);
+const AUX: Handle = Handle::from_raw(0xC001_0304);
 const CLOCK: Handle = Handle::from_raw(0xC001_0705);
 const HEALTH: Handle = Handle::from_raw(0xC001_0506);
 const GO: Handle = Handle::from_raw(0xC001_0107);
@@ -121,7 +121,7 @@ pub fn on_tick(now: u32) {
     }
     if let Some(b) = ack {
         uart_io::receive_control(&[b]);
-        gate::uart_irq(UartRole::CncUart);
+        gate::uart_irq(UartRole::AuxUart);
     }
     gate::uart_irq(UartRole::AppUart);
 }
@@ -176,7 +176,7 @@ fn policy() -> gate::ServicePolicy {
     }
     b.grant(2, APP, Operation::UartStats).unwrap();
     for op in [Operation::UartWrite, Operation::UartRead, Operation::UartWaitRx] {
-        b.grant(2, CNC, op).unwrap();
+        b.grant(2, AUX, op).unwrap();
     }
     b.grant(1, COMMANDS, Operation::QueueSend).unwrap();
     for op in [Operation::QueueReceive, Operation::QueueInspect] {
@@ -241,7 +241,7 @@ pub fn register() {
             },
             gate::UartSpec {
                 slot: 4,
-                port: gate::UartPort::Cnc,
+                port: gate::UartPort::Aux,
             },
         ],
         Some(gate::HealthSpec {
@@ -283,9 +283,9 @@ fn snapshot() -> rx_stats::Snapshot {
     services::receive(REPLY, id, Wait::For(1000)).unwrap()
 }
 fn phase(state: &mut CommandPrivate, p: u8) {
-    gate::uart_write(CNC, &[p], Wait::Poll).unwrap();
+    gate::uart_write(AUX, &[p], Wait::Poll).unwrap();
     assert_eq!(
-        gate::uart_read(CNC, &mut state.output[..1], Wait::For(2000)).unwrap(),
+        gate::uart_read(AUX, &mut state.output[..1], Wait::For(2000)).unwrap(),
         1
     );
     assert_eq!(state.output[0], p);
@@ -327,14 +327,14 @@ fn command(state: &'static mut CommandPrivate) -> ! {
         let n = gate::log_drain(LOG, &mut state.output, Wait::Poll).unwrap();
         assert_eq!(&state.output[..n], b"ERR line_drop\r\n");
     }
-    gate::uart_write(CNC, &[4], Wait::Poll).unwrap();
+    gate::uart_write(AUX, &[4], Wait::Poll).unwrap();
     gate::give_signal(GO).unwrap();
     for _ in 0..8 {
         let s = snapshot();
         assert_eq!((s.line_drops, s.command_drops), (2, 2));
     }
     gate::wait_signal(DONE, Wait::For(1000)).unwrap();
-    gate::uart_write(CNC, &[5], Wait::Poll).unwrap();
+    gate::uart_write(AUX, &[5], Wait::Poll).unwrap();
     for _ in 0..12 {
         gate::heartbeat_own(HEALTH).unwrap();
         gate::clock_sleep(CLOCK, 100).unwrap();

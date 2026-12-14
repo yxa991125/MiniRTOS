@@ -28,7 +28,6 @@ pub(crate) fn command(state: &'static mut CommandPrivate) -> ! {
         &mut command_worker::services::ServiceIo {
             commands: COMMANDS,
             output: OUT,
-            sender: command_worker::services::NoSender,
             rx_request: RREQ,
             rx_reply: RREP,
             controls: CONTROLS,

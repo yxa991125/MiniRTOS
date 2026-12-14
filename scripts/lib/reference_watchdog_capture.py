@@ -8,7 +8,7 @@ import app_isolation_image as typed
 from app_isolation_observation import field_type
 import reference_backpressure_event as event
 import reference_watchdog as w
-from timing_calibration import require, uint
+from hil_observation import require, uint
 
 PROTOCOL = 'reference-watchdog-capture-v1'
 TASKS = 0x20003818

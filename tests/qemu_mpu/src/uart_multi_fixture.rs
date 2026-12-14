@@ -9,7 +9,7 @@ use cortex_m::interrupt::{Mutex,free};
 use cortex_m_semihosting::hprintln;
 
 const APP: Handle=Handle::from_raw(0xC001_0300);
-const CNC: Handle=Handle::from_raw(0xC001_0301);
+const AUX: Handle=Handle::from_raw(0xC001_0301);
 const CLOCK: Handle=Handle::from_raw(0xC001_0702);
 const UNKNOWN: u32=u32::MAX;
 static STARTUP_WAITERS:AtomicU32=AtomicU32::new(0);
@@ -42,7 +42,7 @@ fn policy()->gate::ServicePolicy {
     for slot in 3..11 {b.define(slot,ObjectKind::Signal).unwrap();}
     for pid in 1..=5 {b.grant(pid,CLOCK,Right::ClockSleep).unwrap();}
     for op in [Right::UartRead,Right::UartWrite,Right::UartStats] {b.grant(1,APP,op).unwrap();}
-    b.grant(1,CNC,Right::UartWrite).unwrap();
+    b.grant(1,AUX,Right::UartWrite).unwrap();
     for actor in 0..4 {
         b.grant(1,start(actor),Right::SignalGive).unwrap(); b.grant(1,done(actor),Right::SignalWait).unwrap();
         b.grant(actor+2,start(actor),Right::SignalWait).unwrap(); b.grant(actor+2,done(actor),Right::SignalGive).unwrap();
@@ -64,7 +64,7 @@ fn images()->[BootImage;5] {
 pub fn register() {
     let images=images();let pids=scheduler::preview_boot_images(&images).unwrap();assert_eq!(pids,[1,2,3,4,5]);
     gate::create_boot_system_with_devices(&images,&pids,policy(),&[],&[],&[
-        gate::UartSpec {slot:0,port:gate::UartPort::App},gate::UartSpec {slot:1,port:gate::UartPort::Cnc},
+        gate::UartSpec {slot:0,port:gate::UartPort::App},gate::UartSpec {slot:1,port:gate::UartPort::Aux},
     ]).unwrap();
     scheduler::set_trace_hook(Some(trace));
 }
@@ -196,7 +196,7 @@ pub fn on_tick(now:u32) {
         if uart_io::app_stats().tx_pending==0 {finalize();}
     }
 }
-fn command(byte:u8){gate::uart_write(CNC,&[byte],Wait::Poll).unwrap();}
+fn command(byte:u8){gate::uart_write(AUX,&[byte],Wait::Poll).unwrap();}
 fn coordinator(s:&'static mut CommandPrivate)->! {
     assert!(gate::is_unprivileged_thread());
     // All four start waits must be registered before any start token is given.

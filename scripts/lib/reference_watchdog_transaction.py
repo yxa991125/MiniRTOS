@@ -4,7 +4,7 @@ import re
 
 import reference_watchdog as w
 import reference_watchdog_capture as c
-from timing_calibration import require, uint
+from hil_observation import require, uint
 
 ROOT = Path(__file__).resolve().parents[2]
 

@@ -17,8 +17,8 @@ import reference_watchdog as w
 import reference_watchdog_capture as capture
 import reference_watchdog_transaction as transaction
 import reference_watchdog_observation as observation
-import timing_hil as common
-from timing_calibration import require
+import hil_common as common
+from hil_observation import require
 
 ROOT=common.ROOT
 PROTOCOL='reference-watchdog-loss-hil-v1'

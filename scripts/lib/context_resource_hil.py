@@ -9,8 +9,8 @@ import app_isolation_hil as shared
 import context_probe_hil as context
 import context_probe_image as image
 import context_resource_observation as resource
-import timing_hil as common
-from timing_calibration import require
+import hil_common as common
+from hil_observation import require
 
 ROOT=common.ROOT
 

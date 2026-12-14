@@ -1,5 +1,5 @@
 //! Actual accept waits and Thread submissions, without synthesized completions.
-use crate::{app_state::CommandPrivate, cnc_state::SenderPrivate,
+use crate::{app_state::CommandPrivate, peer_state::PeerPrivate,
     rpc_accept_case::{Case, Mode, WAIT_TICKS}, rpc_deadline_case::{TickAudit, WRAP_SEED},
     task::{diagnostics::{TraceEvent, TraceEventKind}, domain::{Domain,F411_DOMAINS,TaskPrivilege,TaskSpec,reached},
         image::BootImage, protection as gate, scheduler,
@@ -68,7 +68,7 @@ pub fn register() {
     ],&[gate::RpcSpec{request:0,reply:1,server:1,clients:1<<2}]).unwrap();
     let index=free(|cs|STATE.borrow(cs).borrow().case.0) as u32;
     unsafe {
-        core::ptr::addr_of_mut!((*(images[0].layout().state.start as *mut SenderPrivate)).bridge_sequence).write(index);
+        core::ptr::addr_of_mut!((*(images[0].layout().state.start as *mut PeerPrivate)).sequence).write(index);
         core::ptr::addr_of_mut!((*(images[1].layout().state.start as *mut CommandPrivate)).request_sequence).write(index);
     }
     assert_eq!(scheduler::create_task_spec(TaskSpec::trusted(blocker,0,BLOCKER_STACK.claim().unwrap(),1)).unwrap(),3);
@@ -201,8 +201,8 @@ fn accept_raw_zero(packet:&mut [u8])->Result<gate::RpcRequest,Error> {
     let len=gate::call_versioned(Call::RpcAccept.selector(),REQUEST.raw(),bytes.as_ptr() as usize,bytes.len()).decode()?;
     gate::RpcRequest::decode(packet,len).ok_or(Error::new(ErrorCode::Protocol))
 }
-fn server(state:&'static mut SenderPrivate)->! {
-    let case=Case::new(state.bridge_sequence as usize).unwrap();let mut packet=[0xCC;204];let mut late=[0xCC;204];
+fn server(state:&'static mut PeerPrivate)->! {
+    let case=Case::new(state.sequence as usize).unwrap();let mut packet=[0xCC;204];let mut late=[0xCC;204];
     if case.immediate(){assert_eq!(gate::rpc_accept(REQUEST,&mut packet,first_wait(case)),Err(Error::new(ErrorCode::TimedOut)));assert!(packet.iter().all(|b|*b==0xCC));}
     if case.mode()==Mode::Zero {assert_eq!(accept_raw_zero(&mut packet),Err(Error::new(ErrorCode::TimedOut)));assert!(packet.iter().all(|b|*b==0xCC));}
     let mut previous=None;

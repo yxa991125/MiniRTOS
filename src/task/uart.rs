@@ -3,7 +3,8 @@ use super::service_policy::{MAX_SERVICE_OBJECTS, ObjectKind, Policy};
 
 pub const READ_BYTES: usize = 64;
 pub const APP_WRITE_BYTES: usize = 512;
-pub const CNC_WRITE_BYTES: usize = 192;
+#[cfg(any(test, all(cortexos_uart_fixture, not(feature = "board-f411-nucleo"))))]
+pub const AUX_WRITE_BYTES: usize = 192;
 pub const SNAPSHOT_BYTES: usize = 40;
 pub const DRAIN_BYTES: usize = 64;
 
@@ -11,13 +12,15 @@ pub const DRAIN_BYTES: usize = 64;
 #[repr(u8)]
 pub enum Port {
     App,
-    Cnc,
+    #[cfg(any(test, all(cortexos_uart_fixture, not(feature = "board-f411-nucleo"))))]
+    Aux,
 }
 impl Port {
     pub const fn write_limit(self) -> usize {
         match self {
             Self::App => APP_WRITE_BYTES,
-            Self::Cnc => CNC_WRITE_BYTES,
+            #[cfg(any(test, all(cortexos_uart_fixture, not(feature = "board-f411-nucleo"))))]
+            Self::Aux => AUX_WRITE_BYTES,
         }
     }
 }

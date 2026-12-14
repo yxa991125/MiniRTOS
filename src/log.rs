@@ -127,15 +127,6 @@ pub(crate) fn fault_write_record(record: &crate::task::fault::Record,
     let _ = crate::task::fault_text::write_with(&mut writer, record, privilege);
 }
 
-#[cfg(feature = "mpu-probe")]
-pub(crate) fn probe_result(result: u32) -> ! {
-    cortex_m::interrupt::disable();
-    fault_write_fmt(format_args!("MPU_PROBE_RESULT {}\r\n", result));
-    loop {
-        cortex_m::asm::nop();
-    }
-}
-
 impl Write for EmergencyWriter {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
         crate::platform::uart::boot_write_bytes(s.as_bytes());

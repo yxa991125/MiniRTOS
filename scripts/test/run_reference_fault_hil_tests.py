@@ -18,8 +18,8 @@ import app_isolation_hil as old_hil
 import app_isolation_observation as base
 import reference_fault_hil as hil
 import reference_fault_observation as observe
-import timing_metrics_load_cases as guarded
-from timing_calibration_image import sha
+import guarded_serial_cli as guarded
+from hil_digest import sha
 from run_app_isolation_observation_tests import snapshot, wire, Reader, VirtualTime
 from run_app_isolation_hil_tests import Process
 

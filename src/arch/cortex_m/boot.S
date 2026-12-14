@@ -64,14 +64,9 @@ SVCall:
     isb
     bx  lr
 2:
-#ifdef CORTEXOS_SVC_ENVELOPE
-    /* Tail-chaining need not restore live argument registers. */
-    b __cortexos_svc_marker
-#else
     mrs r0, psp
     mov r1, lr
     b __cortexos_syscall
-#endif
 
 .size SVCall, . - SVCall
 .size SVCall_Handler, . - SVCall_Handler

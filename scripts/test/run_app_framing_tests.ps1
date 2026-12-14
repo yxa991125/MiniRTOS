@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$BuildMeta,[string]$ReferenceBuildMeta)
+param([Parameter(Mandatory=$true)][string]$BuildMeta)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -190,15 +190,15 @@ public sealed class FramingSerialDouble {
         }
     }
     $normal=(Resolve-Path -LiteralPath $BuildMeta).Path.Replace("'","''")
-    Invoke-FramingCliControl 'framing-trusted-rejected-before-device' '-Board f411-nucleo -FramingValidation' 'requires protected-app'
-    Invoke-FramingCliControl 'framing-missing-receipt-before-device' '-Board f411-nucleo -Mode protected-app -FramingValidation' 'requires -BuildMeta'
-    Invoke-FramingCliControl 'framing-wrong-board-before-device' '-Board f103c8-bluepill -Mode protected-app -FramingValidation' 'requires f411'
-    Invoke-FramingCliControl 'framing-normal-constructor-boundary' "-Board f411-nucleo -Mode protected-app -BuildMeta '$normal' -FramingValidation" 'OFFLINE_DEVICE_FORBIDDEN' $true
+    Invoke-FramingCliControl 'framing-trusted-rejected-before-device' '-Board f411-nucleo -FramingValidation' 'requires protected-reference'
+    Invoke-FramingCliControl 'framing-missing-receipt-before-device' '-Board f411-nucleo -Mode protected-reference -FramingValidation' 'requires -BuildMeta'
+    Invoke-FramingCliControl 'framing-wrong-board-before-device' '-Board f407vet6-c63a -Mode protected-reference -FramingValidation' 'requires f411'
+    Invoke-FramingCliControl 'framing-normal-constructor-boundary' "-Board f411-nucleo -Mode protected-reference -BuildMeta '$normal' -FramingValidation" 'OFFLINE_DEVICE_FORBIDDEN' $true
     Invoke-FramingCliControl 'trusted-default-constructor-boundary' '-Board f411-nucleo' 'OFFLINE_DEVICE_FORBIDDEN' $true
     Check 'reference-plan-keeps-eight-cases-and-exact-unsupported-reply' {
         $p=Get-AppFramingPlan -Nonce 001122 -Mode protected-reference
         Require ($p.mode -ceq 'protected-reference' -and $p.cases.Count -eq 8) 'Reference framing identity'
-        Require ($p.cases[5].expected[3] -ceq 'ERR unsupported' -and (Plan).cases[5].expected[3] -ceq 'ERR cnc') 'CNC scope leaked between modes'
+        Require ($p.cases[5].expected[3] -ceq 'ERR unsupported' -and (Plan).cases[5].expected[3] -ceq 'ERR unsupported') 'Unsupported command reply changed'
         foreach($case in $p.cases){$s=New-AppFramingState $case;foreach($line in $case.expected){[void](Receive-AppFramingLine $s $line)}
             if($case.line_drops){[void](Receive-AppFramingLine $s 'ERR line_drop')}
             Require (Test-AppFramingComplete $s) 'Reference framing incomplete'
@@ -220,12 +220,7 @@ public sealed class FramingSerialDouble {
         } finally {Set-Item Function:Get-AppFramingPlan $originalPlan}
     }
     Invoke-FramingCliControl 'framing-reference-no-receipt' '-Board f411-nucleo -Mode protected-reference -FramingValidation' 'requires -BuildMeta'
-    if($ReferenceBuildMeta) {
-        $reference=(Resolve-Path -LiteralPath $ReferenceBuildMeta).Path.Replace("'","''")
-        Invoke-FramingCliControl 'framing-reference-constructor-boundary' "-Board f411-nucleo -Mode protected-reference -BuildMeta '$reference' -FramingValidation" 'OFFLINE_DEVICE_FORBIDDEN' $true
-        Invoke-FramingCliControl 'framing-reference-cannot-use-role7' "-Board f411-nucleo -Mode protected-reference -BuildMeta '$normal' -FramingValidation" 'does not match selection'
-    }
-    foreach($mode in @('protected-app','protected-reference')) {
+    foreach($mode in @('protected-reference')) {
         Check "maxline-$mode-is-distinct-clean-192-contract" {
             $p=Get-AppFramingPlan -Nonce 001122 -Mode $mode -MaxLegalOnly
             Require ($p.protocol -ceq 'app-maxline-v1' -and $p.mode -ceq $mode -and $p.cases.Count -eq 1) 'Maxline identity/count'
@@ -269,11 +264,8 @@ public sealed class FramingSerialDouble {
     }
     Invoke-FramingCliControl 'maxline-trusted-rejected-before-device' '-Board f411-nucleo -MaxLineValidation' 'requires ordinary'
     Invoke-FramingCliControl 'maxline-framing-conflict-before-device' '-Board f411-nucleo -Mode protected-reference -MaxLineValidation -FramingValidation' 'cannot be combined'
-    Invoke-FramingCliControl 'maxline-timing-rejected-before-device' '-Board f411-nucleo -Mode protected-reference-timing -MaxLineValidation' 'requires ordinary'
     Invoke-FramingCliControl 'maxline-receipt-required-before-device' '-Board f411-nucleo -Mode protected-reference -MaxLineValidation' 'requires -BuildMeta'
-    if($ReferenceBuildMeta) {
-        Invoke-FramingCliControl 'maxline-reference-constructor-boundary' "-Board f411-nucleo -Mode protected-reference -BuildMeta '$reference' -MaxLineValidation" 'OFFLINE_DEVICE_FORBIDDEN' $true
-    }
+    Invoke-FramingCliControl 'maxline-reference-constructor-boundary' "-Board f411-nucleo -Mode protected-reference -BuildMeta '$normal' -MaxLineValidation" 'OFFLINE_DEVICE_FORBIDDEN' $true
     $completed=$true
 } finally {
     if(!$completed -and $Error.Count -gt 0){$Error[0]|Out-String|Set-Content -LiteralPath "$run/failure.log" -Encoding UTF8}

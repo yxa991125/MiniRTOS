@@ -3,18 +3,6 @@
 
 .extern __cortexos_switch_context
 
-#ifdef CORTEXOS_MPU_TIMING
-.macro restore_primask
-    /* Route measured transitions through the existing union-mask observer. */
-    push {r0, r3, r12, lr}
-    cmp r3, #0
-    bne .Lkeep_mask\@
-    bl __cpsie
-.Lkeep_mask\@:
-    pop {r0, r3, r12, lr}
-.endm
-#endif
-
 .global PendSV
 .type PendSV, %function
 .thumb_func
@@ -30,15 +18,9 @@ PendSV:
     orreq r2, r2, #4
     mov r1, lr
     mrs r3, primask
-#ifndef CORTEXOS_MPU_TIMING
     cpsid i
-#endif
     /* Aligned MSP scratch: no outgoing-task write or FP instruction before validation. */
     stmdb sp!, {r0-r12, lr}
-#ifdef CORTEXOS_MPU_TIMING
-    bl __cpsid
-    ldmia sp, {r0-r2}
-#endif
     bl __cortexos_validate_outgoing
     cmp r0, #1
     beq .Lsave_validated
@@ -67,11 +49,7 @@ PendSV:
     stmdb r0!, {r2, lr}
     stmdb r0!, {r4-r11}
 #ifdef CORTEXOS_MPU
-#ifdef CORTEXOS_MPU_TIMING
-    restore_primask
-#else
     msr primask, r3
-#endif
 .Lswitch:
 #endif
     push {r3, lr}
@@ -93,11 +71,7 @@ PendSV:
     ldmia sp!, {r0-r12, lr}
     /* A trusted self-deleted task has no TCB and will never be restored. */
     movs r0, #0
-#ifdef CORTEXOS_MPU_TIMING
-    restore_primask
-#else
     msr primask, r3
-#endif
     b .Lswitch
 #endif
 .size PendSV, . - PendSV

@@ -191,15 +191,6 @@ function Get-HalFeature {
         }
         return 'stm32f4xx-hal/<stm32f4xx-device-feature>'
     }
-    if ($Family -eq 'stm32f3') {
-        if ($chipLower -match 'stm32f303') {
-            return 'stm32f3xx-hal/stm32f303xc'
-        }
-        return 'stm32f3xx-hal/<stm32f3xx-device-feature>'
-    }
-    if ($Family -eq 'stm32f1') {
-        return 'dep:stm32f1'
-    }
     return '<hal-feature>'
 }
 
@@ -273,12 +264,9 @@ function New-BoardProfileEntry {
     }
 
     $benchSupport = [bool](Get-JsonProp -Object $capabilities -Name 'bench')
-    $uartProbeSupport = [bool](Get-JsonProp -Object $capabilities -Name 'uart_probe')
     if ($null -ne $existingSupports) {
         $existingBenchSupport = Get-JsonProp -Object $existingSupports -Name 'bench'
-        $existingUartProbeSupport = Get-JsonProp -Object $existingSupports -Name 'uart_probe'
         if ($null -ne $existingBenchSupport) { $benchSupport = [bool]$existingBenchSupport }
-        if ($null -ne $existingUartProbeSupport) { $uartProbeSupport = [bool]$existingUartProbeSupport }
     }
 
     return [ordered]@{
@@ -296,7 +284,8 @@ function New-BoardProfileEntry {
         soak_stat_every = $soakStatEvery
         supports = [ordered]@{
             bench = $benchSupport
-            uart_probe = $uartProbeSupport
+            protected_reference = [bool](Get-JsonProp -Object $existingSupports -Name 'protected_reference')
+            protected_bench = [bool](Get-JsonProp -Object $existingSupports -Name 'protected_bench')
         }
         draft_notes = @(
             'Review aliases and smoke/soak timing before merging into scripts/config/board_profiles.json.',
@@ -361,7 +350,7 @@ function New-BspScaffoldNote {
         'This tool does not generate a complete BSP implementation. Suggested manual steps:'
         ''
         ("1. Pick an existing ``{0}`` BSP as the manual starting point." -f $family)
-        '2. Review AppUart, optional external link, LED, PWM, watchdog, and capability facts against the board documentation.'
+        '2. Review AppUart, LED, PWM, watchdog, and capability facts against the board documentation.'
         ("3. Add or adjust ``Cargo.toml`` features, ``src/bsp/mod.rs`` routing, and ``memory/{0}.x``." -f $name)
         ("4. Run ``scripts/board/check_board_onboarding.ps1 -Board {0}``." -f $name)
         ''

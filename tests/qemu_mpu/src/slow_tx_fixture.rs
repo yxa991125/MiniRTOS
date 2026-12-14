@@ -28,7 +28,7 @@ pub fn block_counts() -> (u32, u32) {
 }
 
 pub fn trace(event: TraceEvent) {
-    if !(crate::protected_startup_fixture::slow_tx() || crate::protected_startup_fixture::output_fairness())
+    if !(crate::protected_startup_fixture::slow_tx())
         || event.kind != TraceEventKind::TaskBlock {
         return;
     }
@@ -45,11 +45,11 @@ pub fn trace(event: TraceEvent) {
         ((frame as *const u32).read_volatile(), ((frame + 4) as *const u32).read_volatile())
     };
     if event.pid == ids.command() && operation == Operation::QueueSend.selector()
-        && handle == crate::protected_app_config::OUT.raw() {
+        && handle == crate::fixture_policy::OUT.raw() {
         COMMAND_BLOCKS.fetch_add(1, Ordering::Relaxed);
     }
     if event.pid == ids.tx() && operation == Operation::UartWaitTx.selector()
-        && handle == crate::protected_app_config::APP.raw() {
+        && handle == crate::fixture_policy::APP.raw() {
         TX_BLOCKS.fetch_add(1, Ordering::Relaxed);
     }
 }
@@ -84,7 +84,7 @@ pub fn observe_byte(byte: u8) {
 pub fn on_tick(tick: u32) {
     if free(|cs| CAPTURE.borrow(cs).borrow().stage == Stage::Drain) { uart_io::transmit(); }
     gate::uart_irq(UartRole::AppUart);
-    gate::uart_irq(UartRole::CncUart);
+    gate::uart_irq(UartRole::AuxUart);
     let stats = uart_io::app_stats();
     let mut input = [0; 192];
     let len = free(|cs| {

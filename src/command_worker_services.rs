@@ -1,23 +1,16 @@
 #![forbid(unsafe_code)]
-use super::{Io, PHASE_MS, SenderIo};
+use super::{Io, PHASE_MS};
 use crate::{
     app_protocol::LedCommand,
-    cnc_rpc::{Request, Response},
     kernel::{
         self, Handle, HealthSnapshot, ServiceError, ServiceErrorCode as E, TaskInfo, UartSnapshot,
         Wait,
     },
     rx_stats,
 };
-pub(crate) struct SenderEndpoint {
-    pub request: Handle,
-    pub reply: Handle,
-}
-pub(crate) struct NoSender;
-pub(crate) struct ServiceIo<S = SenderEndpoint> {
+pub(crate) struct ServiceIo {
     pub commands: Handle,
     pub output: Handle,
-    pub sender: S,
     pub rx_request: Handle,
     pub rx_reply: Handle,
     pub controls: Handle,
@@ -34,7 +27,7 @@ fn phase() -> Wait {
 fn protocol() -> ServiceError {
     ServiceError::new(E::Protocol)
 }
-impl<S> Io for ServiceIo<S> {
+impl Io for ServiceIo {
     fn heartbeat(&mut self) -> Result<(), ServiceError> {
         kernel::heartbeat_own(self.health)
     }
@@ -84,10 +77,6 @@ impl<S> Io for ServiceIo<S> {
     fn health(&mut self) -> Result<HealthSnapshot, ServiceError> {
         kernel::health_snapshot(self.health)
     }
-    #[cfg(feature = "mpu-lse-prepared")]
-    fn timing_window(&mut self) -> Result<crate::timing_window_witness::Snapshot, ServiceError> {
-        kernel::timing_window_snapshot(self.health)
-    }
     fn uart(&mut self) -> Result<UartSnapshot, ServiceError> {
         kernel::uart_stats(self.uart)
     }
@@ -99,23 +88,5 @@ impl<S> Io for ServiceIo<S> {
     }
     fn task(&mut self, p: u32) -> Result<TaskInfo, ServiceError> {
         kernel::health_task_info(self.health, p)
-    }
-}
-impl SenderIo for ServiceIo<SenderEndpoint> {
-    fn sender(&mut self, r: Request<'_>, packet: &mut [u8; 200]) -> Result<Response, ServiceError> {
-        self.heartbeat()?;
-        let (op, n) = r
-            .encode((&mut packet[..192]).try_into().map_err(|_| protocol())?)
-            .map_err(|_| protocol())?;
-        let submitted = kernel::rpc_submit(self.sender.request, op, &packet[..n], phase());
-        self.heartbeat()?;
-        let id = submitted?;
-        let result = kernel::rpc_wait_reply(self.sender.reply, id, packet, phase());
-        self.heartbeat()?;
-        let message = match result {
-            Err(e) if e.code == E::NotReady => return Err(protocol()),
-            other => other?,
-        };
-        Response::decode(message.payload(packet).ok_or(protocol())?).map_err(|_| protocol())
     }
 }

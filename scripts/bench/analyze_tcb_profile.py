@@ -398,7 +398,7 @@ def classify_src_file(rel_posix: str) -> str:
             "rx_latency",
             "svc_stage",
             "src/bench.rs",
-            "src/layout_audit.rs",
+            "src/protected_bench.rs",
             "src/bsp/f411_lse",
         )
     ):
@@ -421,7 +421,6 @@ def classify_src_file(rel_posix: str) -> str:
         "src/task/fault.rs",
         "src/task/fault_text.rs",
         "src/firmware_identity.rs",
-        "src/layout_audit.rs",
     ):
         return "isolation-svc"
     if rel_posix in (

@@ -7,8 +7,8 @@ from elftools.elf.elffile import ELFFile
 
 import app_isolation_image as typed
 from reference_resources import geometry as resource_geometry
-from timing_calibration import require, uint
-from timing_calibration_image import sha
+from hil_observation import require, uint
+from hil_digest import sha
 
 PROTOCOL = 'reference-watchdog-sleep-stimulus-v1'
 ELF_SHA256 = '43E00BF47343C68BD7D28A03CD3D5F05D4FCEF720B29F7790AE436EFF36E4159'

@@ -10,8 +10,8 @@ from elftools.dwarf.dwarf_expr import DWARFExprParser
 import app_isolation_image as typed
 from app_isolation_observation import field_type, location_piece
 import reference_resources as resources
-from timing_calibration import require
-from timing_calibration_image import sha
+from hil_observation import require
+from hil_digest import sha
 
 PROTOCOL = 'reference-backpressure-preflight-v1'
 IMAGES = {

@@ -1,17 +1,17 @@
 //! Normal UART/log authority, exact copied bytes, and real deferred raw output.
-use crate::{normal_io_cases::{Case,COUNT,GROUPS},normal_abi_cases::ROLES,protected_app_config::*,uart_io,
+use crate::{normal_io_cases::{Case,COUNT,GROUPS},normal_abi_cases::ROLES,fixture_policy::*,uart_io,
     task::{domain::{Domain,Region,F411_DOMAINS},diagnostics::{TraceEvent,TraceEventKind},protection as gate,
         syscall_abi::Reply,user_buffer,wait::Wait,message::ChannelStats}};
 use core::cell::RefCell;
 use cortex_m::interrupt::{free,Mutex};
 use cortex_m_semihosting::hprintln;
 static APP_TX:[u8;512]=[0x5A;512];
-static CNC_TX:[u8;192]=[0x6B;192];
+static AUX_TX:[u8;192]=[0x6B;192];
 static COMMAND_LOG:[u8;512]=[0xA5;512];
 static SMALL_LOG:[u8;3]=[0xB6;3];
 static HEALTH_LOG:[u8;512]=[0xC7;512];
 static RX_LOG:[u8;512]=[0xD8;512];
-static SENDER_LOG:[u8;512]=[0xE9;512];
+static PEER_LOG:[u8;512]=[0xE9;512];
 #[derive(Clone,Copy)]
 pub struct Call{role:usize,op:u8,handle:u32,address:usize,len:usize,frame:usize,stats:ChannelStats}
 pub enum Match{Error(Case,Option<(usize,u32)>),Call(Call)}
@@ -51,11 +51,11 @@ pub fn after(call:Call,reply:Reply){
     let next=stats();free(|cs|{let mut s=STATE.borrow(cs).borrow_mut();
         if s.blocks.iter().any(|b|b.frame==call.frame&&!b.delivered){assert_eq!(reply.status,0);return;}
         match call.op{
-            13=>{let port=usize::from(call.role==4);assert_eq!(call.handle,if port==0{APP.raw()}else{CNC.raw()});assert!(s.reads[port]<2);
+            13=>{let port=usize::from(call.role==4);assert_eq!(call.handle,if port==0{APP.raw()}else{AUX.raw()});assert!(s.reads[port]<2);
                 if s.reads[port]==0{assert_eq!((reply.status,reply.value),(0,64));assert_eq!(call.address&3,1);check_bytes(call.address,64,if port==0{0x31}else{0x42});}
                 else{assert_eq!((reply.status,reply.value),(8,0));}s.reads[port]+=1;
             },
-            14=>{let port=usize::from(call.role==4);assert_eq!(call.handle,if port==0{APP.raw()}else{CNC.raw()});assert!(s.writes[port]<2);
+            14=>{let port=usize::from(call.role==4);assert_eq!(call.handle,if port==0{APP.raw()}else{AUX.raw()});assert!(s.writes[port]<2);
                 assert_eq!((reply.status,reply.value),(0,call.len as u32));assert_eq!(call.len,if s.writes[port]==0{if port==0{512}else{192}}else{0});
                 if call.len>0{assert!(gate::flash().contains(call.address,call.len));check_bytes(call.address,call.len,if port==0{0x5A}else{0x6B});}else{assert_eq!(call.address,0);}s.writes[port]+=1;
             },
@@ -101,7 +101,7 @@ pub fn command(){assert!(gate::log_submit(LOG,&COMMAND_LOG).unwrap());assert!(ga
 pub fn rx(buffer:&mut[u8]){read(buffer,APP,0x31);assert!(!gate::log_submit(LOG,&RX_LOG).unwrap());}
 pub fn rx_later(){assert!(gate::log_submit(LOG,&RX_LOG).unwrap());assert!(gate::log_submit(LOG,&[]).unwrap());}
 pub fn health(){assert!(gate::log_submit(LOG,&HEALTH_LOG).unwrap());assert!(gate::log_submit(LOG,&[]).unwrap());}
-pub fn sender(buffer:&mut[u8]){read(buffer,CNC,0x42);assert_eq!(gate::uart_write(CNC,&CNC_TX,Wait::Poll),Ok(192));assert_eq!(gate::uart_write(CNC,&[],Wait::Poll),Ok(0));assert!(gate::log_submit(LOG,&SENDER_LOG).unwrap());assert!(gate::log_submit(LOG,&[]).unwrap());}
+pub fn peer(buffer:&mut[u8]){read(buffer,AUX,0x42);assert_eq!(gate::uart_write(AUX,&AUX_TX,Wait::Poll),Ok(192));assert_eq!(gate::uart_write(AUX,&[],Wait::Poll),Ok(0));assert!(gate::log_submit(LOG,&PEER_LOG).unwrap());assert!(gate::log_submit(LOG,&[]).unwrap());}
 pub fn tx(buffer:&mut[u8]){
     assert_eq!(gate::uart_write(APP,&APP_TX,Wait::Forever),Ok(512));assert_eq!(gate::uart_write(APP,&[],Wait::Forever),Ok(0));
     for i in 0..14{buffer.fill(0xCC);let len=drain_len(i);
@@ -113,12 +113,12 @@ pub fn tx(buffer:&mut[u8]){
 pub fn assert_done(role:usize){free(|cs|{let s=STATE.borrow(cs).borrow();for g in 0..GROUPS{if Case::for_group(g,0).unwrap().role()==role{assert!(Case::for_group(g,s.steps[g]).is_none());}}});}
 pub fn report(){
     let log=stats();assert_eq!((log.queued,log.high_water,log.sent,log.received,log.dropped,log.saturated),(0,8,14,14,2,false));assert_eq!(uart_io::normal_calls(),[2;4]);
-    for(port,len,value)in [(uart_io::UartRole::AppUart,512,0x5A),(uart_io::UartRole::CncUart,192,0x6B)]{for _ in 0..len{assert_eq!(uart_io::normal_pop(port),Some(value));}assert_eq!(uart_io::normal_pop(port),None);let p=uart_io::kernel::stats(port);assert_eq!((p.rx_bytes,p.rx_pending,p.tx_bytes,p.tx_pending),(64,0,len,0));}
+    for(port,len,value)in [(uart_io::UartRole::AppUart,512,0x5A),(uart_io::UartRole::AuxUart,192,0x6B)]{for _ in 0..len{assert_eq!(uart_io::normal_pop(port),Some(value));}assert_eq!(uart_io::normal_pop(port),None);let p=uart_io::kernel::stats(port);assert_eq!((p.rx_bytes,p.rx_pending,p.tx_bytes,p.tx_pending),(64,0,len,0));}
     free(|cs|{let s=STATE.borrow(cs).borrow();assert_eq!((s.reads,s.writes),([2;2],[2;2]));assert_eq!(s.submitted,[8,2,0,2,2]);assert_eq!(s.dropped,[1,1,0,0,0]);assert_eq!((s.drains,s.bytes,s.block_count),(14,2066,5));
         for index in 0..COUNT{let c=Case::new(index).unwrap();let r=s.replies[index];assert_eq!((r.status,r.value),(c.status(),c.detail()));hprintln!("NORMAL_IO_ERROR index={} group={} role={} operation={} kind={} bytes={} status={} detail={} unchanged=true",index,c.group(),ROLES[c.role()],c.operation(),c.name(),c.length(),r.status,r.value);
             if c.frame_offset().is_some(){let(frame,address)=s.targets[target_index(c)];let delta=if c.frame_offset()==Some(8){24}else{-104};assert_ne!(frame,0);assert_eq!(address as i64-frame as i64,delta);hprintln!("NORMAL_IO_TARGET index={} frame={} address={} relative={} bytes={} valid=true",index,frame,address,delta,c.length());}
         }
         for(i,b)in s.blocks.iter().enumerate(){assert!(b.delivered&&b.selected);hprintln!("NORMAL_IO_BLOCK index={} drain={} frame={} address={} status=0 value={} delivered=true selected=true",i,b.drain,b.frame,b.address,b.value);}
     });
-    hprintln!("NORMAL_IO_SUMMARY errors=123 bad_address=94 invalid_argument=21 denied=6 short=2 targets=12 read_calls=4 write_calls=4 app_rx=64 cnc_rx=64 app_tx=512 cnc_tx=192 records=14 bytes=2066 dropped=2 high_water=8 blocked=5 pending=0 valid=true");
+    hprintln!("NORMAL_IO_SUMMARY errors=123 bad_address=94 invalid_argument=21 denied=6 short=2 targets=12 read_calls=4 write_calls=4 app_rx=64 aux_rx=64 app_tx=512 aux_tx=192 records=14 bytes=2066 dropped=2 high_water=8 blocked=5 pending=0 valid=true");
 }

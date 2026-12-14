@@ -87,12 +87,13 @@ function Flash-Reject($name,$image,$board,$expected,[bool]$legacy=$false){
 try {
     $completed=$false
     Check 'all-supported-board-mode-variants' {
-        $modes=@('','app','bench','uart-probe','mpu-probe','mpu-layout','mpu-entry-layout','protected-app','protected-app-timing','timing-probe','app-isolation-probe','protected-reference','protected-reference-rx-latency','protected-reference-timing','reference-fault-probe','context-probe','startup-probe','uart-deadline-probe')
-        $flags=@(0,1,1,1,7,14,14,3,7,5,7,3,7,7,7,7,7,7)
+        $modes=@{1='app';2='bench';11='protected-reference';14='reference-fault-probe';
+        15='context-probe';16='startup-probe';17='uart-deadline-probe';19='protected-bench'}
+        $flags=@{1=1;2=1;11=3;14=7;15=7;16=7;17=7;19=7}
         $validCount=0
-        foreach($board in 1..5){foreach($role in 1..17){
-            if((($role -eq 2 -or $role -ge 4) -and $board -ne 1) -or ($role -eq 3 -and $board -eq 1)){continue}
-            foreach($variant in $(if($role -eq 4){1..9}elseif($role -eq 9){1..6}elseif($role -eq 10){1..30}elseif($role -eq 14){1..69}elseif($role -eq 15){1..10}elseif($role -eq 16){1..10}elseif($role -eq 17){1..12}else{@(0)})){
+        foreach($board in 1..2){foreach($role in $modes.Keys){
+            if($role -ne 1 -and $board -ne 1){continue}
+            foreach($variant in $(if($role -eq 14){1..69}elseif($role -in @(15,16)){1..10}elseif($role -eq 17){1..12}else{@(0)})){
                 $b=Template; Put32 $b 396 $board; Put32 $b 400 $role; Put32 $b 404 $variant; Put32 $b 408 $flags[$role]
                 Put32 $b 216 0x200002
                 $path=Join-Path $run "valid-$board-$role-$variant.elf"; [IO.File]::WriteAllBytes($path,$b)
@@ -103,7 +104,7 @@ try {
                 $validCount++
             }
         }}
-        Require ($validCount -eq 163) 'Supported combination count changed'
+        Require ($validCount -eq 106) 'Supported combination count changed'
     }
     Check 'legacy-is-missing-not-an-authenticated-identity' {
         $b=Template; Put32 $b 208 0
@@ -132,7 +133,11 @@ try {
     Reject 'schema-length' {param($b) Put32 $b 392 36}
     Reject 'reserved-nonzero' {param($b) Put32 $b 412 1}
     Reject 'unknown-board' {param($b) Put32 $b 396 6}
-    Reject 'unknown-role' {param($b) Put32 $b 400 18; Put32 $b 408 7}
+    foreach($retired in @(3,4,5,6,7,8,9,10,12,13,18)){
+        Reject "retired-role-$retired" {param($b) Put32 $b 400 $retired}
+    }
+    Reject 'retired-board' {param($b) Put32 $b 396 3}
+    Reject 'unknown-role' {param($b) Put32 $b 400 20; Put32 $b 408 7}
     Reject 'uart-deadline-zero-variant' {param($b) Put32 $b 400 17; Put32 $b 408 7}
     Reject 'uart-deadline-overflow-variant' {param($b) Put32 $b 400 17; Put32 $b 404 13; Put32 $b 408 7}
     Check 'uart-deadline-explicit-identity-not-normal-or-old-probe' {
@@ -222,13 +227,6 @@ try {
             Assert-FirmwareIdentity $id -Board f411-nucleo -Mode reference-fault-probe -AppActor command -FaultCase $fault -WatchdogPolicy $policy
         }
     }
-    Check 'reference-timing-is-not-an-ordinary-reference-image' {
-        $id=Read-FirmwareIdentity "$run/valid-1-13-0.elf"
-        Assert-FirmwareIdentity $id -Board f411-nucleo -Mode protected-reference-timing -ForFlash
-        Require ($id.dedicated_fixture -and $id.hardware_protection_requested) 'Reference timing flags'
-        $caught=$false;try{Assert-FirmwareIdentity $id -Board f411-nucleo -Mode protected-reference}catch{$caught=$true}
-        Require $caught 'Measurement firmware accepted as normal reference'
-    }
     Reject 'reference-wrong-board' {param($b) Put32 $b 396 2; Put32 $b 400 11; Put32 $b 408 3}
     Reject 'reference-wrong-flags' {param($b) Put32 $b 400 11; Put32 $b 408 7}
     Reject 'reference-nonzero-variant' {param($b) Put32 $b 400 11; Put32 $b 404 1; Put32 $b 408 3}
@@ -241,51 +239,8 @@ try {
             Require $caught 'Reference accepted as another firmware mode'
         }
     }
-    Reject 'app-probe-zero-variant' {param($b) Put32 $b 400 10; Put32 $b 408 7}
-    Reject 'app-probe-variant-overflow' {param($b) Put32 $b 400 10; Put32 $b 404 31; Put32 $b 408 7}
-    Reject 'app-probe-wrong-flags' {param($b) Put32 $b 400 10; Put32 $b 404 1; Put32 $b 408 3}
-    Reject 'app-probe-wrong-board' {param($b) Put32 $b 396 2; Put32 $b 400 10; Put32 $b 404 1; Put32 $b 408 7}
-    Check 'app-probe-all-role-case-decoding-and-mode-boundary' {
-        $actors=@('command','rx','tx','health','sender');$faults=@('peer-read','peer-write','kernel','peripheral','guard','execute')
-        foreach($variant in 1..30){
-            $id=Read-FirmwareIdentity "$run/valid-1-10-$variant.elf"
-            $actor=$actors[[int][Math]::Floor(($variant-1)/6)];$fault=$faults[($variant-1)%6]
-            Assert-FirmwareIdentity $id -Board f411-nucleo -Mode app-isolation-probe -AppActor $actor -FaultCase $fault
-            Require ($id.dedicated_fixture -and $id.hardware_protection_requested -and $id.runnable) 'App probe flags lost'
-            foreach($mode in @('protected-app','protected-app-timing','mpu-probe','timing-probe')){
-                $caught=$false;try{Assert-FirmwareIdentity $id -Board f411-nucleo -Mode $mode}catch{$caught=$true}
-                Require $caught 'App probe accepted as another mode'
-            }
-            $caught=$false;try{Assert-FirmwareIdentity $id -Board f411-nucleo -AppActor idle}catch{$caught=$true}
-            Require $caught 'Wrong app actor accepted'
-            $caught=$false;try{Assert-FirmwareIdentity $id -Board f411-nucleo -FaultCase bad}catch{$caught=$true}
-            Require $caught 'Wrong fault case accepted'
-        }
-    }
-    Reject 'clock-probe-wrong-protection-claim' {param($b) Put32 $b 400 9; Put32 $b 404 1; Put32 $b 408 7}
-    Reject 'clock-probe-bad-case' {param($b) Put32 $b 400 9; Put32 $b 404 7; Put32 $b 408 5}
-    Check 'clock-reference-captures-have-distinct-explicit-cases' {
-        foreach($variant in 5..6){
-            $id=Read-FirmwareIdentity "$run/valid-1-9-$variant.elf"
-            $case=if($variant -eq 5){'reference-capture'}else{'lse-capture'}
-            Assert-FirmwareIdentity $id -Board f411-nucleo -Mode timing-probe -TimingCase $case
-            $caught=$false;try{Assert-FirmwareIdentity $id -Board f411-nucleo -TimingCase wfi}catch{$caught=$true}
-            Require $caught 'Reference capture accepted as WFI'
-        }
-    }
-    Check 'clock-probe-is-not-protected-app-or-timing' {
-        $id=Read-FirmwareIdentity "$run/valid-1-9-1.elf"
-        Require ($id.dedicated_fixture -and !$id.hardware_protection_requested -and $id.runnable) 'Clock probe isolation boundary'
-        Assert-FirmwareIdentity $id -Board f411-nucleo -Mode timing-probe -TimingCase wfi
-        foreach($mode in @('protected-app','protected-app-timing','mpu-probe')){
-            $caught=$false; try {Assert-FirmwareIdentity $id -Board f411-nucleo -Mode $mode}catch{$caught=$true}
-            Require $caught 'Clock probe accepted as another firmware mode'
-        }
-        $caught=$false; try {Assert-FirmwareIdentity $id -Board f411-nucleo -TimingCase stopped}catch{$caught=$true}
-        Require $caught 'Wrong clock probe case accepted'
-    }
     Check 'legacy-identity-object-shape-does-not-grow-new-case-property' {
-        foreach($path in @("$run/valid-1-1-0.elf","$run/valid-1-7-0.elf","$run/valid-1-8-0.elf")){
+        foreach($path in @("$run/valid-1-1-0.elf","$run/valid-1-11-0.elf","$run/valid-1-19-0.elf")){
             $id=Read-FirmwareIdentity $path
             Require ($id.PSObject.Properties.Name -notcontains 'timing_case') 'Legacy receipt comparison would gain a field'
             Require ($id.PSObject.Properties.Name -notcontains 'app_actor' -and $id.PSObject.Properties.Name -notcontains 'fault_case') 'Legacy app-probe shape changed'
@@ -294,19 +249,7 @@ try {
             Require $caught 'Legacy identity accepted a timing probe case'
         }
     }
-    Reject 'timing-wrong-flags' {param($b) Put32 $b 400 8; Put32 $b 408 3}
-    Reject 'timing-wrong-board' {param($b) Put32 $b 396 2; Put32 $b 400 8; Put32 $b 408 7}
-    Reject 'timing-probe-variant' {param($b) Put32 $b 400 8; Put32 $b 404 1; Put32 $b 408 7}
-    Check 'timing-is-not-normal-protected-app' {
-        $id=Read-FirmwareIdentity "$run/valid-1-8-0.elf"
-        Require ($id.dedicated_fixture -and $id.hardware_protection_requested -and $id.runnable -and !$id.link_only) 'Timing identity lost its boundary'
-        $caught=$false
-        try { Assert-FirmwareIdentity $id -Board f411-nucleo -Mode protected-app } catch { $caught=$true }
-        Require $caught 'Timing firmware was accepted as a normal protected APP'
-    }
     Reject 'forged-flags' {param($b) Put32 $b 408 3}
-    Reject 'bad-probe-variant' {param($b) Put32 $b 400 4; Put32 $b 408 7}
-    Reject 'unsupported-protected-board' {param($b) Put32 $b 396 2; Put32 $b 400 7; Put32 $b 408 3}
     Reject 'outside-board-flash' {param($b) Put32 $b 60 0x08080000; Put32 $b 64 0x08080000; Put32 $b 220 0x08080000}
     Check 'read-lease-refuses-writer-and-releases' {
         $path="$run/valid-1-1-0.elf"
@@ -320,28 +263,28 @@ try {
             Require ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.Length -eq 64) 'Hash reader was denied'
         } finally {$lease.Dispose()}
     }
-    foreach($kind in @('board','mode','case','audit')){
+    foreach($kind in @('board','mode','case')){
         Check "mismatch-$kind" {
             $b=Template
-            if($kind -eq 'case'){Put32 $b 400 4; Put32 $b 404 1; Put32 $b 408 7}
-            if($kind -eq 'audit'){Put32 $b 400 6; Put32 $b 408 14}
+            if($kind -eq 'case'){Put32 $b 400 15; Put32 $b 404 1; Put32 $b 408 7}
             $path=Join-Path $run "mismatch-$kind.elf"; [IO.File]::WriteAllBytes($path,$b)
             $id=Read-FirmwareIdentity $path; $caught=$false
             try {
                 switch($kind){
                     board {Assert-FirmwareIdentity $id -Board f407vet6-c63a}
                     mode {Assert-FirmwareIdentity $id -Board f411-nucleo -Mode bench}
-                    case {Assert-FirmwareIdentity $id -Board f411-nucleo -MpuCase sender}
-                    audit {Assert-FirmwareIdentity $id -Board f411-nucleo -ForFlash}
+                    case {Assert-FirmwareIdentity $id -Board f411-nucleo -ContextCase fp-denied}
                 }
             } catch {$caught=$true}
             Require $caught 'Expected configuration rejection'
         }
     }
     Flash-Reject 'cli-wrong-board' "$run/valid-1-1-0.elf" 'f407vet6-c63a' 'identity board does not match'
-    Flash-Reject 'cli-link-audit' "$run/valid-1-6-0.elf" 'f411-nucleo' 'identity is not flashable'
+    $audit=Template; Put32 $audit 400 6; Put32 $audit 408 14
+    [IO.File]::WriteAllBytes("$run/valid-1-6-0.elf",$audit)
+    Flash-Reject 'cli-link-audit' "$run/valid-1-6-0.elf" 'f411-nucleo' 'Unknown firmware identity board or mode'
     Copy-Item -LiteralPath "$run/valid-1-6-0.elf" -Destination "$run/renamed-app.elf"
-    Flash-Reject 'cli-renamed-audit' "$run/renamed-app.elf" 'f411-nucleo' 'identity is not flashable'
+    Flash-Reject 'cli-renamed-audit' "$run/renamed-app.elf" 'f411-nucleo' 'Unknown firmware identity board or mode'
     Flash-Reject 'cli-legacy-explicit' "$run/legacy.elf" 'f411-nucleo' 'AllowLegacyImage is required'
     Flash-Reject 'cli-malformed-no-legacy-bypass' "$run/forged-flags.elf" 'f411-nucleo' 'Inconsistent firmware identity' $true
     $b=[IO.File]::ReadAllBytes("$run/legacy.elf")
@@ -354,15 +297,10 @@ try {
             Require ($null -ne $id) 'No real ELF identity'
             if($expected.ContainsKey($image)){
                 $item=$expected[$image]
-                Assert-FirmwareIdentity $id -Board $item.board -Mode $item.mode -MpuCase $item.case
+                Assert-FirmwareIdentity $id -Board $item.board -Mode $item.mode
                 if($item.mode -eq 'uart-deadline-probe'){
                     Assert-FirmwareIdentity $id -Board $item.board -Mode $item.mode -UartDeadlineCase $item.uart_deadline_case
                 }
-            }
-            if($id.mode -eq 'uart-probe'){
-                $symbols=(& arm-none-eabi-nm --defined-only $image) -join "`n"
-                Require ($LASTEXITCODE -eq 0) 'Symbol inspection failed'
-                Require ($symbols -notmatch '\b(__start_first_task|__cortexos_validate_bootstrap|__cortexos_syscall)\b') 'Standalone UART retained RTOS bootstrap/service handlers'
             }
             if($id.mode -eq 'protected-reference'){
                 Assert-FirmwareIdentity $id -Board f411-nucleo -Mode protected-reference
@@ -378,21 +316,6 @@ try {
                 }
                 Require ($symbols -notmatch 'CortexOS::(protected_app|protected_boot|cnc_sender|sender_worker)::') 'Reference retained a legacy task or Sender entry'
                 Require ($symbols -notmatch 'CortexOS::task::probe::|__cortexos_timing_fixture') 'Reference retained test entry points'
-            }
-            if($id.mode -eq 'timing-probe'){
-                Assert-FirmwareIdentity $id -Board f411-nucleo -Mode timing-probe -TimingCase $id.timing_case
-                Require (!$id.hardware_protection_requested -and $id.dedicated_fixture) 'Trusted timing probe flags'
-                $symbols=(& arm-none-eabi-nm -S --defined-only $image) -join "`n"
-                Require ($LASTEXITCODE -eq 0) 'Timing symbol inspection failed'
-                foreach($name in @('CORTEXOS_TIMING_CLOCK','CORTEXOS_TIMING_EPOCH','CORTEXOS_TIMING_SOURCE','CORTEXOS_TIMING_PROBE_RESULT','SysTick')){
-                    Require ($symbols -match ('\b'+$name+'\b')) 'Missing shared hardware timing/result symbol'
-                }
-                Require ($symbols -match '(?im)^200[0-9a-f]{5}\s+00000240\s+\S\s+CORTEXOS_TIMING_PROBE_RESULT$') 'Wrong result size or RAM location'
-                Require ($symbols -notmatch '__cortexos_timing_fixture_sequence|__start_first_task|__cortexos_syscall') 'Fake clock or RTOS service owner in standalone timing probe'
-                if($id.timing_case -in @('wfi','sleep-gate')){
-                    $code=(& arm-none-eabi-objdump -d $image) -join "`n"
-                    Require ($LASTEXITCODE -eq 0 -and $code -match '\bwfi\b') 'Missing actual hardware WFI instruction'
-                }
             }
         }
     }

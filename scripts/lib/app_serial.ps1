@@ -23,10 +23,10 @@ function Close-AppSerialLog([string]$Path) {
 }
 function Convert-AppSerialLine {
     param([AllowNull()][AllowEmptyString()][string]$Line,
-        [ValidateSet('app','protected-app','protected-reference')][string]$Mode='app',
-        [ValidateSet('smoke','soak','bridge')][string]$Style='smoke')
+        [ValidateSet('app','protected-reference')][string]$Mode='app',
+        [ValidateSet('smoke','soak')][string]$Style='smoke')
     if ($null -eq $Line) { return $null }
-    if ($Mode -in @('protected-app','protected-reference')) {
+    if ($Mode -eq 'protected-reference') {
         $value = if ($Line.EndsWith("`r")) { $Line.Substring(0,$Line.Length-1) } else { $Line }
         if ($value -cmatch '[^\x20-\x7e]') { throw 'APP_SERIAL_PROTOCOL: Non-ASCII/control character in received line' }
         return $value
@@ -34,20 +34,19 @@ function Convert-AppSerialLine {
     switch ($Style) {
         'smoke' { return $Line.TrimEnd("`r","`n") }
         'soak' { return ($Line -replace '[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]','').Trim() }
-        'bridge' { return ($Line -replace "`r|`n",'').Trim() }
     }
 }
 
 function New-AppSerialStartup {
-    param([ValidateSet('protected-app','protected-reference')][string]$Mode='protected-app')
+    param([ValidateSet('protected-reference')][string]$Mode='protected-reference')
     [pscustomobject]@{Mode=$Mode;Closed=$false;ValidLines=0;QuarantinedLines=0;
         Challenge=$null;ChannelSynchronized=$false;QuarantinedTailBytes=0}
 }
 
 function Test-AppSerialBootBanner {
     param([AllowNull()][AllowEmptyString()][string]$Line,
-        [ValidateSet('app','protected-app','protected-reference')][string]$Mode='app')
-    if($Mode -in @('protected-app','protected-reference')) { return [String]::Equals($Line,'boot ok (F411)',[StringComparison]::Ordinal) }
+        [ValidateSet('app','protected-reference')][string]$Mode='app')
+    if($Mode -eq 'protected-reference') { return [String]::Equals($Line,'boot ok (F411)',[StringComparison]::Ordinal) }
     return $Line -like '*boot ok*'
 }
 
@@ -202,8 +201,8 @@ function Close-AppSerialByteCapture($Serial,[string]$SummaryPath) {
 
 function Write-AppSerialCommand {
     param($Serial,[string]$Path,[string]$Endpoint='app',[string]$Command,
-        [ValidateSet('app','protected-app','protected-reference')][string]$Mode='app')
-    if ($Mode -in @('protected-app','protected-reference') -and ($Command.Length -gt 192 -or $Command -cmatch '[^\x20-\x7e]')) {
+        [ValidateSet('app','protected-reference')][string]$Mode='app')
+    if ($Mode -eq 'protected-reference' -and ($Command.Length -gt 192 -or $Command -cmatch '[^\x20-\x7e]')) {
         throw 'APP_SERIAL_PROTOCOL: Invalid or oversized command; no write attempted'
     }
     $frame=$Command+"`r`n"
