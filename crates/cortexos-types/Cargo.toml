@@ -1,0 +1,11 @@
+[package]
+name = "cortexos-types"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+mpu-reference = []
+mpu-bench = ["mpu-reference"]
+aux-uart-fixture = []
+rpc-identity-fixture = []
+message-fixture = []

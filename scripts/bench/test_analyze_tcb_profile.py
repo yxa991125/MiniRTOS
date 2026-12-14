@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from analyze_tcb_profile import (
+    classify_src_file,
     classify_symbol,
     parse_lld_map,
     scan_feature_coupling,
@@ -69,10 +70,27 @@ class AnalyzeTcbProfileTest(unittest.TestCase):
         self.assertEqual(classify_symbol("CortexOS::task::protection::health::STATE::h1"), "services-health-diag")
         self.assertEqual(classify_symbol("CortexOS::bsp::f411_nucleo::uart::CNC_TX_RING::h1"), "cnc-legacy-residue")
 
+    def test_types_keep_their_source_and_linker_buckets(self) -> None:
+        for module, bucket in (
+            ("task_state", "core-sched"),
+            ("startup_config", "arch-cm-mpu"),
+            ("fault_text", "isolation-svc"),
+            ("rx_spsc", "services-ipc-wait"),
+            ("diagnostics", "services-health-diag"),
+            ("backend", "bsp-platform-drv"),
+        ):
+            self.assertEqual(classify_src_file(f"crates/cortexos-types/src/{module}.rs"), bucket)
+            self.assertEqual(classify_symbol(f"cortexos_types::{module}::item::h1"), bucket)
+            self.assertEqual(classify_symbol(f"cortexos_types..{module}..item"), bucket)
+        self.assertEqual(classify_symbol("", ".text._ZN14cortexos_types4wait18WaitTable"), "services-ipc-wait")
+
     def test_unsafe_and_feature_scanners_on_repo(self) -> None:
         repo = Path(__file__).resolve().parents[2]
         u = scan_unsafe(repo / "src")
         sources = list((repo / "src").rglob("*.rs"))
+        types = repo / "crates" / "cortexos-types" / "src"
+        self.assertIn("#![forbid(unsafe_code)]", (types / "lib.rs").read_text(encoding="utf-8"))
+        sources.extend(types.rglob("*.rs"))
         self.assertEqual(u["totals"]["rs_files"], len(sources))
         self.assertEqual(u["totals"]["forbid_unsafe_files"], sum(
             "#![forbid(unsafe_code)]" in path.read_text(encoding="utf-8") for path in sources
@@ -85,7 +103,9 @@ class AnalyzeTcbProfileTest(unittest.TestCase):
             "default": ["board-f411-nucleo"],
             "board-f411-nucleo": ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f411"],
             "board-f407vet6-c63a": ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f407"],
-            "bench": [], "mpu": [], "mpu-reference": ["mpu"], "mpu-bench": ["mpu-reference"],
+            "bench": [], "mpu": [],
+            "mpu-reference": ["mpu", "cortexos-types/mpu-reference"],
+            "mpu-bench": ["mpu-reference", "cortexos-types/mpu-bench"],
         })
         self.assertEqual(f["cfg_gated_mod_count"], 16)
 

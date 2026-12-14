@@ -67,12 +67,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cortexos-types"
+version = "0.1.0"
+
+[[package]]
 name = "cortexos-uart-deadline-probe"
 version = "0.1.0"
 dependencies = [
  "cc",
  "cortex-m",
  "cortex-m-rt",
+ "cortexos-types",
  "embedded-hal 1.0.0",
  "fugit",
  "stm32f4xx-hal",

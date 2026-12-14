@@ -2,8 +2,7 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
 };
-#[path = "src/firmware_identity.rs"]
-mod firmware_identity;
+use cortexos_types::firmware_identity;
 
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(cortexos_mpu_probe)");
@@ -33,7 +32,6 @@ fn main() {
     fs::write(out.join("firmware_identity.bin"), identity).unwrap();
     fs::copy("memory/firmware_identity.x", out.join("firmware_identity.x")).unwrap();
     println!("cargo:rustc-link-arg=-Tfirmware_identity.x");
-    println!("cargo:rerun-if-changed=src/firmware_identity.rs");
     println!("cargo:rerun-if-changed=memory/firmware_identity.x");
     let board_memory = if env::var_os("CARGO_FEATURE_MPU").is_some() && board == "f411-nucleo" {
         "memory/f411-protected.x".to_string()

@@ -12,24 +12,7 @@ pub fn drain_calls()->u32 {DRAIN_CALLS.load(core::sync::atomic::Ordering::Relaxe
 static NORMAL_CALLS:Mutex<RefCell<[u32;4]>>=Mutex::new(RefCell::new([0;4]));
 #[cfg(cortexos_case="normal-abi")]
 pub fn normal_calls()->[u32;4]{free(|cs|*NORMAL_CALLS.borrow(cs).borrow())}
-#[derive(Clone, Copy)]
-pub enum UartRole {
-    BootConsole,
-    AppUart,
-    AuxUart,
-}
-#[derive(Clone, Copy, Default)]
-pub struct UartStats {
-    pub rx_bytes: u32,
-    pub tx_bytes: u32,
-    pub rx_overflows: u32,
-    pub tx_overflows: u32,
-    pub rx_errors: u32,
-    pub tx_errors: u32,
-    pub tx_recovers: u32,
-    pub rx_pending: usize,
-    pub tx_pending: usize,
-}
+pub use cortexos_types::uart::{UartRole, UartStats};
 pub fn app_stats()->UartStats {kernel::stats(UartRole::AppUart)}
 #[cfg(cortexos_case = "fault-matrix")]
 pub fn boot_write_bytes(bytes:&[u8]) {crate::fault_fixture::forbidden_boot_write(bytes)}

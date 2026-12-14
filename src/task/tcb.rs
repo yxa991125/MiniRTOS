@@ -1,13 +1,7 @@
 use crate::task::domain::TaskPrivilege;
 use crate::task::scheduler::MAX_PRIORITY;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TaskState {
-    Ready,
-    Running,
-    Blocked,
-    Sleeping,
-}
+pub use cortexos_types::task_state::TaskState;
 
 #[repr(C)]
 pub struct Tcb {

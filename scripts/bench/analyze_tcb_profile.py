@@ -32,6 +32,25 @@ ROW_RE = re.compile(
 )
 # Exact LLD indentation after Align: 1 space = Out, 9 spaces = In, 17 spaces = Symbol.
 
+TYPES_SRC = "crates/cortexos-types/src"
+TYPES_BUCKETS = {
+    "core-sched": {"task_state", "trace"},
+    "arch-cm-mpu": {"fault_state", "mpu_region", "msp_state", "startup_config", "task_frame"},
+    "isolation-svc": {
+        "domain", "fault", "fault_text", "firmware_identity", "policy",
+        "service_policy", "syscall_abi", "user_buffer",
+    },
+    "services-ipc-wait": {"message", "ringbuf_core", "rpc", "rx_spsc", "rx_stream", "uart", "wait"},
+    "services-health-diag": {"diagnostics", "health", "stack_sample"},
+    "bsp-platform-drv": {"backend"},
+}
+# LLD may only have a length-prefixed Rust input section, without a child symbol.
+TYPES_MODULE = re.compile(r"cortexos_types(?:::|\.\.|\d+)([a-z_]+)")
+
+
+def types_bucket(module: str) -> str:
+    return next((b for b, modules in TYPES_BUCKETS.items() if module in modules), "other")
+
 
 def classify_symbol(symbol: str, in_desc: str = "", out_sec: str = "") -> str:
     text = f"{symbol} {in_desc}".strip()
@@ -40,6 +59,8 @@ def classify_symbol(symbol: str, in_desc: str = "", out_sec: str = "") -> str:
         return "arch-cm-mpu"
     if out_sec == ".cortexos.identity":
         return "isolation-svc"
+    if match := TYPES_MODULE.search(text):
+        return types_bucket(match[1])
     if any(
         k in text
         for k in (
@@ -389,6 +410,8 @@ def parse_lld_map(map_path: Path) -> dict[str, Any]:
 
 
 def classify_src_file(rel_posix: str) -> str:
+    if rel_posix.startswith(TYPES_SRC + "/"):
+        return types_bucket(Path(rel_posix).stem)
     if any(
         k in rel_posix
         for k in (
@@ -464,12 +487,13 @@ def scan_unsafe(src_dir: Path) -> dict[str, Any]:
     }
     file_rows: list[dict[str, Any]] = []
 
-    for path in sorted(src_dir.rglob("*")):
+    roots = (src_dir, src_dir.parent / TYPES_SRC)
+    for path in sorted(p for root in roots for p in root.rglob("*")):
         if not path.is_file() or "target" in path.parts:
             continue
         if path.suffix not in (".rs", ".S"):
             continue
-        rel = f"src/{path.relative_to(src_dir).as_posix()}"
+        rel = path.relative_to(src_dir.parent).as_posix()
         bucket = classify_src_file(rel)
         text = path.read_text(encoding="utf-8")
         loc = len(text.splitlines())

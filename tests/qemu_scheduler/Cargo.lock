@@ -77,7 +77,12 @@ dependencies = [
  "cortex-m",
  "cortex-m-rt",
  "cortex-m-semihosting",
+ "cortexos-types",
 ]
+
+[[package]]
+name = "cortexos-types"
+version = "0.1.0"
 
 [[package]]
 name = "critical-section"

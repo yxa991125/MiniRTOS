@@ -2,24 +2,7 @@
 
 use crate::bsp::current;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UartRole {
-    BootConsole,
-    AppUart,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct UartStats {
-    pub rx_bytes: u32,
-    pub tx_bytes: u32,
-    pub rx_overflows: u32,
-    pub tx_overflows: u32,
-    pub rx_errors: u32,
-    pub tx_errors: u32,
-    pub tx_recovers: u32,
-    pub rx_pending: usize,
-    pub tx_pending: usize,
-}
+pub use cortexos_types::uart::{UartRole, UartStats};
 
 pub fn boot_write_bytes(bytes: &[u8]) {
     current::uart::boot_write_bytes(bytes);

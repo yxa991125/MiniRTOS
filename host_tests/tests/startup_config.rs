@@ -36,9 +36,11 @@ mod kernel {
 #[path = "../../src/bsp/f411_interrupt_policy.rs"]
 mod f411_interrupt_policy;
 
+const EXPECTED_SVC_PRIORITY: u8 = if cfg!(feature = "mpu-reference") { 0x10 } else { 0 };
+
 fn interrupt_state() -> startup_config::InterruptState {
     startup_config::InterruptState {
-        priority_group:0, svc_priority:0, systick_priority:0xF0, pendsv_priority:0xF0,
+        priority_group:0, svc_priority:EXPECTED_SVC_PRIORITY, systick_priority:0xF0, pendsv_priority:0xF0,
         fault_priorities:[0;3], debug_priority:0, shcsr:7<<16, ccr:1<<9, demcr:0,
     }
 }
@@ -49,10 +51,16 @@ fn protected_board_policy_freezes_all_core_priorities_and_stack_rules() {
     assert_eq!(policy.implemented_bits, 4);
     assert_eq!(policy.irqs, &[IrqPriority {number:38,priority:0}, IrqPriority {number:6,priority:0x20}]);
     assert_eq!(policy.validate(96, interrupt_state()), Ok(()));
+    for priority in 0..=u8::MAX {
+        let mut s = interrupt_state();
+        s.svc_priority = priority;
+        let expected = if priority == EXPECTED_SVC_PRIORITY { Ok(()) } else { Err(Error::InvalidPriorities) };
+        assert_eq!(policy.validate(96, s), expected);
+    }
     for field in 0..8 {
         let mut s = interrupt_state();
         match field {
-            0 => s.priority_group=1, 1 => s.svc_priority=0x10,
+            0 => s.priority_group=1, 1 => s.svc_priority ^= 0x10,
             2 => s.systick_priority=0xE0, 3 => s.pendsv_priority=0xE0,
             4..=6 => s.fault_priorities[field-4]=0x10, _ => s.debug_priority=0x10,
         }

@@ -1,3 +1,5 @@
+[workspace]
+
 [package]
 name = "cortexos-uart-deadline-probe"
 version = "0.1.0"
@@ -7,9 +9,10 @@ edition = "2024"
 default = []
 board-f411-nucleo = ["stm32f4xx-hal/stm32f411"]
 mpu = []
-mpu-reference = ["mpu"]
+mpu-reference = ["mpu", "cortexos-types/mpu-reference"]
 
 [dependencies]
+cortexos-types = { path = "../../../crates/cortexos-types" }
 cortex-m = { version = "=0.7.7", features = ["critical-section-single-core"] }
 cortex-m-rt = "=0.7.5"
 fugit = "0.3"
@@ -17,6 +20,7 @@ embedded-hal = "1.0.0"
 stm32f4xx-hal = "=0.23.0"
 
 [build-dependencies]
+cortexos-types = { path = "../../../crates/cortexos-types" }
 cc = "1.0"
 
 [profile.dev]

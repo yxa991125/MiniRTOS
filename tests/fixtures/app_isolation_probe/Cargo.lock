@@ -73,11 +73,16 @@ dependencies = [
  "cc",
  "cortex-m",
  "cortex-m-rt",
+ "cortexos-types",
  "embedded-hal 1.0.0",
  "fugit",
  "panic-halt",
  "stm32f4xx-hal",
 ]
+
+[[package]]
+name = "cortexos-types"
+version = "0.1.0"
 
 [[package]]
 name = "critical-section"

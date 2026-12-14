@@ -1,3 +1,16 @@
+[workspace]
+members = [".", "crates/cortexos-types"]
+resolver = "2"
+exclude = [
+    "host_tests",
+    "tests/qemu_scheduler",
+    "tests/qemu_mpu",
+    "tests/fixtures/app_isolation_probe",
+    "tests/fixtures/context_probe",
+    "tests/fixtures/startup_probe",
+    "tests/fixtures/uart_deadline_probe",
+]
+
 [package]
 name = "CortexOS"
 version = "0.1.0"
@@ -9,10 +22,11 @@ board-f411-nucleo = ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f411"]
 board-f407vet6-c63a = ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f407"]
 bench = []
 mpu = []
-mpu-reference = ["mpu"]
-mpu-bench = ["mpu-reference"]
+mpu-reference = ["mpu", "cortexos-types/mpu-reference"]
+mpu-bench = ["mpu-reference", "cortexos-types/mpu-bench"]
 
 [dependencies]
+cortexos-types = { path = "crates/cortexos-types" }
 cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
 cortex-m-rt = "0.7"
 panic-halt = "1.0.0"
@@ -24,6 +38,7 @@ version = "0.23.0"
 optional = true
 
 [build-dependencies]
+cortexos-types = { path = "crates/cortexos-types" }
 cc = "1.0"
 
 [profile.dev]
