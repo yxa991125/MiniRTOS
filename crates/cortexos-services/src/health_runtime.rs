@@ -11,9 +11,10 @@ use cortexos_types::{
     domain::{Domain, Region, TaskPrivilege},
     health::{self, HealthSnapshot, HealthSpec, TaskInfo},
     service_policy::ObjectKind,
+    slot::Slot,
     syscall_abi::{Error, ErrorCode},
 };
-static SPEC: Mutex<RefCell<Option<HealthSpec>>> = Mutex::new(RefCell::new(None));
+static SPEC: Mutex<RefCell<Slot<HealthSpec>>> = Mutex::new(RefCell::new(Slot::Empty));
 
 pub(super) fn preflight<C: ControlsBackend, W: WatchdogBackend>(
     policy: &super::ServicePolicy,
@@ -56,7 +57,7 @@ pub(super) fn install<W: WatchdogBackend>(spec: Option<HealthSpec>) {
                 assert!(scheduler::register_task_heartbeat(pid, spec.heartbeat_ms));
             }
         }
-        *SPEC.borrow(cs).borrow_mut() = Some(spec);
+        *SPEC.borrow(cs).borrow_mut() = Slot::Occupied(spec);
         if let Some(ms) = spec.watchdog_ms {
             assert!(
                 monitor::enable_watchdog::<W>(ms),
@@ -69,6 +70,7 @@ fn configured(slot: usize) -> Result<HealthSpec, Error> {
     free(|cs| {
         SPEC.borrow(cs)
             .borrow()
+            .get()
             .filter(|s| s.slot == slot)
             .ok_or(Error::new(ErrorCode::NotConfigured))
     })

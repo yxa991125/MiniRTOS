@@ -6,7 +6,7 @@ use crate::task::critical::free;
 
 use super::systick;
 
-pub const MAX_TIMERS: usize = 16;
+pub use cortexos_types::config::SOFT_TIMER_SLOTS as MAX_TIMERS;
 pub const MAX_PENDING: usize = MAX_TIMERS;
 
 pub type TimerCallback = fn(usize);
@@ -15,13 +15,24 @@ pub type TimerCallback = fn(usize);
 struct SoftTimer {
     expire_tick: u32,
     period_ticks: u32,
-    callback: TimerCallback,
+    // A null callback marks a free slot, independently of tick wraparound.
+    callback: Option<TimerCallback>,
     arg: usize,
     periodic: bool,
 }
 
-static TIMERS: Mutex<RefCell<[Option<SoftTimer>; MAX_TIMERS]>> =
-    Mutex::new(RefCell::new([const { None }; MAX_TIMERS]));
+impl SoftTimer {
+    const EMPTY: Self = Self {
+        expire_tick: 0,
+        period_ticks: 0,
+        callback: None,
+        arg: 0,
+        periodic: false,
+    };
+}
+
+static TIMERS: Mutex<RefCell<[SoftTimer; MAX_TIMERS]>> =
+    Mutex::new(RefCell::new([SoftTimer::EMPTY; MAX_TIMERS]));
 static PENDING: Mutex<RefCell<PendingQueue>> = Mutex::new(RefCell::new(PendingQueue::new()));
 static PENDING_READY: AtomicBool = AtomicBool::new(false);
 
@@ -29,7 +40,7 @@ pub fn init() {
     free(|cs| {
         let mut timers = TIMERS.borrow(cs).borrow_mut();
         for slot in timers.iter_mut() {
-            *slot = None;
+            slot.callback = None;
         }
         PENDING.borrow(cs).borrow_mut().clear();
         PENDING_READY.store(false, Ordering::Release);
@@ -53,9 +64,7 @@ pub fn cancel(handle: usize) -> bool {
         if handle >= timers.len() {
             return false;
         }
-        let existed = timers[handle].is_some();
-        timers[handle] = None;
-        existed
+        timers[handle].callback.take().is_some()
     })
 }
 
@@ -63,23 +72,20 @@ pub fn on_tick(now_tick: u32) {
     free(|cs| {
         let mut timers = TIMERS.borrow(cs).borrow_mut();
         let mut pending = PENDING.borrow(cs).borrow_mut();
-        for slot in timers.iter_mut() {
-            let Some(mut timer) = *slot else {
+        for timer in timers.iter_mut() {
+            let Some(callback) = timer.callback else {
                 continue;
             };
 
             if time_after_eq(now_tick, timer.expire_tick) {
-                let enqueued = pending.push((timer.callback, timer.arg));
+                let enqueued = pending.push((callback, timer.arg));
 
                 if enqueued {
                     if timer.periodic {
                         timer.expire_tick = timer.expire_tick.wrapping_add(timer.period_ticks);
-                        *slot = Some(timer);
                     } else {
-                        *slot = None;
+                        timer.callback = None;
                     }
-                } else {
-                    *slot = Some(timer);
                 }
             }
         }
@@ -129,7 +135,7 @@ fn start_internal(
     let timer = SoftTimer {
         expire_tick: now.wrapping_add(first_ticks),
         period_ticks,
-        callback,
+        callback: Some(callback),
         arg,
         periodic,
     };
@@ -139,9 +145,9 @@ fn start_internal(
         if let Some((index, slot)) = timers
             .iter_mut()
             .enumerate()
-            .find(|(_, slot)| slot.is_none())
+            .find(|(_, slot)| slot.callback.is_none())
         {
-            *slot = Some(timer);
+            *slot = timer;
             Some(index)
         } else {
             None

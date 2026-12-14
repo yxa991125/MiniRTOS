@@ -107,7 +107,7 @@ pub(crate) fn submit<B: PlatformBackend>(
                     }
                 };
                 COPIES.borrow(cs).borrow_mut()[pid][..len].copy_from_slice(user_bytes);
-                state.sending[pid] = Some(Sending {
+                state.sending[pid] = Slot::Occupied(Sending {
                     ticket,
                     tag: id.raw(),
                     len,
@@ -182,7 +182,7 @@ pub(crate) fn accept<B: PlatformBackend>(
                         live.start | VERSIONED_CONTEXT,
                     )
                     .map_err(native_wait_error)?;
-                state.receiving[pid] = Some(Receiving {
+                state.receiving[pid] = Slot::Occupied(Receiving {
                     ticket,
                     address,
                     capacity,
@@ -251,7 +251,7 @@ fn pump_replies(
     now: u32,
 ) {
     for pid in 0..scheduler::MAX_TASKS {
-        let Some(receiver) = state.receiving[pid].filter(|r| r.kind == WaitKind::Reply) else {
+        let Some(receiver) = state.receiving[pid].get().filter(|r| r.kind == WaitKind::Reply) else {
             continue;
         };
         let call = state.rpc.call(pid).unwrap();
@@ -282,7 +282,7 @@ fn pump_replies(
         };
         let completion = waits.finish(receiver.ticket, key, outcome, now).unwrap();
         assert_eq!(completion.outcome(), outcome);
-        state.receiving[pid] = None;
+        state.receiving[pid] = Slot::Empty;
         deliver(
             cs,
             completion,
@@ -388,7 +388,7 @@ pub(crate) fn wait_reply<B: PlatformBackend>(
                 live.start | VERSIONED_CONTEXT,
             )
             .map_err(native_wait_error)?;
-        state.receiving[pid] = Some(Receiving {
+        state.receiving[pid] = Slot::Occupied(Receiving {
             ticket,
             address,
             capacity,

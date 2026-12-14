@@ -6,7 +6,7 @@ use cortex_m::peripheral::SCB;
 pub const IDLE_PID: usize = super::IDLE_PID;
 pub const INVALID_PID: usize = super::INVALID_PID;
 
-pub fn tasks(cs: &CriticalSection) -> Ref<'_, [Option<Tcb>; MAX_TASKS]> {
+pub fn tasks(cs: &CriticalSection) -> Ref<'_, TaskTable> {
     TASKS.borrow(cs).borrow()
 }
 

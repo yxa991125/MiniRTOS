@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod backend;
+pub mod config;
 pub mod diagnostics;
 pub mod domain;
 pub mod fault;
@@ -19,6 +20,7 @@ pub mod rpc;
 pub mod rx_spsc;
 pub mod rx_stream;
 pub mod service_policy;
+pub mod slot;
 pub mod stack_sample;
 pub mod startup_config;
 pub mod syscall_abi;

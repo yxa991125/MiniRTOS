@@ -126,11 +126,10 @@ mod kernel {
         }
         assert_eq!(channels, &crate::reference_app_config::CHANNELS);
         assert_eq!(uarts, &crate::reference_app_config::UARTS);
-        assert!(
-            crate::message::MessageBank::<16, 37, 11552>::new()
-                .validate_specs(channels)
-                .is_ok()
-        );
+        use cortexos_types::config::{MESSAGE_POOL_BYTES, MESSAGE_POOL_SLOTS};
+        type ProductionBank =
+            crate::message::MessageBank<MAX_SERVICE_OBJECTS, MESSAGE_POOL_SLOTS, MESSAGE_POOL_BYTES>;
+        assert!(ProductionBank::new().validate_specs(channels).is_ok());
         assert!(
             crate::rpc::RpcTable::<2, 8>::new()
                 .validate(rpcs, channels, &policy)

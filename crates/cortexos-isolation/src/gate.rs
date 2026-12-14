@@ -8,6 +8,7 @@ use cortexos_types::policy::IsolationPolicy;
 use cortexos_types::{
     domain::{Domain, Region, TaskPrivilege},
     service_policy::{Handle, MAX_SERVICE_OBJECTS, Operation, Policy, PolicyError},
+    slot::Slot,
     syscall_abi::{self as abi, Error, ErrorCode, Reply, Request},
     user_buffer,
     wait::{Completion, Outcome, Wait, WaitError, WaitKey, WaitKind, WaitTable},
@@ -64,7 +65,7 @@ pub enum BootError {
     IdentityChanged,
 }
 
-static SERVICES: Mutex<RefCell<Option<ServicePolicy>>> = Mutex::new(RefCell::new(None));
+static SERVICES: Mutex<RefCell<Slot<ServicePolicy>>> = Mutex::new(RefCell::new(Slot::Empty));
 // Per-task send staging, retained only while blocked; shared by queues, RPC and UART.
 pub static COPIES: Mutex<RefCell<[[u8; 512]; scheduler::MAX_TASKS]>> =
     Mutex::new(RefCell::new([[0; 512]; scheduler::MAX_TASKS]));
@@ -124,7 +125,7 @@ pub fn commit(policy: &mut Option<ServicePolicy>, install: impl FnOnce()) {
         assert!(installed.is_none(), "preflighted service installation");
         assert!(policy.is_some(), "preflighted policy ownership");
         install();
-        *installed = policy.take();
+        *installed = Slot::Occupied(policy.take().unwrap());
     });
 }
 

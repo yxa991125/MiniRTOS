@@ -9,6 +9,7 @@ use cortexos_types::diagnostics::{
     TaskDiagnostics, TraceCounters, TraceEvent, TraceEventKind, TraceHook,
 };
 use cortexos_types::domain::{CreateError, TaskPrivilege, TaskSpec};
+use cortexos_types::slot::Slot;
 use cortexos_types::task_frame;
 use cortexos_arch_cm::startup;
 #[cfg(feature = "mpu")]
@@ -19,12 +20,12 @@ use crate::task::tcb::{TaskState, Tcb};
 use crate::timer::{soft_timer, systick};
 
 #[cfg(feature = "bench")]
-pub const MAX_TASKS: usize = 40;
+pub use cortexos_types::config::BENCH_MAX_TASKS as MAX_TASKS;
 #[cfg(not(feature = "bench"))]
-pub const MAX_TASKS: usize = 8;
-pub const MAX_PRIORITY: usize = 8;
+pub use cortexos_types::config::NORMAL_MAX_TASKS as MAX_TASKS;
+pub use cortexos_types::config::{MAX_PRIORITY, TIMEOUT_WHEEL_SIZE};
+const _: () = assert!(MAX_TASKS < u8::MAX as usize);
 pub const DEFAULT_TIME_SLICE_TICKS: u32 = 10;
-pub const TIMEOUT_WHEEL_SIZE: usize = 256;
 const TIMEOUT_WHEEL_MASK: usize = TIMEOUT_WHEEL_SIZE - 1;
 const INVALID_PID: usize = usize::MAX;
 const IDLE_PID: usize = 0;
@@ -43,8 +44,9 @@ const BENCH_TIMEOUT_TEST_STACK_WORDS: usize = 64;
 static mut BENCH_TIMEOUT_TEST_STACK: AlignedStack<BENCH_TIMEOUT_TEST_STACK_WORDS> =
     AlignedStack([0; BENCH_TIMEOUT_TEST_STACK_WORDS]);
 
-static TASKS: Mutex<RefCell<[Option<Tcb>; MAX_TASKS]>> =
-    Mutex::new(RefCell::new([const { None }; MAX_TASKS]));
+type TaskTable = [Slot<Tcb>; MAX_TASKS];
+static TASKS: Mutex<RefCell<TaskTable>> =
+    Mutex::new(RefCell::new([const { Slot::Empty }; MAX_TASKS]));
 #[cfg(feature = "mpu")]
 static STACK_SAMPLES: Mutex<RefCell<[stack_sample::Sample; MAX_TASKS]>> = Mutex::new(
     RefCell::new([stack_sample::Sample::new(); MAX_TASKS]),
@@ -59,19 +61,28 @@ pub fn probe_full_stack_scans() -> u32 {
 mod queues {
     use super::{MAX_PRIORITY, TIMEOUT_WHEEL_SIZE};
 
+    // Only endpoints are packed. Task links and callers still use optional PIDs.
+    pub(super) fn encode_pid(pid: Option<usize>) -> u8 {
+        pid.map_or(0, |pid| (pid + 1) as u8)
+    }
+
+    pub(super) fn decode_pid(value: u8) -> Option<usize> {
+        value.checked_sub(1).map(usize::from)
+    }
+
     pub struct ReadyQueues {
-        pub heads: [Option<usize>; MAX_PRIORITY],
-        pub tails: [Option<usize>; MAX_PRIORITY],
+        pub heads: [u8; MAX_PRIORITY],
+        pub tails: [u8; MAX_PRIORITY],
         pub counts: [u8; MAX_PRIORITY],
     }
 
     pub struct TimeoutWheel {
-        pub heads: [Option<usize>; TIMEOUT_WHEEL_SIZE],
-        pub tails: [Option<usize>; TIMEOUT_WHEEL_SIZE],
+        pub heads: [u8; TIMEOUT_WHEEL_SIZE],
+        pub tails: [u8; TIMEOUT_WHEEL_SIZE],
         pub last_tick: u32,
     }
 }
-use queues::{ReadyQueues, TimeoutWheel};
+use queues::{ReadyQueues, TimeoutWheel, decode_pid, encode_pid};
 
 #[cfg(feature = "qemu-fixture")]
 pub mod fixture;
@@ -94,31 +105,29 @@ pub fn boundary_table_fault(fault: fn() -> !) -> ! {
 impl ReadyQueues {
     const fn new() -> Self {
         Self {
-            heads: [const { None }; MAX_PRIORITY],
-            tails: [const { None }; MAX_PRIORITY],
+            heads: [0; MAX_PRIORITY],
+            tails: [0; MAX_PRIORITY],
             counts: [0; MAX_PRIORITY],
         }
     }
 
     fn clear(&mut self) {
-        self.heads = [const { None }; MAX_PRIORITY];
-        self.tails = [const { None }; MAX_PRIORITY];
-        self.counts = [0; MAX_PRIORITY];
+        *self = Self::new();
     }
 }
 
 impl TimeoutWheel {
     const fn new() -> Self {
         Self {
-            heads: [const { None }; TIMEOUT_WHEEL_SIZE],
-            tails: [const { None }; TIMEOUT_WHEEL_SIZE],
+            heads: [0; TIMEOUT_WHEEL_SIZE],
+            tails: [0; TIMEOUT_WHEEL_SIZE],
             last_tick: 0,
         }
     }
 
     fn clear(&mut self, now: u32) {
-        self.heads = [const { None }; TIMEOUT_WHEEL_SIZE];
-        self.tails = [const { None }; TIMEOUT_WHEEL_SIZE];
+        self.heads.fill(0);
+        self.tails.fill(0);
         self.last_tick = now;
     }
 }
@@ -202,7 +211,7 @@ pub fn init() {
         let mut ready_queues = READY_QUEUES.borrow(cs).borrow_mut();
         let mut timeout_wheel = TIMEOUT_WHEEL.borrow(cs).borrow_mut();
 
-        tasks.iter_mut().for_each(|slot| *slot = None);
+        tasks.iter_mut().for_each(|slot| *slot = Slot::Empty);
         #[cfg(feature = "mpu")]
         STACK_SAMPLES
             .borrow(cs)
@@ -287,7 +296,7 @@ fn diagnostics_with_free(task: &Tcb, stack_free_low_water_words: usize) -> TaskD
 pub fn task_diagnostics_cached(pid: usize) -> Option<TaskDiagnostics> {
     free(|cs| {
         let tasks = TASKS.borrow(cs).borrow();
-        let task = tasks.get(pid).and_then(Option::as_ref)?;
+        let task = tasks.get(pid).and_then(Slot::as_ref)?;
         let free = STACK_SAMPLES.borrow(cs).borrow()[pid].free()?;
         Some(diagnostics_with_free(task, free))
     })
@@ -311,7 +320,7 @@ pub fn sample_task_stack(pid: usize) -> Option<stack_sample::Status> {
     }
     free(|cs| {
         let tasks = TASKS.borrow(cs).borrow();
-        let task = tasks.get(pid).and_then(Option::as_ref)?;
+        let task = tasks.get(pid).and_then(Slot::as_ref)?;
         let mut reader = Words {
             start: task.stack_start,
             len: stack_size_words(task),
@@ -371,7 +380,7 @@ pub fn heartbeat_fresh(pid: usize) -> bool {
             .borrow(cs)
             .borrow()
             .get(pid)
-            .and_then(Option::as_ref)
+            .and_then(Slot::as_ref)
             .is_some_and(|task| {
                 cortexos_types::health::heartbeat_fresh(
                     task.heartbeat_registered,
@@ -539,7 +548,7 @@ pub fn create_task_spec(spec: TaskSpec) -> Result<usize, CreateError> {
             TaskPrivilege::Trusted => stack,
             TaskPrivilege::Protected(domain) => domain.arena,
         };
-        if TASKS.borrow(cs).borrow().iter().flatten().any(|task| {
+        if TASKS.borrow(cs).borrow().iter().filter_map(Slot::as_ref).any(|task| {
             let existing = match task.privilege {
                 TaskPrivilege::Protected(domain) => domain.arena,
                 TaskPrivilege::Trusted => cortexos_types::domain::Region {
@@ -582,7 +591,7 @@ fn boot_context() -> Result<(), super::image::ImageError> {
 #[cfg(feature = "mpu")]
 fn plan_boot_locked<const N: usize>(
     images: &[super::image::BootImage; N],
-    tasks: &[Option<Tcb>; MAX_TASKS],
+    tasks: &TaskTable,
 ) -> Result<[usize; N], super::image::ImageError> {
     if !cfg!(target_abi = "eabihf") && images.iter().any(|image| image.domain.allows_fpu()) {
         return Err(super::image::ImageError::UnsupportedProtection);
@@ -664,7 +673,7 @@ pub fn create_boot_images_untraced<const N: usize>(
                 image.layout.header.start,
             );
             task.privilege = TaskPrivilege::Protected(image.domain);
-            tasks[pid] = Some(task);
+            tasks[pid] = Slot::Occupied(task);
             STACK_SAMPLES.borrow(cs).borrow_mut()[pid] = stack_sample::Sample::new();
             assert!(
                 ready_push_back(&mut ready, &mut tasks, pid),
@@ -810,7 +819,7 @@ fn create_task_inner(
                 arg,
             );
             task.privilege = privilege;
-            tasks[pid] = Some(task);
+            tasks[pid] = Slot::Occupied(task);
             #[cfg(feature = "mpu")]
             {
                 STACK_SAMPLES.borrow(cs).borrow_mut()[pid] = stack_sample::Sample::new();
@@ -1294,7 +1303,7 @@ pub fn delete_task(pid: usize) -> bool {
             need_switch = true;
         }
 
-        tasks[pid] = None;
+        tasks[pid] = Slot::Empty;
         #[cfg(feature = "mpu")]
         {
             STACK_SAMPLES.borrow(cs).borrow_mut()[pid] = stack_sample::Sample::new();
@@ -1457,7 +1466,7 @@ fn effective_priority(task: &Tcb) -> u8 {
 
 fn update_effective_priority_locked(
     ready_queues: &mut ReadyQueues,
-    tasks: &mut [Option<Tcb>; MAX_TASKS],
+    tasks: &mut TaskTable,
     pid: usize,
 ) -> bool {
     let Some(task) = tasks.get(pid).and_then(|slot| slot.as_ref()) else {
@@ -1508,7 +1517,7 @@ fn update_effective_priority_locked(
 #[inline]
 fn ready_push_back(
     ready_queues: &mut ReadyQueues,
-    tasks: &mut [Option<Tcb>; MAX_TASKS],
+    tasks: &mut TaskTable,
     pid: usize,
 ) -> bool {
     let Some(task) = tasks.get(pid).and_then(|slot| slot.as_ref()) else {
@@ -1520,7 +1529,7 @@ fn ready_push_back(
         return false;
     }
 
-    let prev_tail = ready_queues.tails[prio];
+    let prev_tail = decode_pid(ready_queues.tails[prio]);
 
     if let Some(task) = tasks.get_mut(pid).and_then(|slot| slot.as_mut()) {
         task.ready_prev = prev_tail;
@@ -1533,10 +1542,10 @@ fn ready_push_back(
             tail.ready_next = Some(pid);
         }
     } else {
-        ready_queues.heads[prio] = Some(pid);
+        ready_queues.heads[prio] = encode_pid(Some(pid));
     }
 
-    ready_queues.tails[prio] = Some(pid);
+    ready_queues.tails[prio] = encode_pid(Some(pid));
     ready_queues.counts[prio] = ready_queues.counts[prio].saturating_add(1);
     if ready_queues.counts[prio] == 1 {
         READY_MASK.fetch_or(1u32 << prio, Ordering::Relaxed);
@@ -1548,7 +1557,7 @@ fn ready_push_back(
 #[inline]
 fn ready_remove(
     ready_queues: &mut ReadyQueues,
-    tasks: &mut [Option<Tcb>; MAX_TASKS],
+    tasks: &mut TaskTable,
     pid: usize,
 ) -> bool {
     let Some(task) = tasks.get(pid).and_then(|slot| slot.as_ref()) else {
@@ -1568,7 +1577,7 @@ fn ready_remove(
             prev_task.ready_next = next;
         }
     } else {
-        ready_queues.heads[prio] = next;
+        ready_queues.heads[prio] = encode_pid(next);
     }
 
     if let Some(next_pid) = next {
@@ -1576,7 +1585,7 @@ fn ready_remove(
             next_task.ready_prev = prev;
         }
     } else {
-        ready_queues.tails[prio] = prev;
+        ready_queues.tails[prio] = encode_pid(prev);
     }
 
     if let Some(task) = tasks.get_mut(pid).and_then(|slot| slot.as_mut()) {
@@ -1598,10 +1607,10 @@ fn ready_remove(
 #[inline]
 fn ready_pop_highest(
     ready_queues: &mut ReadyQueues,
-    tasks: &mut [Option<Tcb>; MAX_TASKS],
+    tasks: &mut TaskTable,
 ) -> Option<usize> {
     let prio = highest_ready_priority(READY_MASK.load(Ordering::Relaxed))? as usize;
-    let pid = ready_queues.heads[prio]?;
+    let pid = decode_pid(ready_queues.heads[prio])?;
     let removed = ready_remove(ready_queues, tasks, pid);
     if removed { Some(pid) } else { None }
 }
@@ -1629,7 +1638,7 @@ fn timeout_bucket_index(tick: u32) -> usize {
 #[inline]
 fn timeout_push(
     timeout_wheel: &mut TimeoutWheel,
-    tasks: &mut [Option<Tcb>; MAX_TASKS],
+    tasks: &mut TaskTable,
     pid: usize,
     now: u32,
 ) -> bool {
@@ -1648,7 +1657,7 @@ fn timeout_push(
     }
 
     let bucket = timeout_bucket_index(wake_tick);
-    let prev_tail = timeout_wheel.tails[bucket];
+    let prev_tail = decode_pid(timeout_wheel.tails[bucket]);
     let rounds = (delta - 1) / (TIMEOUT_WHEEL_SIZE as u32);
 
     if let Some(task) = tasks.get_mut(pid).and_then(|slot| slot.as_mut()) {
@@ -1663,17 +1672,17 @@ fn timeout_push(
             tail.timeout_next = Some(pid);
         }
     } else {
-        timeout_wheel.heads[bucket] = Some(pid);
+        timeout_wheel.heads[bucket] = encode_pid(Some(pid));
     }
 
-    timeout_wheel.tails[bucket] = Some(pid);
+    timeout_wheel.tails[bucket] = encode_pid(Some(pid));
     true
 }
 
 #[inline]
 fn timeout_remove(
     timeout_wheel: &mut TimeoutWheel,
-    tasks: &mut [Option<Tcb>; MAX_TASKS],
+    tasks: &mut TaskTable,
     pid: usize,
 ) -> bool {
     let Some(task) = tasks.get(pid).and_then(|slot| slot.as_ref()) else {
@@ -1693,7 +1702,7 @@ fn timeout_remove(
             prev_task.timeout_next = next;
         }
     } else {
-        timeout_wheel.heads[bucket] = next;
+        timeout_wheel.heads[bucket] = encode_pid(next);
     }
 
     if let Some(next_pid) = next {
@@ -1701,7 +1710,7 @@ fn timeout_remove(
             next_task.timeout_prev = prev;
         }
     } else {
-        timeout_wheel.tails[bucket] = prev;
+        timeout_wheel.tails[bucket] = encode_pid(prev);
     }
 
     if let Some(task) = tasks.get_mut(pid).and_then(|slot| slot.as_mut()) {
@@ -1717,11 +1726,11 @@ fn timeout_remove(
 fn process_timeout_slot(
     timeout_wheel: &mut TimeoutWheel,
     ready_queues: &mut ReadyQueues,
-    tasks: &mut [Option<Tcb>; MAX_TASKS],
+    tasks: &mut TaskTable,
     tick: u32,
 ) {
     let bucket = timeout_bucket_index(tick);
-    let mut cursor = timeout_wheel.heads[bucket];
+    let mut cursor = decode_pid(timeout_wheel.heads[bucket]);
 
     while let Some(pid) = cursor {
         let next = tasks
@@ -1791,7 +1800,7 @@ pub fn bench_validate_timeout_wraparound() -> bool {
         let saved_ready_mask = READY_MASK.swap(0, Ordering::Relaxed);
 
         let result = (|| {
-            let mut tasks: [Option<Tcb>; MAX_TASKS] = [const { None }; MAX_TASKS];
+            let mut tasks: TaskTable = [const { Slot::Empty }; MAX_TASKS];
             let mut ready_queues = ReadyQueues::new();
             let mut timeout_wheel = TimeoutWheel::new();
 
@@ -1811,7 +1820,7 @@ pub fn bench_validate_timeout_wraparound() -> bool {
 
             timeout_wheel.clear(now);
 
-            tasks[pid] = Some(Tcb::init(
+            tasks[pid] = Slot::Occupied(Tcb::init(
                 pid,
                 sp,
                 1,
@@ -1859,7 +1868,7 @@ fn fill_stack_pattern(stack: &mut [u32]) {
 }
 
 #[inline]
-fn account_runtime_tick(tasks: &mut [Option<Tcb>; MAX_TASKS]) {
+fn account_runtime_tick(tasks: &mut TaskTable) {
     let current_pid = CURRENT_PID.load(Ordering::Relaxed);
     if let Some(task) = tasks.get_mut(current_pid).and_then(|slot| slot.as_mut()) {
         if task.state == TaskState::Running {
@@ -1889,7 +1898,7 @@ fn stack_free_low_water_words(task: &Tcb) -> usize {
     (cursor as usize - task.stack_start as usize) / core::mem::size_of::<u32>()
 }
 
-fn init_idle_task(tasks: &mut [Option<Tcb>; MAX_TASKS], _ready_queues: &mut ReadyQueues) {
+fn init_idle_task(tasks: &mut TaskTable, _ready_queues: &mut ReadyQueues) {
     let stack = unsafe {
         let stack_ptr = core::ptr::addr_of_mut!(IDLE_STACK.0) as *mut u32;
         core::slice::from_raw_parts_mut(stack_ptr, IDLE_STACK_WORDS)
@@ -1900,7 +1909,7 @@ fn init_idle_task(tasks: &mut [Option<Tcb>; MAX_TASKS], _ready_queues: &mut Read
     let stack_end = unsafe { stack_start.add(stack.len()) };
     let sp = init_stack_frame(stack_start, stack_end, idle_task, 0, TaskPrivilege::Trusted);
 
-    tasks[IDLE_PID] = Some(Tcb::init(
+    tasks[IDLE_PID] = Slot::Occupied(Tcb::init(
         IDLE_PID,
         sp,
         IDLE_PRIORITY,

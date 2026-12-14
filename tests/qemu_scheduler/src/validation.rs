@@ -57,7 +57,7 @@ fn check_queues() {
         let mut seen_timeout = [false; MAX_TASKS];
         for prio in 0..MAX_PRIORITY {
             let mut prev = None;
-            let mut cursor = ready.heads[prio];
+            let mut cursor = (ready.heads[prio] as usize).checked_sub(1);
             let mut count = 0;
             while let Some(pid) = cursor {
                 assert!(!seen_ready[pid]);
@@ -71,7 +71,7 @@ fn check_queues() {
                 cursor = t.ready_next;
                 count += 1;
             }
-            assert_eq!(ready.tails[prio], prev);
+            assert_eq!((ready.tails[prio] as usize).checked_sub(1), prev);
             assert_eq!(ready.counts[prio], count);
             if count > 0 {
                 mask |= 1 << prio;
@@ -80,7 +80,7 @@ fn check_queues() {
         assert_eq!(fixture::ready_mask(), mask);
         for bucket in 0..TIMEOUT_WHEEL_SIZE {
             let mut prev = None;
-            let mut cursor = wheel.heads[bucket];
+            let mut cursor = (wheel.heads[bucket] as usize).checked_sub(1);
             while let Some(pid) = cursor {
                 assert!(!seen_timeout[pid]);
                 seen_timeout[pid] = true;
@@ -91,10 +91,10 @@ fn check_queues() {
                 prev = Some(pid);
                 cursor = t.timeout_next;
             }
-            assert_eq!(wheel.tails[bucket], prev);
+            assert_eq!((wheel.tails[bucket] as usize).checked_sub(1), prev);
         }
         for (pid, slot) in tasks.iter().enumerate() {
-            if let Some(t) = slot {
+            if let Some(t) = slot.as_ref() {
                 assert_eq!(t.pid, pid);
                 assert_eq!(t.in_ready_queue, seen_ready[pid]);
                 assert_eq!(t.in_timeout_queue, seen_timeout[pid]);

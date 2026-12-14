@@ -52,7 +52,7 @@ pub(crate) fn reference_frame_lookup(sp: usize, role: usize) {
         });
         fixture::set_raw_pid(fixture::INVALID_PID);
         assert_eq!(current_frame_privilege(cs, sp, 32), None);
-        let empty = fixture::tasks(cs).iter().position(Option::is_none).unwrap();
+        let empty = fixture::tasks(cs).iter().position(|task| task.is_none()).unwrap();
         fixture::set_raw_pid(empty);
         assert_eq!(current_frame_privilege(cs, sp, 32), None);
         fixture::set_raw_pid(fixture::IDLE_PID);

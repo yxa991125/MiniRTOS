@@ -4,6 +4,7 @@ use cortex_m::interrupt::Mutex;
 use crate::critical::free;
 pub use cortexos_types::msp_state::Error;
 use cortexos_types::msp_state::{COOKIE, Layout, SENTINEL};
+use cortexos_types::slot::Slot;
 use cortexos_types::stack_sample::{self, ReadWords, Sample};
 
 unsafe extern "C" {
@@ -29,11 +30,11 @@ impl Observation {
 }
 struct State {
     sample: Sample,
-    last: Option<Observation>,
+    last: Slot<Observation>,
     observer_boundary: bool,
 }
 static STATE: Mutex<RefCell<State>> = Mutex::new(RefCell::new(State {
-    sample: Sample::new(), last: None, observer_boundary: false,
+    sample: Sample::new(), last: Slot::Empty, observer_boundary: false,
 }));
 
 fn check_context() -> Result<(), Error> {
@@ -87,7 +88,7 @@ pub fn step(now: u32) -> Result<(), Error> {
         let mut reader = Reader { layout, clipped: false };
         let result = state.sample.step(&mut reader, SENTINEL, now).ok_or(Error::InvalidLayout)?;
         state.observer_boundary |= reader.clipped;
-        state.last = Some(Observation { total_words: result.total, free_low_words: result.free,
+        state.last = Slot::Occupied(Observation { total_words: result.total, free_low_words: result.free,
             cursor: result.cursor, tick: result.tick, passes: result.passes, positions: result.words_read,
             flags: result.flags, observer_boundary: state.observer_boundary });
         Ok(())
@@ -95,7 +96,7 @@ pub fn step(now: u32) -> Result<(), Error> {
 }
 pub fn snapshot() -> Result<Option<Observation>, Error> {
     check_context()?;
-    free(|cs| STATE.borrow(cs).try_borrow().map(|s| s.last).map_err(|_| Error::Busy))
+    free(|cs| STATE.borrow(cs).try_borrow().map(|s| s.last.get()).map_err(|_| Error::Busy))
 }
 #[inline(never)]
 pub fn on_tick(now: u32) { let _ = step(now); }

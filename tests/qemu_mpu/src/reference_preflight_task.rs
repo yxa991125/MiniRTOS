@@ -39,10 +39,10 @@ pub mod scheduler {
             assert!(!fixture::boot_pending());
             assert_eq!(fixture::ready_mask(), 0);
             let queues = fixture::ready(cs);
-            assert!(queues.heads.iter().chain(queues.tails.iter()).all(Option::is_none));
+            assert!(queues.heads.iter().chain(queues.tails.iter()).all(|&pid| pid == 0));
             assert!(queues.counts.iter().all(|&n| n == 0));
             let tasks = fixture::tasks(cs);
-            assert!(tasks[1..].iter().all(Option::is_none));
+            assert!(tasks[1..].iter().all(|task| task.is_none()));
             let idle = tasks[0].as_ref().unwrap();
             assert_eq!(idle.state, super::tcb::TaskState::Ready);
             assert_eq!(idle.privilege, TaskPrivilege::Trusted);

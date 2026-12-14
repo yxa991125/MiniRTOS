@@ -12,6 +12,7 @@ use cortexos_types::{
     message::{self, ChannelSpec, HEADER_BYTES, MAX_PAYLOAD, MessageBank, MessageError},
     rpc::{self as model, RequestId, RpcSpec, RpcTable},
     service_policy::{MAX_SERVICE_OBJECTS, ObjectKind},
+    slot::Slot,
     syscall_abi::{Error, ErrorCode, Reply},
     wait::{Completion, Outcome, Ticket, Wait, WaitKey, WaitKind, WaitTable},
 };
@@ -39,15 +40,15 @@ struct Runtime {
     bank: Bank,
     rpc: RpcTable<{ model::MAX_SERVICES }, { scheduler::MAX_TASKS }>,
     stale_replies: u32,
-    sending: [Option<Sending>; scheduler::MAX_TASKS],
-    receiving: [Option<Receiving>; scheduler::MAX_TASKS],
+    sending: [Slot<Sending>; scheduler::MAX_TASKS],
+    receiving: [Slot<Receiving>; scheduler::MAX_TASKS],
 }
 static STATE: Mutex<RefCell<Runtime>> = Mutex::new(RefCell::new(Runtime {
     bank: Bank::new(),
     rpc: RpcTable::new(),
     stale_replies: 0,
-    sending: [None; scheduler::MAX_TASKS],
-    receiving: [None; scheduler::MAX_TASKS],
+    sending: [Slot::Empty; scheduler::MAX_TASKS],
+    receiving: [Slot::Empty; scheduler::MAX_TASKS],
 }));
 
 pub(super) fn preflight(
@@ -127,17 +128,16 @@ pub(super) fn discard(cs: &CriticalSection, completion: &Completion) -> Option<R
         let mut state = STATE.borrow(cs).borrow_mut();
         let state = &mut *state;
         let pid = ticket.pid();
-        if state.sending[pid].is_some_and(|p| p.ticket == ticket) {
-            let sending = state.sending[pid].unwrap();
+        if let Some(sending) = state.sending[pid].get().filter(|p| p.ticket == ticket) {
             if sending.rpc {
                 let call = state.rpc.call(pid).unwrap();
                 state.rpc.clear(pid, call.id).unwrap();
             }
-            state.sending[pid] = None;
+            state.sending[pid] = Slot::Empty;
             COPIES.borrow(cs).borrow_mut()[pid][..sending.len].fill(0);
         }
-        if state.receiving[pid].is_some_and(|p| p.ticket == ticket) {
-            state.receiving[pid] = None;
+        if state.receiving[pid].as_ref().is_some_and(|p| p.ticket == ticket) {
+            state.receiving[pid] = Slot::Empty;
             if completion.key().kind == WaitKind::Reply {
                 let call = state.rpc.call(pid).unwrap();
                 rpc::abandon(state, pid, call.id);
@@ -244,7 +244,7 @@ fn pump(
             && let Some(ticket) =
                 waits.select_with_priorities(key(slot, receive_kind), now, &mut priorities)
         {
-            let receiver = state.receiving[ticket.pid()].expect("receive record");
+            let receiver = state.receiving[ticket.pid()].get().expect("receive record");
             assert_eq!(receiver.ticket, ticket);
             match state.bank.front(
                 slot,
@@ -273,7 +273,7 @@ fn pump(
                         copy_out(cs, receiver, message.tag, message.bytes);
                     }
                     state.bank.pop(slot).unwrap();
-                    state.receiving[ticket.pid()] = None;
+                    state.receiving[ticket.pid()] = Slot::Empty;
                     deliver(cs, completion, Some(Reply::success(len as u32)));
                     progress = true;
                 }
@@ -282,7 +282,7 @@ fn pump(
                         .finish(ticket, key(slot, receive_kind), Outcome::Failed, now)
                         .unwrap();
                     assert_eq!(completion.outcome(), Outcome::Failed);
-                    state.receiving[ticket.pid()] = None;
+                    state.receiving[ticket.pid()] = Slot::Empty;
                     deliver(
                         cs,
                         completion,
@@ -304,7 +304,7 @@ fn pump(
                 if scheduler::has_trace_hook() {
                     priorities();
                 }
-                let sending = state.sending[ticket.pid()].expect("send record");
+                let sending = state.sending[ticket.pid()].get().expect("send record");
                 assert_eq!(sending.ticket, ticket);
                 let completion = waits
                     .finish(
@@ -334,7 +334,7 @@ fn pump(
                         .rpc
                         .submitted(ticket.pid(), RequestId::from_raw(sending.tag).unwrap());
                 }
-                state.sending[ticket.pid()] = None;
+                state.sending[ticket.pid()] = Slot::Empty;
                 COPIES.borrow(cs).borrow_mut()[ticket.pid()][..sending.len].fill(0);
                 deliver(
                     cs,
@@ -502,7 +502,7 @@ fn send_inner<B: PlatformBackend>(
                     if scheduler::has_trace_hook() {
                         cached.get_or_insert_with(|| scheduler::task_priorities_in(cs));
                     }
-                    let receiver = state.receiving[ticket.pid()].expect("receive record");
+                    let receiver = state.receiving[ticket.pid()].get().expect("receive record");
                     assert_eq!(receiver.ticket, ticket);
                     let required = len + if receiver.raw { 0 } else { HEADER_BYTES };
                     let outcome = if receiver.capacity < required {
@@ -512,7 +512,7 @@ fn send_inner<B: PlatformBackend>(
                     };
                     let completion = waits.finish(ticket, key, outcome, now).unwrap();
                     assert_eq!(completion.outcome(), outcome);
-                    state.receiving[ticket.pid()] = None;
+                    state.receiving[ticket.pid()] = Slot::Empty;
                     if outcome == Outcome::Failed {
                         deliver(
                             cs,
@@ -553,7 +553,7 @@ fn send_inner<B: PlatformBackend>(
                         )
                         .map_err(native_wait_error)?;
                     COPIES.borrow(cs).borrow_mut()[pid][..len].copy_from_slice(user_bytes);
-                    state.sending[pid] = Some(Sending {
+                    state.sending[pid] = Slot::Occupied(Sending {
                         ticket,
                         tag,
                         len,
@@ -658,7 +658,7 @@ fn receive_format<B: PlatformBackend>(
                         live.start | VERSIONED_CONTEXT,
                     )
                     .map_err(native_wait_error)?;
-                state.receiving[pid] = Some(Receiving {
+                state.receiving[pid] = Slot::Occupied(Receiving {
                     ticket,
                     address,
                     capacity,

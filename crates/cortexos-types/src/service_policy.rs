@@ -2,7 +2,7 @@
 // Handles identify objects, not authority: the kernel supplies the caller ID.
 #![forbid(unsafe_code)]
 
-pub const MAX_SERVICE_OBJECTS: usize = 16;
+pub use crate::config::MAX_SERVICE_OBJECTS;
 const HANDLE_PREFIX: u32 = 0xC001_0000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

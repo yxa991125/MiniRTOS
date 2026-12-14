@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 use super::service_policy::{MAX_SERVICE_OBJECTS, ObjectKind, Policy};
+use super::slot::Slot;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UartRole {
@@ -51,12 +52,12 @@ pub struct UartSpec {
     pub port: Port,
 }
 pub struct Bindings {
-    ports: [Option<Port>; MAX_SERVICE_OBJECTS],
+    ports: [Slot<Port>; MAX_SERVICE_OBJECTS],
 }
 impl Bindings {
     pub const fn new() -> Self {
         Self {
-            ports: [None; MAX_SERVICE_OBJECTS],
+            ports: [Slot::Empty; MAX_SERVICE_OBJECTS],
         }
     }
     pub fn validate<const T: usize>(
@@ -64,7 +65,7 @@ impl Bindings {
         specs: &[UartSpec],
         policy: &Policy<MAX_SERVICE_OBJECTS, T>,
     ) -> bool {
-        if self.ports.iter().any(Option::is_some) || specs.len() > 2 {
+        if self.ports.iter().any(Slot::is_some) || specs.len() > 2 {
             return false;
         }
         for (i, spec) in specs.iter().enumerate() {
@@ -82,14 +83,14 @@ impl Bindings {
     }
     pub fn install(&mut self, specs: &[UartSpec]) {
         for spec in specs {
-            self.ports[spec.slot] = Some(spec.port);
+            self.ports[spec.slot] = Slot::Occupied(spec.port);
         }
     }
     pub fn get(&self, slot: usize) -> Option<Port> {
-        self.ports.get(slot).copied().flatten()
+        self.ports.get(slot)?.get()
     }
     pub fn slot(&self, port: Port) -> Option<usize> {
-        self.ports.iter().position(|p| *p == Some(port))
+        self.ports.iter().position(|p| p.get() == Some(port))
     }
 }
 

@@ -11,6 +11,10 @@ use cortexos_types::message;
 use cortexos_types::rpc;
 use cortexos_types::service_policy;
 use cortexos_types::uart;
+use cortexos_types::config::{MAX_SERVICE_OBJECTS, MESSAGE_POOL_BYTES, MESSAGE_POOL_SLOTS};
+
+type ProductionBank = message::MessageBank<MAX_SERVICE_OBJECTS, MESSAGE_POOL_SLOTS, MESSAGE_POOL_BYTES>;
+
 mod kernel {
     pub const MAX_TASKS: usize = 8;
     pub use crate::domain::{Domain, F411_DOMAINS as PROTECTED_DOMAINS};
@@ -338,7 +342,8 @@ fn retained_capacity_fits_existing_pool_and_full_channels_do_not_share_storage()
             (11, 2, 32)
         ]
     );
-    let mut bank = message::MessageBank::<16, 37, 11552>::new();
+    assert_eq!((MESSAGE_POOL_SLOTS, MESSAGE_POOL_BYTES), (28, 9824));
+    let mut bank = ProductionBank::new();
     bank.configure(&CHANNELS).unwrap();
     let payload = [0xA5; 512];
     for spec in CHANNELS {
@@ -402,7 +407,7 @@ fn reference_full_fifo_and_routed_mailboxes_recover_without_sharing_storage() {
         let mut calls = rpc::RpcTable::<2, 8>::new();
         calls.validate(&manifest.rpcs, &CHANNELS, &policy).unwrap();
         calls.configure(&manifest.rpcs);
-        let mut bank = message::MessageBank::<16, { message::POOL_SLOTS }, { message::POOL_BYTES }>::new();
+        let mut bank = ProductionBank::new();
         bank.configure(&CHANNELS).unwrap();
         rpc::install_mailboxes(&mut bank, &manifest.rpcs);
         let spec = manifest.rpcs[0];

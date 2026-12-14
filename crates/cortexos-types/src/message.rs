@@ -1,11 +1,15 @@
 // Kernel-owned bounded copies. This is transport storage, not business state.
 #![forbid(unsafe_code)]
 
-pub const MAX_PAYLOAD: usize = 512;
+pub use crate::config::{MESSAGE_MAX_DEPTH as MAX_DEPTH, MESSAGE_MAX_PAYLOAD as MAX_PAYLOAD};
+#[cfg(not(feature = "message-fixture"))]
+pub use crate::config::{MESSAGE_POOL_BYTES as POOL_BYTES, MESSAGE_POOL_SLOTS as POOL_SLOTS};
+#[cfg(feature = "message-fixture")]
+pub use crate::config::{
+    FIXTURE_MESSAGE_POOL_BYTES as POOL_BYTES, FIXTURE_MESSAGE_POOL_SLOTS as POOL_SLOTS,
+};
+
 pub const HEADER_BYTES: usize = 8;
-pub const MAX_DEPTH: usize = 8;
-pub const POOL_BYTES: usize = 11_552;
-pub const POOL_SLOTS: usize = 37;
 pub const STATS_BYTES: usize = 24;
 
 #[cfg(test)]
@@ -20,7 +24,7 @@ mod tests {
             max_payload: 512,
         }])
         .unwrap();
-        bank.channels[0].as_mut().unwrap().dropped = u32::MAX - 1;
+        bank.channels[0].dropped = u32::MAX - 1;
         bank.count_drop(0).unwrap();
         assert_eq!(bank.stats(0).unwrap().dropped, u32::MAX);
         assert!(!bank.stats(0).unwrap().saturated);
@@ -53,6 +57,7 @@ pub enum MessageError {
 
 #[derive(Clone, Copy)]
 struct Channel {
+    // A configured channel always has positive depth, even when its FIFO is empty.
     depth: usize,
     max_payload: usize,
     first_byte: usize,
@@ -65,6 +70,23 @@ struct Channel {
     dropped: u32,
     saturated: bool,
     mailbox: bool,
+}
+
+impl Channel {
+    const UNUSED: Self = Self {
+        depth: 0,
+        max_payload: 0,
+        first_byte: 0,
+        first_slot: 0,
+        head: 0,
+        len: 0,
+        high_water: 0,
+        sent: 0,
+        received: 0,
+        dropped: 0,
+        saturated: false,
+        mailbox: false,
+    };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,7 +142,7 @@ impl ChannelStats {
 }
 
 pub struct MessageBank<const OBJECTS: usize, const SLOTS: usize, const BYTES: usize> {
-    channels: [Option<Channel>; OBJECTS],
+    channels: [Channel; OBJECTS],
     tags: [u32; SLOTS],
     extra: [u32; SLOTS],
     lengths: [usize; SLOTS],
@@ -131,7 +153,7 @@ pub struct MessageBank<const OBJECTS: usize, const SLOTS: usize, const BYTES: us
 impl<const O: usize, const S: usize, const B: usize> MessageBank<O, S, B> {
     pub const fn new() -> Self {
         Self {
-            channels: [None; O],
+            channels: [Channel::UNUSED; O],
             tags: [0; S],
             extra: [0; S],
             lengths: [0; S],
@@ -178,20 +200,13 @@ impl<const O: usize, const S: usize, const B: usize> MessageBank<O, S, B> {
         self.validate_specs(specs)?;
         let (mut first_slot, mut first_byte) = (0, 0);
         for spec in specs {
-            self.channels[spec.slot] = Some(Channel {
+            self.channels[spec.slot] = Channel {
                 depth: spec.depth,
                 max_payload: spec.max_payload,
                 first_slot,
                 first_byte,
-                head: 0,
-                len: 0,
-                high_water: 0,
-                sent: 0,
-                received: 0,
-                dropped: 0,
-                saturated: false,
-                mailbox: false,
-            });
+                ..Channel::UNUSED
+            };
             first_slot += spec.depth;
             first_byte += spec.depth * spec.max_payload;
         }
@@ -202,7 +217,7 @@ impl<const O: usize, const S: usize, const B: usize> MessageBank<O, S, B> {
     fn channel(&self, slot: usize) -> Result<&Channel, MessageError> {
         self.channels
             .get(slot)
-            .and_then(Option::as_ref)
+            .filter(|channel| channel.depth != 0)
             .ok_or(MessageError::NotConfigured)
     }
     pub fn limit(&self, slot: usize) -> Result<usize, MessageError> {
@@ -220,7 +235,7 @@ impl<const O: usize, const S: usize, const B: usize> MessageBank<O, S, B> {
         if c.mailbox { return Err(MessageError::WrongMode); }
         if len > c.max_payload { return Err(MessageError::TooLong(c.max_payload)); }
         if c.len != 0 { return Err(MessageError::Full); }
-        let c = self.channels[slot].as_mut().unwrap();
+        let c = &mut self.channels[slot];
         c.high_water = c.high_water.max(1);
         c.saturated |= c.sent == u32::MAX || c.received == u32::MAX;
         c.sent = c.sent.saturating_add(1);
@@ -231,7 +246,8 @@ impl<const O: usize, const S: usize, const B: usize> MessageBank<O, S, B> {
     pub fn storage_is_clear(&self) -> bool { self.bytes.iter().all(|&b| b == 0) }
     #[cfg(feature = "message-fixture")]
     pub fn seed_transfer_counts(&mut self, slot: usize, sent: u32, received: u32) {
-        let c = self.channels[slot].as_mut().unwrap();
+        let c = &mut self.channels[slot];
+        assert_ne!(c.depth, 0);
         c.sent = sent;
         c.received = received;
     }
@@ -255,7 +271,7 @@ impl<const O: usize, const S: usize, const B: usize> MessageBank<O, S, B> {
         let c = self
             .channels
             .get_mut(slot)
-            .and_then(Option::as_mut)
+            .filter(|channel| channel.depth != 0)
             .ok_or(MessageError::NotConfigured)?;
         if c.mailbox {
             return Err(MessageError::WrongMode);
@@ -290,7 +306,7 @@ impl<const O: usize, const S: usize, const B: usize> MessageBank<O, S, B> {
         self.tags[meta] = tag;
         self.extra[meta] = extra;
         self.lengths[meta] = bytes.len();
-        let c = self.channels[slot].as_mut().unwrap();
+        let c = &mut self.channels[slot];
         c.len += 1;
         c.high_water = c.high_water.max(c.len);
         c.saturated |= c.sent == u32::MAX;
@@ -334,7 +350,7 @@ impl<const O: usize, const S: usize, const B: usize> MessageBank<O, S, B> {
         self.tags[meta] = 0;
         self.extra[meta] = 0;
         self.lengths[meta] = 0;
-        let c = self.channels[slot].as_mut().unwrap();
+        let c = &mut self.channels[slot];
         let next = c.head + 1;
         c.head = if next == c.depth { 0 } else { next };
         c.len -= 1;
@@ -351,7 +367,7 @@ impl<const O: usize, const S: usize, const B: usize> MessageBank<O, S, B> {
         if c.len != 0 || c.mailbox {
             return Err(MessageError::WrongMode);
         }
-        self.channels[slot].as_mut().unwrap().mailbox = true;
+        self.channels[slot].mailbox = true;
         Ok(())
     }
     fn mailbox_cell(
@@ -389,7 +405,7 @@ impl<const O: usize, const S: usize, const B: usize> MessageBank<O, S, B> {
         self.bytes[start..start + bytes.len()].copy_from_slice(bytes);
         self.tags[meta] = id;
         self.lengths[meta] = bytes.len();
-        let c = self.channels[slot].as_mut().unwrap();
+        let c = &mut self.channels[slot];
         c.len += 1;
         c.high_water = c.high_water.max(c.len);
         c.saturated |= c.sent == u32::MAX;
@@ -424,7 +440,7 @@ impl<const O: usize, const S: usize, const B: usize> MessageBank<O, S, B> {
         self.bytes[start..start + len].fill(0);
         self.tags[meta] = 0;
         self.lengths[meta] = 0;
-        let c = self.channels[slot].as_mut().unwrap();
+        let c = &mut self.channels[slot];
         c.len -= 1;
         c.saturated |= c.received == u32::MAX;
         c.received = c.received.saturating_add(1);

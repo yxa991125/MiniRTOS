@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use super::domain::reached;
+use super::slot::Slot;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wait {
@@ -151,7 +152,7 @@ pub struct WaitStats {
 }
 
 pub struct WaitTable<const TASKS: usize> {
-    pending: [Option<Pending>; TASKS],
+    pending: [Slot<Pending>; TASKS],
     pending_mask: u32,
     sequence: u32,
     stats: WaitStats,
@@ -161,7 +162,7 @@ impl<const TASKS: usize> WaitTable<TASKS> {
     pub const fn new() -> Self {
         assert!(TASKS <= 32);
         Self {
-            pending: [None; TASKS],
+            pending: [Slot::Empty; TASKS],
             pending_mask: 0,
             sequence: 0,
             stats: WaitStats {
@@ -183,7 +184,7 @@ impl<const TASKS: usize> WaitTable<TASKS> {
         self.stats
     }
     pub fn ticket(&self, pid: usize) -> Option<Ticket> {
-        self.pending.get(pid)?.map(|p| p.ticket)
+        self.pending.get(pid)?.as_ref().map(|p| p.ticket)
     }
 
     /// `context` is kernel-owned delivery metadata (for example a validated
@@ -206,7 +207,7 @@ impl<const TASKS: usize> WaitTable<TASKS> {
             .checked_add(1)
             .ok_or(WaitError::SequenceExhausted)?;
         let ticket = Ticket { pid, sequence };
-        *slot = Some(Pending {
+        *slot = Slot::Occupied(Pending {
             ticket,
             key,
             context,
@@ -307,7 +308,7 @@ impl<const TASKS: usize> WaitTable<TASKS> {
     }
 
     pub fn expire(&mut self, pid: usize, now: u32) -> Option<Completion> {
-        let pending = self.pending.get(pid).copied().flatten()?;
+        let pending = self.pending.get(pid)?.as_ref()?;
         if !pending.deadline.is_some_and(|d| reached(now, d)) {
             return None;
         }

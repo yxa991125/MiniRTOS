@@ -1,5 +1,6 @@
 // Protected UART transfer owner. Driver calls are fixed, bounded operations.
 use super::*;
+use cortexos_types::slot::Slot;
 use cortexos_types::uart::UartRole;
 use cortexos_types::uart::{self as model, Bindings, Port};
 use cortexos_types::wait::Ticket;
@@ -34,11 +35,11 @@ struct Pending {
 }
 struct Runtime {
     bindings: Bindings,
-    pending: [Option<Pending>; scheduler::MAX_TASKS],
+    pending: [Slot<Pending>; scheduler::MAX_TASKS],
 }
 static STATE: Mutex<RefCell<Runtime>> = Mutex::new(RefCell::new(Runtime {
     bindings: Bindings::new(),
-    pending: [None; scheduler::MAX_TASKS],
+    pending: [Slot::Empty; scheduler::MAX_TASKS],
 }));
 
 #[cfg(feature = "uart-fixture")]
@@ -63,7 +64,7 @@ pub(super) fn probe_idle_irq_preserves<U: UartBackend>() -> bool {
             .borrow()
             .pending
             .iter()
-            .any(Option::is_some)
+            .any(Slot::is_some)
         {
             return false;
         }
@@ -87,7 +88,7 @@ pub(super) fn probe_idle_irq_preserves<U: UartBackend>() -> bool {
 #[cfg(feature = "uart-fixture")]
 pub(super) fn probe_pending(write: bool) -> bool {
     free(|cs| {
-        STATE.borrow(cs).borrow().pending.iter().flatten().any(|p| {
+        STATE.borrow(cs).borrow().pending.iter().filter_map(Slot::as_ref).any(|p| {
             if write {
                 matches!(p.action, Action::Write { .. })
             } else {
@@ -105,7 +106,7 @@ pub(super) fn probe_tx_ready_waiting() -> bool {
             .borrow()
             .pending
             .iter()
-            .flatten()
+            .filter_map(Slot::as_ref)
             .any(|p| matches!(p.action, Action::TxReady { .. }))
     })
 }
@@ -219,7 +220,7 @@ fn pump<U: UartBackend>(
     slot: usize,
     now: u32,
 ) {
-    if state.pending.iter().all(Option::is_none) {
+    if state.pending.iter().all(Slot::is_none) {
         return;
     }
     let port = port(state, slot).unwrap();
@@ -230,7 +231,7 @@ fn pump<U: UartBackend>(
             let Some(ticket) = waits.select(key, now, &priorities) else {
                 break;
             };
-            let pending = state.pending[ticket.pid()].unwrap();
+            let pending = state.pending[ticket.pid()].get().unwrap();
             assert_eq!(ticket, pending.ticket);
             let result = attempt::<U>(cs, ticket.pid(), port, pending.action);
             if result == Ok(None) {
@@ -248,7 +249,7 @@ fn pump<U: UartBackend>(
                     now,
                 )
                 .unwrap();
-            state.pending[ticket.pid()] = None;
+            state.pending[ticket.pid()] = Slot::Empty;
             if let Action::Write { len } = pending.action {
                 COPIES.borrow(cs).borrow_mut()[ticket.pid()][..len].fill(0);
             }
@@ -296,7 +297,7 @@ fn on_irq_in<U: UartBackend>(cs: &CriticalSection, role: UartRole) {
     // expires all services; a later caller checks the level before registering.
     let slot = {
         let state = STATE.borrow(cs).borrow();
-        if state.pending.iter().all(Option::is_none) {
+        if state.pending.iter().all(Slot::is_none) {
             None
         } else {
             state.bindings.slot(port)
@@ -355,7 +356,7 @@ fn begin<U: UartBackend>(
                 live.start | VERSIONED_CONTEXT,
             )
             .map_err(native_wait_error)?;
-        state.pending[pid] = Some(Pending { ticket, action });
+        state.pending[pid] = Slot::Occupied(Pending { ticket, action });
         scheduler::block_current_in(cs, None);
         Ok(0)
     })();
@@ -446,7 +447,7 @@ pub(super) fn write<U: UartBackend>(
                 }
             })?;
         COPIES.borrow(cs).borrow_mut()[pid][..len].copy_from_slice(user_bytes);
-        state.pending[pid] = Some(Pending { ticket, action });
+        state.pending[pid] = Slot::Occupied(Pending { ticket, action });
         scheduler::block_current_in(cs, None);
         Ok(0)
     })();

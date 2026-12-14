@@ -3,10 +3,10 @@
 use super::{
     message::{ChannelSpec, MessageBank},
     service_policy::{Handle, ObjectKind, Operation, Policy},
+    slot::Slot,
 };
 
-pub const MAX_SERVICES: usize = 2;
-pub const MAX_PAYLOAD: usize = 192;
+pub use crate::config::{MAX_RPC_SERVICES as MAX_SERVICES, RPC_MAX_PAYLOAD as MAX_PAYLOAD};
 pub const REQUEST_HEADER: usize = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,14 +56,14 @@ pub struct Route {
 }
 pub struct RpcTable<const SERVICES: usize, const TASKS: usize> {
     specs: [Option<RpcSpec>; SERVICES],
-    calls: [Option<Call>; TASKS],
+    calls: [Slot<Call>; TASKS],
     sequence: u32,
 }
 impl<const S: usize, const T: usize> RpcTable<S, T> {
     pub const fn new() -> Self {
         Self {
             specs: [None; S],
-            calls: [None; T],
+            calls: [Slot::Empty; T],
             sequence: 0,
         }
     }
@@ -175,7 +175,7 @@ impl<const S: usize, const T: usize> RpcTable<S, T> {
         self.request(slot).is_some() || self.reply(slot).is_some()
     }
     pub fn call(&self, client: usize) -> Option<Call> {
-        self.calls.get(client).copied().flatten()
+        self.calls.get(client)?.get()
     }
     pub fn spec(&self, index: usize) -> RpcSpec {
         self.specs[index].unwrap()
@@ -199,7 +199,7 @@ impl<const S: usize, const T: usize> RpcTable<S, T> {
             .and_then(RequestId::from_raw)
             .ok_or(RpcError::Capacity)?;
         self.sequence = id.raw();
-        self.calls[client] = Some(Call {
+        self.calls[client] = Slot::Occupied(Call {
             id,
             service,
             opcode,
@@ -218,7 +218,7 @@ impl<const S: usize, const T: usize> RpcTable<S, T> {
         if spec.server != server {
             return Err(RpcError::Denied);
         }
-        if let Some(call) = self.calls.iter_mut().flatten().find(|c| c.id == id) {
+        if let Some(call) = self.calls.iter_mut().filter_map(Slot::as_mut).find(|c| c.id == id) {
             if call.service != service || call.phase != Phase::Submitted {
                 return Err(RpcError::Stale);
             }
@@ -237,7 +237,7 @@ impl<const S: usize, const T: usize> RpcTable<S, T> {
             .iter()
             .enumerate()
             .find(|(_, c)| {
-                c.is_some_and(|c| {
+                c.as_ref().is_some_and(|c| {
                     c.id == id && c.service == service && c.phase == Phase::Dispatched
                 })
             })
@@ -274,12 +274,12 @@ impl<const S: usize, const T: usize> RpcTable<S, T> {
             .call(client)
             .filter(|c| c.id == id)
             .ok_or(RpcError::Stale)?;
-        self.calls[client] = None;
+        self.calls[client] = Slot::Empty;
         Ok(call)
     }
     #[cfg(any(test, feature = "rpc-identity-fixture"))]
     pub fn seed_identity_for_test(&mut self, value: u32) {
-        assert!(self.calls.iter().all(Option::is_none));
+        assert!(self.calls.iter().all(Slot::is_none));
         self.sequence = value;
     }
 }

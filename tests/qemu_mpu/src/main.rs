@@ -277,11 +277,11 @@ mod task {
                 let tasks=fixture::tasks(cs);let wheel=fixture::wheel(cs);let ready=fixture::ready(cs);
                 let mut timed=0;let mut queued=0;
                 for head in &wheel.heads{
-                    let mut cursor=*head;let mut seen=0;
+                    let mut cursor=(*head as usize).checked_sub(1);let mut seen=0;
                     while let Some(pid)=cursor{assert!(pid<MAX_TASKS&&seen<MAX_TASKS);let t=tasks[pid].as_ref().unwrap();timed+=usize::from(pid==2);cursor=t.timeout_next;seen+=1;}
                 }
                 for head in &ready.heads{
-                    let mut cursor=*head;let mut seen=0;
+                    let mut cursor=(*head as usize).checked_sub(1);let mut seen=0;
                     while let Some(pid)=cursor{assert!(pid<MAX_TASKS&&seen<MAX_TASKS);let t=tasks[pid].as_ref().unwrap();queued+=usize::from(pid==2);cursor=t.ready_next;seen+=1;}
                 }
                 let t=tasks[2].as_ref().unwrap();(t.state,t.in_timeout_queue,t.in_ready_queue,t.wake_tick,timed,queued)
@@ -316,7 +316,7 @@ mod task {
                 assert_eq!(fixture::ready_mask(), 0);
                 let tasks = fixture::tasks(cs);
                 assert!(tasks[0].is_some());
-                assert!(tasks[1..].iter().all(Option::is_none));
+                assert!(tasks[1..].iter().all(|task| task.is_none()));
                 assert_eq!(tasks[0].as_ref().unwrap().privilege, TaskPrivilege::Trusted);
             });
         }
@@ -328,8 +328,8 @@ mod task {
                 assert!(!fixture::boot_pending());
                 let tasks = fixture::tasks(cs);
                 assert_eq!(tasks[1].as_ref().unwrap().state, super::tcb::TaskState::Running);
-                assert!(tasks[..6].iter().all(Option::is_some));
-                assert!(tasks[6..].iter().all(Option::is_none));
+                assert!(tasks[..6].iter().all(|task| task.is_some()));
+                assert!(tasks[6..].iter().all(|task| task.is_none()));
             });
         }
         #[cfg(cortexos_case = "boot-rollback")]
@@ -366,13 +366,14 @@ mod task {
                 }
                 let ready = fixture::ready(cs);
                 for priority in 0..MAX_PRIORITY {
-                    assert_eq!(ready.heads[priority], if priority == 7 { Some(1) } else { None });
-                    assert_eq!(ready.tails[priority], if priority == 7 { Some(1) } else { None });
+                    let expected = if priority == 7 { Some(1) } else { None };
+                    assert_eq!(ready.heads[priority].checked_sub(1), expected);
+                    assert_eq!(ready.tails[priority].checked_sub(1), expected);
                     assert_eq!(ready.counts[priority], if priority == 7 { 1 } else { 0 });
                 }
                 let wheel = fixture::wheel(cs);
-                assert!(wheel.heads.iter().all(Option::is_none));
-                assert!(wheel.tails.iter().all(Option::is_none));
+                assert!(wheel.heads.iter().all(|&head| head == 0));
+                assert!(wheel.tails.iter().all(|&tail| tail == 0));
                 assert_eq!(wheel.last_tick, 0);
                 assert!(fixture::samples(cs).iter().all(|s| s.free().is_none()));
             });

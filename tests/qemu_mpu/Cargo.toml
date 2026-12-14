@@ -56,7 +56,7 @@ bench = false
 
 [dependencies]
 cortexos-isolation = { path = "../../crates/cortexos-isolation" }
-cortexos-services = { path = "../../crates/cortexos-services", features = ["uart-fixture", "aux-uart-fixture", "rpc-identity-fixture", "boundary-fault-fixture"] }
+cortexos-services = { path = "../../crates/cortexos-services", features = ["uart-fixture", "aux-uart-fixture", "rpc-identity-fixture", "boundary-fault-fixture", "message-fixture"] }
 cortexos-core = { path = "../../crates/cortexos-core", features = ["qemu-fixture", "boundary-fault-fixture", "uart-fixture"] }
 cortexos-arch-cm = { path = "../../crates/cortexos-arch-cm" }
 cortexos-types = { path = "../../crates/cortexos-types", features = ["aux-uart-fixture", "rpc-identity-fixture"] }
