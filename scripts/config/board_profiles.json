@@ -6,6 +6,7 @@
         "board-f411-nucleo"
       ],
       "feature": "board-f411-nucleo",
+      "cargo_feature": "f411",
       "target": "thumbv7em-none-eabihf",
       "chip": "STM32F411RETx",
       "baud": 115200,
@@ -29,6 +30,7 @@
         "c63a"
       ],
       "feature": "board-f407vet6-c63a",
+      "cargo_feature": "f407",
       "target": "thumbv7em-none-eabihf",
       "chip": "STM32F407VETx",
       "baud": 115200,
@@ -39,9 +41,9 @@
       "soak_pause_ms": 100,
       "soak_stat_every": 5,
       "supports": {
-        "bench": false,
-        "protected_reference": false,
-        "protected_bench": false
+        "bench": true,
+        "protected_reference": true,
+        "protected_bench": true
       }
     }
   ]

@@ -32,7 +32,7 @@ $repoRoot = Split-Path -Parent (Split-Path -Parent $scriptDir)
 
 $memoryPath = Join-Path $repoRoot ("memory/{0}.x" -f $Board)
 $bspModule = $Board -replace '-', '_'
-$bspPath = Join-Path $repoRoot ("src/bsp/{0}.rs" -f $bspModule)
+$bspPath = Join-Path $repoRoot ("crates/cortexos-bsp/src/{0}.rs" -f $bspModule)
 $profilesPath = Join-Path (Join-Path (Split-Path -Parent $scriptDir) 'config') 'board_profiles.json'
 
 function Write-FileSafely {
@@ -253,6 +253,6 @@ if ($RegisterInBoardProfiles) {
 Write-Host ""
 Write-Host "Next steps:"
 Write-Host ("1) Add feature/dependency in Cargo.toml (feature: {0})" -f $Feature)
-Write-Host ("2) Register module in src/bsp/mod.rs (mod {0})" -f $bspModule)
-Write-Host ("3) Implement UART/LED/PWM/watchdog in src/bsp/{0}.rs" -f $bspModule)
+Write-Host ("2) Register module in crates/cortexos-bsp/src/lib.rs (mod {0})" -f $bspModule)
+Write-Host ("3) Implement UART/LED/PWM/watchdog in crates/cortexos-bsp/src/{0}.rs" -f $bspModule)
 Write-Host ("4) Build test: scripts/build/build_board.ps1 -Board {0} -Profile release -Mode app" -f $Board)

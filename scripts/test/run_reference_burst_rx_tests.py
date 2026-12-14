@@ -68,7 +68,7 @@ class Tests(unittest.TestCase):
         self.assert_drift_refused(ROOT/d.FAILED/'load/ordinary/serial.jsonl', 'input hash mismatch')
 
     def test_current_native_source_is_checked_without_historical_alias(self):
-        self.assert_drift_refused(ROOT/'src/task/scheduler.rs', 'input hash mismatch: src/task/scheduler.rs')
+        self.assert_drift_refused(ROOT/'crates/cortexos-core/src/task/scheduler.rs', 'input hash mismatch: crates/cortexos-core/src/task/scheduler.rs')
 
     def test_other_elf_or_incomplete_elf_is_refused(self):
         for raw in (b'', (ROOT/d.BUILD/'CortexOS.elf').read_bytes()[:-1]):

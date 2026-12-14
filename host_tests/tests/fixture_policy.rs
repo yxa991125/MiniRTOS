@@ -1,20 +1,12 @@
 #![allow(dead_code)]
-#[path = "../../src/task/domain.rs"]
-mod domain;
-#[path = "../../src/task/health.rs"]
-mod health;
-#[path = "../../src/task/message.rs"]
-mod message;
-#[path = "../../src/task/rpc.rs"]
-mod rpc;
-#[path = "../../src/task/service_policy.rs"]
-mod service_policy;
-#[path = "../../src/task/syscall_abi.rs"]
-mod syscall_abi;
-#[path = "../../src/task/uart.rs"]
-mod uart;
-#[path = "../../src/task/wait.rs"]
-mod wait;
+use cortexos_types::domain;
+use cortexos_types::health;
+use cortexos_types::message;
+use cortexos_types::rpc;
+use cortexos_types::service_policy;
+use cortexos_types::syscall_abi;
+use cortexos_types::uart;
+use cortexos_types::wait;
 mod kernel {
     pub const MAX_TASKS: usize = 8;
     pub use crate::health::HealthSpec;
@@ -42,10 +34,8 @@ mod normal_rpc_cases;
 mod normal_io_cases;
 #[path = "../../tests/qemu_mpu/src/normal_scalar_cases.rs"]
 mod normal_scalar_cases;
-#[path = "../../src/timer/systick.rs"]
-mod scalar_systick;
-#[path = "../../src/task/user_buffer.rs"]
-mod user_buffer;
+use cortexos_core::timer::systick as scalar_systick;
+use cortexos_types::user_buffer;
 
 const OPS: [Op; 27] = [
     Op::SignalWait,

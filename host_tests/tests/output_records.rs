@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-#[path = "../../src/output.rs"]
+#[path = "../../apps/app-protected-ref/src/output.rs"]
 mod output;
 use core::fmt::{self, Write};
 use output::*;

@@ -12,18 +12,21 @@ mod mixed;
 use contract::{Case, State, PROOF_WORDS, ROUNDS};
 include!(concat!(env!("OUT_DIR"), "/selection.rs"));
 
-#[path = "../../../../src/bsp/mod.rs"] mod bsp;
-#[path = "../../../../src/bsp/f411_interrupt_policy.rs"] mod board_policy;
-#[path = "../../../../src/device/mod.rs"] mod device;
-#[path = "../../../../src/ipc/mod.rs"] mod ipc;
-#[path = "../../../../src/kernel.rs"] mod kernel;
-#[path = "../../../../src/monitor.rs"] mod monitor;
-#[path = "../../../../src/log.rs"] mod log;
-#[path = "../../../../src/mem/mod.rs"] mod mem;
-#[path = "../../../../src/platform/mod.rs"] mod platform;
-#[path = "../../../../src/sync/mod.rs"] mod sync;
-#[path = "../../../../src/task/mod.rs"] mod task;
-#[path = "../../../../src/timer/mod.rs"] mod timer;
+use cortexos_bsp as bsp;
+#[cfg(not(context_native_irq))]
+#[path = "../../../../apps/shared/exti0.rs"]
+mod exti0;
+#[path = "../../../../crates/cortexos-bsp/src/f411_interrupt_policy.rs"] mod board_policy;
+use cortexos_bsp::device;
+use cortexos_core::ipc;
+#[path = "../../../../apps/shared/kernel.rs"] mod kernel;
+#[path = "../../../../apps/shared/monitor.rs"] mod monitor;
+#[path = "../../../../apps/shared/log.rs"] mod log;
+use cortexos_core::mem;
+use cortexos_bsp::platform;
+use cortexos_core::sync;
+#[path = "../../../../apps/shared/task.rs"] mod task;
+use cortexos_core::timer;
 use task::{domain::{Domain, F411_DOMAINS, TaskSpec}, protection as gate, scheduler,
     service_policy::{Handle, MAX_SERVICE_OBJECTS, ObjectKind, Operation, PolicyBuilder}};
 

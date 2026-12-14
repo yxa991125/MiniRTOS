@@ -1,12 +1,10 @@
 #![allow(dead_code)]
 #[path="../../tests/qemu_mpu/src/data_context_case.rs"] mod data_context_case;
 #[path="../../tests/qemu_mpu/src/data_error_case.rs"] mod cases;
-#[path="../../src/task/domain.rs"] mod domain;
-#[path="../../src/task/user_buffer.rs"] mod user_buffer;
-#[path="../../src/task/syscall_abi.rs"] mod syscall_abi;
-#[path="../../src/task/service_policy.rs"] mod service_policy;
-#[path="../../src/task/wait.rs"] mod wait;
-#[path="../../src/task/message.rs"] mod message;
+use cortexos_types::domain;
+use cortexos_types::user_buffer;
+use cortexos_types::syscall_abi;
+use cortexos_types::message;
 use cases::*;
 #[test]
 fn data_error_rows_classify_sizes_precedence_and_actual_wait_outcomes(){

@@ -1,10 +1,9 @@
 #![allow(dead_code)]
-#[path = "../../src/app_protocol.rs"]
+#[path = "../../apps/app-protected-ref/src/app_protocol.rs"]
 mod app_protocol;
-#[path = "../../src/app_state.rs"]
+#[path = "../../apps/app-protected-ref/src/app_state.rs"]
 mod app_state;
-#[path = "../../src/task/domain.rs"]
-mod domain;
+use cortexos_types::domain;
 // Exercise private arena initialization without exporting it from the kernel.
 #[path = "../../crates/cortexos-core/src/task/image.rs"]
 mod image;

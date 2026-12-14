@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$Board,
+    [switch]$F407168MHz,
     [ValidateSet('debug', 'release')]
     [string]$Profile = 'debug',
     [ValidateSet('app', 'bench', 'protected-reference', 'protected-bench', 'reference-fault-probe', 'context-probe', 'startup-probe', 'uart-deadline-probe')]
@@ -22,7 +23,17 @@ $repoRoot = Split-Path -Parent (Split-Path -Parent $scriptDir)
 . (Join-Path (Join-Path (Split-Path -Parent $scriptDir) 'lib') 'firmware_identity.ps1')
 
 $boardConfig = Resolve-BoardConfig -Name $Board
-$features = @($boardConfig.feature)
+$package = @{
+    'app' = 'app-default'
+    'bench' = 'app-bench'
+    'protected-reference' = 'app-protected-ref'
+    'protected-bench' = 'app-protected-bench'
+}[$Mode]
+$features = @($boardConfig.cargo_feature)
+if ($F407168MHz) {
+    if ($boardConfig.cargo_feature -ne 'f407') { throw 'F407168MHz requires F407' }
+    $features += 'f407-168mhz'
+}
 if (($Mode -eq 'context-probe') -ne $PSBoundParameters.ContainsKey('ContextCase')) { throw 'context-probe requires an explicit ContextCase; other modes reject ContextCase' }
 if (($Mode -eq 'startup-probe') -ne $PSBoundParameters.ContainsKey('StartupCase')) { throw 'startup-probe requires an explicit StartupCase; other modes reject StartupCase' }
 if (($Mode -eq 'uart-deadline-probe') -ne $PSBoundParameters.ContainsKey('UartDeadlineCase')) { throw 'uart-deadline-probe requires an explicit UartDeadlineCase; other modes reject UartDeadlineCase' }
@@ -40,22 +51,16 @@ if ($Mode -eq 'reference-fault-probe' -and $FaultCase -in @('table-held','logger
     ($AppActor -ne 'command' -or ($FaultCase -eq 'uart-disabled' -and $WatchdogPolicy -eq 'enabled'))) {
     throw 'Trusted boundary requires command; uart-disabled requires disabled watchdog'
 }
-if ($Mode -eq 'bench') {
-    if (-not [bool]$boardConfig.supports.bench) {
-        throw "board '$($boardConfig.name)' does not support mode 'bench'"
-    }
-    $features += 'bench'
-} elseif ($Mode -in @('protected-reference','protected-bench')) {
+if ($Mode -in @('bench','protected-reference','protected-bench')) {
     $capability = $Mode.Replace('-', '_')
-    if ($boardConfig.name -ne 'f411-nucleo' -or -not [bool]$boardConfig.supports.$capability) {
-        throw "$Mode requires the supported F411 protection platform"
+    if ($boardConfig.supports.$capability -ne $true) {
+        throw "board '$($boardConfig.name)' does not support mode '$Mode'"
     }
-    $features += $(if ($Mode -eq 'protected-bench') { 'mpu-bench' } else { 'mpu-reference' })
 } elseif ($Mode -in @('reference-fault-probe','context-probe','startup-probe','uart-deadline-probe')) {
     if ($boardConfig.name -ne 'f411-nucleo' -or -not [bool]$boardConfig.supports.protected_reference) {
         throw "$Mode requires the supported F411 protection platform"
     }
-    $features += 'mpu-reference'
+    $features = @($boardConfig.feature, 'mpu-reference')
 }
 
 $cargoArgs = @(
@@ -65,6 +70,7 @@ $cargoArgs = @(
     '--no-default-features',
     '--features', ($features -join ',')
 )
+if ($package) { $cargoArgs += @('-p', $package) }
 if ($Profile -eq 'release') {
     $cargoArgs += '--release'
 }
@@ -87,10 +93,8 @@ New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $logPath = Join-Path $outDir 'build.log'
 $metaPath = Join-Path $outDir 'build_meta.json'
 $gitSha = (& git -C $repoRoot rev-parse HEAD).Trim()
-$imagePath = if ($Profile -eq 'release') {
-    Join-Path (Join-Path (Join-Path 'target' $boardConfig.target) 'release') 'CortexOS'
-} else {
-    Join-Path (Join-Path (Join-Path 'target' $boardConfig.target) 'debug') 'CortexOS'
+if ($package) {
+    $imagePath = Join-Path (Join-Path (Join-Path 'target' $boardConfig.target) $Profile) $package
 }
 if ($Mode -eq 'reference-fault-probe') {
     $imagePath = Join-Path (Join-Path (Join-Path 'target/app-isolation-probe' $boardConfig.target) $Profile) 'cortexos-app-isolation-probe'
@@ -144,9 +148,9 @@ $previousContextCase = $env:CORTEXOS_CONTEXT_CASE
 $previousStartupCase = $env:CORTEXOS_STARTUP_CASE
 $previousUartDeadlineCase = $env:CORTEXOS_UART_DEADLINE_CASE
 $mapPath = Join-Path $outDir 'CortexOS.map'
-$inputs = @('Cargo.toml', 'Cargo.lock', 'build.rs', '.cargo/config.toml', 'scripts/config/board_profiles.json', 'scripts/lib/board_profiles.ps1', 'scripts/build/build_board.ps1', 'scripts/lib/firmware_identity.ps1')
+$inputs = @('Cargo.toml', 'Cargo.lock', '.cargo/config.toml', 'scripts/config/board_profiles.json', 'scripts/lib/board_profiles.ps1', 'scripts/build/build_board.ps1', 'scripts/lib/firmware_identity.ps1')
 $inputs += @('scripts/lib/stack_audit.py','scripts/lib/stack_audit_requirements.txt')
-foreach ($dir in @('src', 'crates')) {
+foreach ($dir in @('apps', 'crates')) {
     $inputs += @(Get-ChildItem -LiteralPath (Join-Path $repoRoot $dir) -Recurse -File | ForEach-Object { $_.FullName.Substring($repoRoot.Length + 1) })
 }
 $inputs += @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'memory') -File | ForEach-Object { $_.FullName.Substring($repoRoot.Length + 1) })

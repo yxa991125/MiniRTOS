@@ -96,12 +96,12 @@ class ReferenceRxTests(unittest.TestCase):
 
     def test_current_production_drift_is_rejected_before_observer(self):
         original = Path.read_bytes
-        changed = self.root / "src/bsp/f411_rx_errors.rs"
+        changed = self.root / "crates/cortexos-bsp/src/rx_errors.rs"
         def read(path):
             raw = original(path)
             return raw + b" " if path.resolve() == changed.resolve() else raw
         with patch.object(Path, "read_bytes", read), patch.object(d.common.subprocess, "Popen", side_effect=AssertionError("DEVICE_FORBIDDEN")):
-            with self.assertRaisesRegex(ValueError, "input hash mismatch: src/bsp/f411_rx_errors.rs"):
+            with self.assertRaisesRegex(ValueError, "input hash mismatch: crates/cortexos-bsp/src/rx_errors.rs"):
                 self.prepare()
 
     def test_mutated_spans_rejected_before_any_transport(self):

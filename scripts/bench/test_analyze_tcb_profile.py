@@ -122,10 +122,24 @@ class AnalyzeTcbProfileTest(unittest.TestCase):
         self.assertEqual(classify_symbol("", ".data._ZN17cortexos_services10protection6health4SPEC"), "services-health-diag")
         self.assertEqual(classify_symbol("cortexos_services::protection::channels::rpc::reply"), "services-ipc-wait")
 
+    def test_board_and_application_owners(self) -> None:
+        for path, symbol, bucket in [
+            ("crates/cortexos-bsp/src/uart.rs", "cortexos_bsp::uart::APP_RX_RING", "bsp-platform-drv"),
+            ("apps/app-protected-ref/src/reference_boot.rs", "app_protected_ref::reference_boot::register", "workers-reference"),
+            ("apps/app-default/src/app.rs", "app_default::app::register_default_app", "workers-reference"),
+            ("apps/app-bench/src/bench.rs", "app_bench::bench::task_a", "probes-timing-bench"),
+            ("apps/app-protected-bench/src/protected_bench.rs", "app_protected_bench::protected_bench::register", "probes-timing-bench"),
+            ("apps/shared/context.rs", "app_protected_ref::task::context::SysTick", "core-sched"),
+        ]:
+            self.assertEqual(classify_src_file(path), bucket)
+            self.assertEqual(classify_symbol(symbol), bucket)
+        self.assertEqual(classify_symbol("UART4"), "bsp-platform-drv")
+
     def test_unsafe_and_feature_scanners_on_repo(self) -> None:
         repo = Path(__file__).resolve().parents[2]
-        u = scan_unsafe(repo / "src")
-        sources = list((repo / "src").rglob("*.rs"))
+        u = scan_unsafe(repo)
+        sources = [p for p in (repo / "apps").rglob("*.rs") if p.name != "build.rs"]
+        sources.extend((repo / "crates/cortexos-bsp/src").rglob("*.rs"))
         types = repo / "crates" / "cortexos-types" / "src"
         self.assertIn("#![forbid(unsafe_code)]", (types / "lib.rs").read_text(encoding="utf-8"))
         sources.extend(types.rglob("*.rs"))
@@ -137,22 +151,40 @@ class AnalyzeTcbProfileTest(unittest.TestCase):
         self.assertEqual(u["totals"]["forbid_unsafe_files"], sum(
             "#![forbid(unsafe_code)]" in path.read_text(encoding="utf-8") for path in sources
         ))
-        self.assertEqual(u["totals"]["unsafe_constructs"], 172)
+        self.assertEqual(u["totals"]["unsafe_constructs"], 175)
         self.assertEqual(u["totals"]["asm_files"], 4)
         self.assertEqual(u["totals"]["asm_loc"], 237)
         self.assertEqual(u["by_bucket"]["arch-cm-mpu"]["asm_loc"], 237)
 
-        f = scan_feature_coupling(repo / "Cargo.toml", repo / "src" / "main.rs")
-        self.assertEqual(f["feature_count"], 7)
-        self.assertEqual(f["features"], {
-            "default": ["board-f411-nucleo"],
-            "board-f411-nucleo": ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f411"],
-            "board-f407vet6-c63a": ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f407"],
-            "bench": ["cortexos-core/bench"], "mpu": ["cortexos-arch-cm/mpu", "cortexos-core/mpu", "cortexos-isolation/mpu", "cortexos-services/mpu"],
-            "mpu-reference": ["mpu", "cortexos-core/mpu-reference", "cortexos-types/mpu-reference", "cortexos-arch-cm/mpu-reference", "cortexos-isolation/mpu-reference", "cortexos-services/mpu-reference"],
-            "mpu-bench": ["mpu-reference", "cortexos-types/mpu-bench", "cortexos-arch-cm/mpu-bench", "cortexos-isolation/mpu-bench", "cortexos-services/mpu-bench"],
+        f = scan_feature_coupling(repo / "Cargo.toml")
+        self.assertEqual(len(f["features"]), 10)
+        self.assertEqual(f["feature_count"], 55)
+        self.assertEqual(f["features"]["cortexos-bsp"], {
+            "default": [],
+            "f411": ["stm32f4xx-hal/stm32f411"],
+            "f407": ["stm32f4xx-hal/stm32f407"],
+            "f407-168mhz": ["f407"],
+            "bench": ["cortexos-core/bench"],
+            "mpu": ["cortexos-services/mpu"],
+            "mpu-reference": ["mpu", "cortexos-services/mpu-reference"],
+            "mpu-bench": ["mpu-reference", "cortexos-services/mpu-bench"],
+            "uart-fixture": ["mpu-reference", "cortexos-services/uart-fixture"],
         })
-        self.assertEqual(f["cfg_gated_mod_count"], 16)
+        for app, mode in [("app-default", None), ("app-bench", "bench"),
+                          ("app-protected-ref", "mpu"), ("app-protected-bench", None)]:
+            expected = {"default": ["f411"], "f407-168mhz": ["f407", "cortexos-bsp/f407-168mhz"]}
+            if mode:
+                expected[mode] = ["cortexos-bsp/bench" if mode == "bench" else "cortexos-bsp/mpu-reference"]
+            for board in ("f411", "f407"):
+                deps = [f"cortexos-bsp/{board}"]
+                if mode:
+                    deps.append(mode)
+                if app == "app-protected-bench":
+                    deps.append(f"app-protected-ref/{board}")
+                expected[board] = deps
+            self.assertEqual(f["features"][app], expected)
+        self.assertEqual(f["main_mod_count"], 12)
+        self.assertEqual(f["cfg_gated_mod_count"], 0)
 
 
 if __name__ == "__main__":

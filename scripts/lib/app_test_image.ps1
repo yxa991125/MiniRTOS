@@ -99,7 +99,7 @@ function Open-AppTestImage {
             $selection.Provenance.source_hashes_sha256 = (Get-FileHash -LiteralPath $selection.Sources -Algorithm SHA256).Hash
             $selection.Provenance.profile = $meta.profile
         } elseif ($Image -or $WillFlash) {
-            $path = if ($Image) { $Image } else { Join-Path $RepoRoot ("target/{0}/release/CortexOS" -f $BoardConfig.target) }
+            $path = if ($Image) { $Image } else { Join-Path $RepoRoot ("target/{0}/release/app-default" -f $BoardConfig.target) }
             $selection.Image = Lock-Input $path
         }
         if ($selection.Image) {

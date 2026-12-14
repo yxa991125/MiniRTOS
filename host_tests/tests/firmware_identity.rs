@@ -1,5 +1,4 @@
-#[path = "../../src/firmware_identity.rs"]
-mod id;
+use cortexos_types::firmware_identity as id;
 
 #[test]
 fn modes_are_exclusive_and_protection_does_not_silently_fall_back() {
@@ -43,7 +42,7 @@ fn board_and_probe_variant_combinations_are_explicit() {
         for role in 0..=20 {
             for variant in 0..=70 {
                 let supported = (1..=2).contains(&board)
-                    && (role == 1 || board == 1)
+                    && (matches!(role, 1 | 2 | 11 | 19) || board == 1)
                     && match role {
                         1 | 2 | 11 | 19 => variant == 0,
                         14 => (1..=69).contains(&variant),
@@ -64,4 +63,18 @@ fn protected_modes_retain_distinct_schema_ids() {
     let words: Vec<_> = bytes.chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect();
     assert_eq!(words, [0x43584944, 1, 32, 1, 11, 0, 3, 0]);
     assert_ne!(Some(bytes), id::encode(1, id::PROTECTED_BENCH, 0));
+}
+
+#[test]
+fn c63a_roles_use_board_two_and_never_encode_probes() {
+    for (role, flags) in [(id::TRUSTED_APP, 1), (id::BENCH, 1),
+        (id::PROTECTED_REFERENCE, 3), (id::PROTECTED_BENCH, 7)] {
+        let bytes = id::encode(2, role, 0).unwrap();
+        let words: Vec<_> = bytes.chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect();
+        assert_eq!(words, [0x43584944, 1, 32, 2, role, 0, flags, 0]);
+    }
+    for role in 14..=17 {
+        assert!(id::encode(1, role, 1).is_some());
+        assert!(id::encode(2, role, 1).is_none());
+    }
 }

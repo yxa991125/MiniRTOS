@@ -76,6 +76,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "cortexos-bsp"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "cortexos-arch-cm",
+ "cortexos-core",
+ "cortexos-services",
+ "cortexos-types",
+ "embedded-hal 1.0.0",
+ "fugit",
+ "stm32f4xx-hal",
+]
+
+[[package]]
 name = "cortexos-context-probe"
 version = "0.1.0"
 dependencies = [
@@ -83,14 +98,12 @@ dependencies = [
  "cortex-m",
  "cortex-m-rt",
  "cortexos-arch-cm",
+ "cortexos-bsp",
  "cortexos-core",
  "cortexos-isolation",
  "cortexos-services",
  "cortexos-types",
- "embedded-hal 1.0.0",
- "fugit",
  "panic-halt",
- "stm32f4xx-hal",
 ]
 
 [[package]]

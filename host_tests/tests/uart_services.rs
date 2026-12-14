@@ -1,10 +1,7 @@
 #![allow(dead_code)]
-#[path = "../../src/ipc/ringbuf_core.rs"]
-mod ringbuf_core;
-#[path = "../../src/task/service_policy.rs"]
-mod service_policy;
-#[path = "../../src/task/uart.rs"]
-mod uart;
+use cortexos_types::ringbuf_core;
+use cortexos_types::service_policy;
+use cortexos_types::uart;
 #[path = "../../tests/qemu_mpu/src/uart_deadline_case.rs"]
 mod uart_deadline_case;
 

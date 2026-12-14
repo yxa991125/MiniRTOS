@@ -272,7 +272,7 @@ public sealed class FramingSerialDouble {
     $files=@('scripts/lib/app_framing.ps1','scripts/lib/app_serial.ps1','scripts/lib/app_test_image.ps1',
         'scripts/lib/board_profiles.ps1','scripts/lib/firmware_identity.ps1','scripts/config/board_profiles.json',
         'scripts/build/flash_board.ps1','scripts/test/run_app_smoke.ps1','scripts/test/run_app_framing_tests.ps1',
-        'src/app_protocol.rs','src/rx_worker.rs','src/command_worker.rs')
+        'apps/app-protected-ref/src/app_protocol.rs','apps/app-protected-ref/src/rx_worker.rs','apps/app-protected-ref/src/command_worker.rs')
     $hashes=@(foreach($path in $files){
         $source=Join-Path $root $path;$dest=Join-Path $run ('source/'+$path)
         [void][IO.Directory]::CreateDirectory((Split-Path $dest));Copy-Item -LiteralPath $source -Destination $dest

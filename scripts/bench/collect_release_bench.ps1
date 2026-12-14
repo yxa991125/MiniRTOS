@@ -5,7 +5,7 @@
     [int]$Runs = 10,
     [int]$Speed = 100,
     [string]$Probe,
-    [string]$Binary = "target/thumbv7em-none-eabihf/release/CortexOS",
+    [string]$Binary = "target/thumbv7em-none-eabihf/release/app-bench",
     [string]$OutputRoot = "",
     [int]$ReadTimeoutMs = 120000,
     [int]$ResetDelayMs = 200,

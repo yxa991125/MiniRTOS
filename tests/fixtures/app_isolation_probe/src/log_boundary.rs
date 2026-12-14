@@ -1,5 +1,5 @@
 mod production {
-    include!("../../../../src/log.rs");
+    include!("../../../../apps/shared/log.rs");
     pub(crate) use cortexos_services::log::boundary_logger_held;
 }
 pub use production::*;

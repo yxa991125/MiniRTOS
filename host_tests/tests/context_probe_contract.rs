@@ -45,7 +45,7 @@ fn shared_assembly_offsets_and_register_patterns_are_fixed() {
 
 #[test]
 fn old_firmware_identity_words_are_unchanged_for_every_supported_selection() {
-    #[path = "../../src/firmware_identity.rs"] mod id;
+    use cortexos_types::firmware_identity as id;
     for board in 1..=5 {
         for role in 1..=14 {
             for variant in 0..=69 {

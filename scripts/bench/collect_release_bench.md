@@ -25,7 +25,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build_board.ps
 | `-Runs` | `10` | 连续采集轮数 |
 | `-Speed` | `100` | SWD 速度 |
 | `-Probe` | 空 | 多探针环境下显式指定 `probe-rs --probe` |
-| `-Binary` | `target/thumbv7em-none-eabihf/release/CortexOS` | 固件路径 |
+| `-Binary` | `target/thumbv7em-none-eabihf/release/app-bench` | 固件路径 |
 | `-OutputRoot` | `runs/bench` | 输出目录根路径 |
 | `-ReadTimeoutMs` | `120000` | 单轮读取超时 |
 | `-ResetDelayMs` | `200` | 复位后到开始读串口的等待时间 |

@@ -1,6 +1,5 @@
 #![allow(dead_code)]
-#[path = "../../src/arch/cortex_m/task_frame.rs"]
-mod task_frame;
+use cortexos_types::task_frame;
 use task_frame::{Bounds, Layout};
 
 const LOW: usize = 0x20016020;

@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 use core::{cell::RefCell,ops::{Deref,DerefMut}};
 use cortex_m::interrupt::{Mutex,free};
-#[path="../../../src/task/message.rs"] mod model;
+use cortexos_types::message as model;
 pub use model::*;
 static OBSERVED:Mutex<RefCell<[Option<ChannelStats>;16]>>=Mutex::new(RefCell::new([None;16]));
 #[repr(transparent)]

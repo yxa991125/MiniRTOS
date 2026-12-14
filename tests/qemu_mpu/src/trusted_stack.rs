@@ -14,8 +14,7 @@ impl<const N:usize> OnceStack<N>{
 }
 
 #[cfg(target_arch="arm")]
-#[path="../../../src/arch/cortex_m/msp_state.rs"]
-mod limits;
+use cortexos_types::msp_state as limits;
 #[cfg(target_arch="arm")]
 pub fn boundary()->(u32,bool){
     unsafe extern "C"{static _stack_end:u8;static _stack_start:u8;static __cortexos_msp_paint_cookie:u32;}

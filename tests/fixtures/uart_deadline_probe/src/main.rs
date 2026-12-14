@@ -10,30 +10,25 @@ mod contract;
 mod output;
 use contract::{Case, Kind, WAIT_TICKS, WORDS};
 include!(concat!(env!("OUT_DIR"), "/selection.rs"));
-#[path = "../../../../src/bsp/f411_interrupt_policy.rs"]
+#[path = "../../../../crates/cortexos-bsp/src/f411_interrupt_policy.rs"]
 mod board_policy;
-#[path = "../../../../src/bsp/mod.rs"]
-mod bsp;
-#[path = "../../../../src/device/mod.rs"]
-mod device;
-#[path = "../../../../src/ipc/mod.rs"]
-mod ipc;
-#[path = "../../../../src/kernel.rs"]
+use cortexos_bsp as bsp;
+#[path = "../../../../apps/shared/exti0.rs"]
+mod exti0;
+use cortexos_bsp::device;
+use cortexos_core::ipc;
+#[path = "../../../../apps/shared/kernel.rs"]
 mod kernel;
-#[path = "../../../../src/log.rs"]
+#[path = "../../../../apps/shared/log.rs"]
 mod log;
-#[path = "../../../../src/mem/mod.rs"]
-mod mem;
-#[path = "../../../../src/monitor.rs"]
+use cortexos_core::mem;
+#[path = "../../../../apps/shared/monitor.rs"]
 mod monitor;
-#[path = "../../../../src/platform/mod.rs"]
-mod platform;
-#[path = "../../../../src/sync/mod.rs"]
-mod sync;
-#[path = "../../../../src/task/mod.rs"]
+use cortexos_bsp::platform;
+use cortexos_core::sync;
+#[path = "../../../../apps/shared/task.rs"]
 mod task;
-#[path = "../../../../src/timer/mod.rs"]
-mod timer;
+use cortexos_core::timer;
 use platform::uart::UartRole;
 use task::{
     diagnostics::{TraceEvent, TraceEventKind},
@@ -333,7 +328,7 @@ unsafe extern "C" fn __wrap___cortexos_syscall(sp: *mut u32, exc: u32) {
         assert_eq!(operation, 1);
         irq_mask();
         assert_eq!(
-            platform::uart::kernel::stats(UartRole::AppUart).tx_pending,
+            platform::uart::stats(UartRole::AppUart).tx_pending,
             0
         );
         PREPARED.store(timer::systick::now(), Ordering::Release);
@@ -352,7 +347,7 @@ unsafe extern "C" fn __wrap___cortexos_syscall(sp: *mut u32, exc: u32) {
         && state().hardware_ready.load(Ordering::Acquire) == 2
         && operation == contract::operation(case());
     if target {
-        let stats = platform::uart::kernel::stats(UartRole::AppUart);
+        let stats = platform::uart::stats(UartRole::AppUart);
         assert_eq!(
             (stats.rx_pending, stats.tx_pending),
             (0, if case().tx() { 1024 } else { 0 })
@@ -412,9 +407,6 @@ fn trace(event: TraceEvent) {
         );
     }
 }
-mod reference_fixture {
-    pub fn probe_fast_irq_in_svc() {}
-}
 mod uart_fixture {
     pub fn on_tick(now: u32) {
         use super::*;
@@ -456,7 +448,7 @@ fn finish() -> ! {
     kernel::uart_irq(UartRole::AppUart);
     assert_eq!(before, gate::probe_wait_snapshot());
     let (stats, pending) = before;
-    let io = platform::uart::kernel::stats(UartRole::AppUart);
+    let io = platform::uart::stats(UartRole::AppUart);
     assert_eq!(
         (
             stats.started,

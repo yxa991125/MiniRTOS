@@ -14,9 +14,9 @@ mod normal_rpc_model;
 mod trusted_stack;
 mod health_io;
 mod uart_io;
-#[path="../../../src/ipc/ringbuf_core.rs"] mod ringbuf_core;
-#[path="../../../src/monitor.rs"] mod monitor;
-#[path="../../../src/platform/diagnostics.rs"] mod diagnostics_backend;
+use cortexos_types::ringbuf_core;
+#[path="../../../apps/shared/monitor.rs"] mod monitor;
+#[path="diagnostics.rs"] mod diagnostics_backend;
 mod backend;
 mod platform {
     pub(crate) use crate::backend::Platform;
@@ -26,29 +26,29 @@ mod platform {
 mod kernel{pub use crate::task::protection::*;}
 mod uart_fixture{pub fn on_tick(now:u32){crate::data_context_fixture::on_tick(now)}}
 mod task{
-    #[path = "../../../../src/task/critical.rs"] pub(crate) mod critical;
-    #[path="../../../../src/task/domain.rs"] pub mod domain;
-    #[path="../../../../src/task/diagnostics.rs"] pub mod diagnostics;
-    #[path="../../../../src/task/tcb.rs"] pub mod tcb;
-    #[path="../../../../src/task/image.rs"] pub mod image;
+    pub(crate) use cortexos_arch_cm::critical;
+    pub use cortexos_types::domain;
+    pub use cortexos_types::diagnostics;
+    pub use cortexos_core::task::tcb;
+    pub use cortexos_core::task::image;
     pub mod scheduler{
         pub use cortexos_core::scheduler::*;
         use cortexos_arch_cm::critical::free;
         pub fn data_saved_sp(pid:usize)->usize{free(|cs|fixture::tasks(cs)[pid].as_ref().unwrap().sp as usize)}
     }
-    #[path="../../../../src/task/health.rs"] pub mod health;
-    #[path="../../../../src/task/stack_sample.rs"] pub mod stack_sample;
+    pub use cortexos_types::health;
+    pub use cortexos_types::stack_sample;
     pub mod message{pub use crate::data_message_model::*;}
     pub mod rpc{pub use crate::normal_rpc_model::*;}
-    #[path="../../../../src/task/uart.rs"] pub mod uart;
-    #[path="../../../../src/task/wait.rs"] pub mod wait;
-    #[path="../../../../src/task/syscall_abi.rs"] pub mod syscall_abi;
-    #[path="../../../../src/task/service_policy.rs"] pub mod service_policy;
-    #[path="../../../../src/task/user_buffer.rs"] pub mod user_buffer;
-    #[path="../../../../src/task/fault.rs"] pub mod fault;
-    #[path="../../../../src/task/fault_text.rs"] pub mod fault_text;
+    pub use cortexos_types::uart;
+    pub use cortexos_types::wait;
+    pub use cortexos_types::syscall_abi;
+    pub use cortexos_types::service_policy;
+    pub use cortexos_types::user_buffer;
+    pub use cortexos_isolation::fault;
+    pub use cortexos_types::fault_text;
     mod protection_impl{
-        include!("../../../src/task/protection.rs");
+        include!("../../../apps/shared/protection.rs");
         use cortexos_services::protection::fixture as channels;
         use cortexos_arch_cm::critical::free;
         use cortexos_isolation::gate::{WAITS, COPIES};
@@ -64,11 +64,11 @@ mod task{
         pub unsafe fn dispatch<B: cortexos_services::protection::PlatformBackend>(sp:*mut u32,exc:u32){let observed=crate::data_context_fixture::before(sp,exc);
             unsafe{super::protection_impl::dispatch::<B>(sp,exc)};crate::data_context_fixture::after(observed,sp);}
     }
-    pub mod context{include!("../../../src/task/context.rs");}
+    pub mod context{include!("../../../apps/shared/context.rs");}
 }
 mod timer{
-    pub mod systick{include!("../../../src/timer/systick.rs");}
-    pub mod soft_timer{include!("../../../src/timer/soft_timer.rs");}
+    pub mod systick{pub use cortexos_core::timer::systick::*;}
+    pub mod soft_timer{pub use cortexos_core::timer::soft_timer::*;}
 }
 mod log{
     use super::*;

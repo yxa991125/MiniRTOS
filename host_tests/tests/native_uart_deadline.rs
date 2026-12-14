@@ -1,17 +1,9 @@
-#[path = "../../src/task/domain.rs"]
-mod domain;
 #[path = "../../tests/fixtures/uart_deadline_probe/src/output.rs"]
 mod output;
 #[path = "../../tests/fixtures/uart_deadline_probe/src/contract.rs"]
 mod plan;
-#[path = "../../src/task/service_policy.rs"]
-mod service_policy;
-#[path = "../../src/task/stack_sample.rs"]
-mod stack_sample;
-#[path = "../../src/task/syscall_abi.rs"]
-mod syscall_abi;
-#[path = "../../src/task/wait.rs"]
-mod wait;
+use cortexos_types::stack_sample;
+use cortexos_types::syscall_abi;
 
 #[test]
 fn cached_diagnostics_have_no_watermark_until_boot_priming_completes() {

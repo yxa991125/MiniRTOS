@@ -68,4 +68,4 @@ cortex-m-semihosting = "0.5"
 cc = "=1.2.49"
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("bench", "board-f411-nucleo", "mpu-bench"))'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("bench", "mpu-bench"))'] }

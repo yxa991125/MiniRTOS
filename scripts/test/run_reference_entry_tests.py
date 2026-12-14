@@ -197,8 +197,8 @@ class Tests(unittest.TestCase):
                 entry.validate_plan(plan)
                 self.assertEqual(len(plan['entries']), 4)
                 self.assertEqual([r['state_bytes'] for r in plan['entries']], list(entry.SIZES))
-                self.assertEqual({n for n in plan['inputs'] if n.startswith('src/')},
-                                 {p.relative_to(ROOT).as_posix() for p in (ROOT/'src').rglob('*') if p.is_file()})
+                self.assertEqual({n for n in plan['inputs'] if n.startswith(('apps/', 'crates/'))},
+                                 {p.relative_to(ROOT).as_posix() for directory in ('apps', 'crates') for p in (ROOT/directory).rglob('*') if p.is_file()})
                 self.assertFalse(plan['complete_goal'])
 
     def test_real_tcl_success_both_profiles_and_hex_fpb(self):
@@ -356,7 +356,7 @@ class Tests(unittest.TestCase):
             with self.subTest(manifest=name), self.assertRaises(ValueError):
                 entry.prepare(meta_path, mirror)
         manifest_path.write_text(json.dumps(original_manifest), encoding='utf-8')
-        source = mirror/'src/reference_app.rs'
+        source = mirror/'apps/app-protected-ref/src/reference_app.rs'
         source.write_bytes(source.read_bytes()+b'\n')
         with self.assertRaisesRegex(ValueError, 'input changed'):
             entry.prepare(meta_path, mirror)

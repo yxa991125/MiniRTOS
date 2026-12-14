@@ -1,10 +1,7 @@
-#[path = "../../src/task/domain.rs"]
-mod domain;
-#[path = "../../src/task/fault.rs"]
-mod fault;
-#[path = "../../src/task/fault_text.rs"]
-mod fault_text;
-#[path = "../../src/bsp/f411_fault_uart.rs"]
+use cortexos_types::domain;
+use cortexos_isolation::fault;
+use cortexos_types::fault_text;
+#[path = "../../crates/cortexos-bsp/src/fault_uart.rs"]
 mod uart;
 
 use domain::{Domain, Region, TaskPrivilege};

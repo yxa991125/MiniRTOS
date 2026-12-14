@@ -1,29 +1,20 @@
 //! Real four-image assembly with pure planning and a recording commit double.
 #![allow(dead_code)]
-#[path = "../../src/app_protocol.rs"]
+#[path = "../../apps/app-protected-ref/src/app_protocol.rs"]
 mod app_protocol;
-#[path = "../../src/app_state.rs"]
+#[path = "../../apps/app-protected-ref/src/app_state.rs"]
 mod app_state;
-#[path = "../../src/task/domain.rs"]
-mod domain;
-#[path = "../../src/task/health.rs"]
-mod health;
-#[path = "../../src/task/image.rs"]
-mod image;
-#[path = "../../src/task/message.rs"]
-mod message;
-#[path = "../../src/reference_app_config.rs"]
+use cortexos_types::domain;
+use cortexos_types::health;
+use cortexos_core::task::image;
+use cortexos_types::message;
+#[path = "../../apps/app-protected-ref/src/reference_app_config.rs"]
 mod reference_app_config;
-#[path = "../../src/reference_boot.rs"]
+#[path = "../../apps/app-protected-ref/src/reference_boot.rs"]
 mod reference_boot;
-#[path = "../../src/task/rpc.rs"]
-mod rpc;
-#[path = "../../src/task/service_policy.rs"]
-mod service_policy;
-#[path = "../../src/task/uart.rs"]
-mod uart;
-#[path = "../../src/task/wait.rs"]
-mod wait;
+use cortexos_types::rpc;
+use cortexos_types::service_policy;
+use cortexos_types::uart;
 
 use domain::Region;
 use std::cell::RefCell;

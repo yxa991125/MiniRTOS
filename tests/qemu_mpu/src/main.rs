@@ -4,15 +4,14 @@
 use cortex_m_rt::entry;
 use cortex_m_semihosting::{debug, hprintln};
 
-#[path = "../../../src/app_protocol.rs"]
+#[path = "../../../apps/app-protected-ref/src/app_protocol.rs"]
 mod app_protocol;
-#[path = "../../../src/app_state.rs"]
+#[path = "../../../apps/app-protected-ref/src/app_state.rs"]
 mod app_state;
 mod peer_state;
-#[path = "../../../src/output.rs"]
+#[path = "../../../apps/app-protected-ref/src/output.rs"]
 mod output;
-#[path = "../../../src/ipc/ringbuf_core.rs"]
-mod ringbuf_core;
+use cortexos_types::ringbuf_core;
 mod uart_fixture;
 #[cfg(cortexos_rpc_identity_fixture)]
 mod rpc_identity_fixture;
@@ -72,7 +71,7 @@ mod irq_fixture;
 mod fault_fixture;
 #[cfg(cortexos_case = "fault-matrix")]
 mod production_log {
-    include!("../../../src/log.rs");
+    include!("../../../apps/shared/log.rs");
     pub fn assert_fault_logger_held() {assert!(cortexos_services::log::boundary_logger_held());}
 }
 #[cfg(cortexos_case = "fault-matrix")]
@@ -86,7 +85,7 @@ mod slow_tx_program;
 #[cfg(cortexos_case = "protected-startup")]
 mod slow_tx_fixture;
 #[cfg(cortexos_case = "protected-startup")]
-#[path = "../../../src/protected_startup.rs"]
+#[path = "../../../apps/app-protected-ref/src/protected_startup.rs"]
 mod protected_startup;
 #[cfg(cortexos_case = "protected-startup")]
 mod bsp {
@@ -102,15 +101,15 @@ mod fp_fixture;
 mod output_fixture;
 #[cfg(cortexos_case = "health")]
 mod health_fixture;
-#[path = "../../../src/rx_stats.rs"]
+#[path = "../../../apps/app-protected-ref/src/rx_stats.rs"]
 mod rx_stats;
 #[cfg(cortexos_case = "rx-stats")]
 mod rx_stats_fixture;
-#[path = "../../../src/health_worker.rs"]
+#[path = "../../../apps/app-protected-ref/src/health_worker.rs"]
 mod health_worker;
 #[cfg(cortexos_case = "health-worker")]
 mod health_worker_fixture;
-#[path = "../../../src/tx_worker.rs"]
+#[path = "../../../apps/app-protected-ref/src/tx_worker.rs"]
 mod tx_worker;
 #[cfg(all(cortexos_case = "tx-worker",not(feature="output-pressure")))]
 mod tx_worker_fixture;
@@ -119,13 +118,13 @@ mod output_pressure_case;
 #[cfg(feature="output-pressure")]
 #[path="output_pressure_fixture.rs"]
 mod tx_worker_fixture;
-#[path = "../../../src/rx_worker.rs"]
+#[path = "../../../apps/app-protected-ref/src/rx_worker.rs"]
 mod rx_worker;
 #[cfg(cortexos_rx_worker_fixture)]
 mod rx_worker_fixture;
-#[path = "../../../src/command_worker.rs"]
+#[path = "../../../apps/app-protected-ref/src/command_worker.rs"]
 mod command_worker;
-#[path = "../../../src/command_output.rs"]
+#[path = "../../../apps/app-protected-ref/src/command_output.rs"]
 mod command_output;
 #[cfg(cortexos_command_worker_fixture)]
 mod command_worker_fixture;
@@ -138,15 +137,15 @@ mod fixture_policy;
 #[cfg(cortexos_command_worker_fixture)]
 use fixture_policy as reference_app_config;
 #[cfg(cortexos_command_worker_fixture)]
-#[path = "../../../src/reference_app.rs"]
+#[path = "../../../apps/app-protected-ref/src/reference_app.rs"]
 mod reference_app;
 #[cfg(cortexos_command_worker_fixture)]
 mod fixture_boot;
 #[cfg(cortexos_case = "protected-startup")]
 use fixture_boot as reference_boot;
-#[path = "../../../src/monitor.rs"]
+#[path = "../../../apps/shared/monitor.rs"]
 mod monitor;
-#[path = "../../../src/platform/diagnostics.rs"]
+#[path = "diagnostics.rs"]
 pub(crate) mod diagnostics_backend;
 pub(crate) mod health_io;
 pub(crate) mod uart_io;
@@ -233,43 +232,33 @@ mod platform {
 }
 
 mod task {
-    #[path = "../../../../src/task/critical.rs"] pub(crate) mod critical;
-    #[path = "../../../../src/task/fault.rs"]
-    pub mod fault;
-    #[path = "../../../../src/task/fault_text.rs"]
-    pub mod fault_text;
-    #[path = "../../../../src/task/stack_sample.rs"]
-    pub mod stack_sample;
-    #[path = "../../../../src/task/health.rs"]
-    pub mod health;
+    pub(crate) use cortexos_arch_cm::critical;
+    pub use cortexos_isolation::fault;
+    pub use cortexos_types::fault_text;
+    pub use cortexos_types::stack_sample;
+    pub use cortexos_types::health;
     pub mod image {
         pub use cortexos_core::task::image::*;
         #[cfg(any(cortexos_case = "boot-pending", cortexos_case = "protected-startup"))]
         include!("boot_binding_image.rs");
     }
-    #[path = "../../../../src/task/message.rs"]
-    pub mod message;
+    pub use cortexos_types::message;
     #[cfg(not(cortexos_rpc_identity_fixture))]
-    #[path = "../../../../src/task/rpc.rs"]
-    pub mod rpc;
+    pub use cortexos_types::rpc;
     #[cfg(cortexos_rpc_identity_fixture)]
     pub mod rpc { pub use crate::rpc_identity_model::*; }
-    #[path = "../../../../src/task/syscall_abi.rs"]
-    pub mod syscall_abi;
-    #[path = "../../../../src/task/uart.rs"]
-    pub mod uart;
-    #[path = "../../../../src/task/user_buffer.rs"]
-    pub mod user_buffer;
-    #[path = "../../../../src/task/wait.rs"]
-    pub mod wait;
+    pub use cortexos_types::syscall_abi;
+    pub use cortexos_types::uart;
+    pub use cortexos_types::user_buffer;
+    pub use cortexos_types::wait;
     pub mod domain {
-        include!("../../../src/task/domain.rs");
+        pub use cortexos_types::domain::*;
     }
     pub mod tcb {
-        include!("../../../src/task/tcb.rs");
+        pub use cortexos_core::task::tcb::*;
     }
     pub mod diagnostics {
-        include!("../../../src/task/diagnostics.rs");
+        pub use cortexos_types::diagnostics::*;
     }
     pub mod scheduler {
         pub use cortexos_core::scheduler::*;
@@ -390,11 +379,11 @@ mod task {
     }
     #[cfg(not(any(cortexos_rpc_identity_fixture,feature="output-pressure",cortexos_case = "protected-startup",cortexos_rpc_deadline_fixture,cortexos_case = "rpc-accept",cortexos_case = "rpc-submit",cortexos_case="uart-wrap",cortexos_case="queue-wrap",cortexos_case="wait-wrap",cortexos_probe_frame_fixture)))]
     pub mod protection {
-        include!("../../../src/task/protection.rs");
+        include!("../../../apps/shared/protection.rs");
     }
     #[cfg(any(cortexos_rpc_identity_fixture,feature="output-pressure",cortexos_case = "protected-startup",cortexos_rpc_deadline_fixture,cortexos_case = "rpc-accept",cortexos_case = "rpc-submit",cortexos_case="uart-wrap",cortexos_case="queue-wrap",cortexos_case="wait-wrap",cortexos_probe_frame_fixture))]
     mod protection_impl {
-        include!("../../../src/task/protection.rs");
+        include!("../../../apps/shared/protection.rs");
         use cortexos_services::protection::fixture as channels;
         use cortexos_arch_cm::critical::free;
         use cortexos_isolation::gate::{WAITS, COPIES};
@@ -524,8 +513,7 @@ mod task {
         #[cfg(cortexos_case="wait-wrap")]
         pub fn on_tick(now:u32){if !crate::wait_wrap_fixture::defer_tick(now){super::protection_impl::on_tick(now);}}
     }
-    #[path = "../../../../src/task/service_policy.rs"]
-    pub mod service_policy;
+    pub use cortexos_types::service_policy;
     pub mod probe {
         #[cfg(feature = "mpu-probe")]
         include!("probe.rs");
@@ -533,7 +521,7 @@ mod task {
         pub const CASE: &str = env!("CORTEXOS_MPU_CASE");
     }
     pub mod context {
-        include!("../../../src/task/context.rs");
+        include!("../../../apps/shared/context.rs");
     }
 }
 mod timer {
@@ -553,7 +541,7 @@ mod timer {
         pub fn seed_count() -> u32 { SEEDS.load(Ordering::Relaxed) }
     }
     pub mod soft_timer {
-        include!("../../../src/timer/soft_timer.rs");
+        pub use cortexos_core::timer::soft_timer::*;
     }
 }
 

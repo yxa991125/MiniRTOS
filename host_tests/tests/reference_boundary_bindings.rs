@@ -1,32 +1,50 @@
 #[test]
 fn boundary_modules_bind_production_implementations_without_a_second_kernel() {
-    let original=include_str!("../../src/task/mod.rs");
+    let original=include_str!("../../apps/shared/task.rs");
     let overlay=include_str!("../../tests/fixtures/app_isolation_probe/src/task_boundary.rs");
-    for line in original.lines().map(str::trim).filter_map(|line|line.strip_prefix("pub mod ")) {
-        let name=line.strip_suffix(';').expect("single-line task module declaration");
-        let binding = format!("#[path = \"../../../../src/task/{name}.rs\"] pub mod {name};");
-        assert_eq!(overlay.matches(&binding).count(), 1, "expected one production {name}");
+    for name in ["context", "protection"] {
+        let direct = format!("#[path = \"{name}.rs\"]\npub mod {name};");
+        let binding = format!("#[path = \"../../../../apps/shared/{name}.rs\"] pub mod {name};");
+        assert_eq!(original.matches(&direct).count(), 1);
+        assert_eq!(overlay.matches(&binding).count(), 1);
     }
-    assert!(overlay.contains("src/task/critical.rs"));
     let sync=include_str!("../../tests/fixtures/app_isolation_probe/src/sync_boundary.rs");
-    for name in ["event","semaphore","mutex"] {assert!(sync.contains(&format!("src/sync/{name}.rs")));}
-    assert_eq!(include_str!("../../src/task/scheduler.rs").trim(), "pub use cortexos_core::task::scheduler::*;");
-    assert_eq!(include_str!("../../src/sync/mutex.rs").trim(), "pub use cortexos_core::sync::mutex::*;");
+    for name in ["event", "semaphore", "mutex"] {
+        assert_eq!(sync.matches(&format!("pub use cortexos_core::sync::{name};")).count(), 1);
+    }
+    assert_eq!(sync.lines().count(), 3);
+    assert!(original.contains("pub use cortexos_core::task::{scheduler, tcb};"));
+    for binding in ["cortexos_core::task::scheduler", "cortexos_core::task::image",
+        "cortexos_core::task::tcb", "cortexos_arch_cm::critical", "cortexos_isolation::fault"] {
+        assert_eq!(overlay.matches(&format!("use {binding};")).count(), 1);
+    }
+    for name in ["diagnostics", "domain", "fault_text", "health", "stack_sample", "message",
+                 "rpc", "service_policy", "syscall_abi", "user_buffer", "uart", "wait"] {
+        assert_eq!(overlay.matches(&format!("pub use cortexos_types::{name};")).count(), 1);
+    }
+    assert_eq!(overlay.lines().count(), 19);
     assert!(!overlay.contains("include!(") && !sync.contains("include!("));
     let wrapper = include_str!("../../tests/fixtures/app_isolation_probe/src/trusted_boundary.rs");
     assert!(wrapper.contains("scheduler::boundary_table_fault(||"));
     assert!(wrapper.contains("held_then_fault(crate::task::scheduler::boundary_table_held())"));
     assert_eq!(wrapper.matches("scheduler::boundary_table_held()").count(), 2);
-    assert!(include_str!("../../src/main.rs").contains("assert!(!cortexos_core::FIXTURES_ENABLED"));
+    for main in [
+        include_str!("../../apps/app-protected-ref/src/main.rs"),
+        include_str!("../../apps/app-protected-bench/src/main.rs"),
+        include_str!("../../apps/app-bench/src/main.rs"),
+        include_str!("../../apps/app-default/src/main.rs"),
+    ] {
+        for layer in ["core", "isolation", "services"] {
+            assert!(main.contains(&format!("assert!(!cortexos_{layer}::FIXTURES_ENABLED")));
+        }
+    }
     assert!(!cortexos_core::FIXTURES_ENABLED);
-    assert!(include_str!("../../src/main.rs").contains("assert!(!cortexos_isolation::FIXTURES_ENABLED"));
-    assert!(include_str!("../../src/main.rs").contains("assert!(!cortexos_services::FIXTURES_ENABLED"));
     assert!(!cortexos_isolation::FIXTURES_ENABLED);
     assert!(!cortexos_services::FIXTURES_ENABLED);
-    assert!(include_str!("../../src/task/fault.rs").contains("pub use cortexos_isolation::fault::*;"));
-    assert!(include_str!("../../src/log.rs").contains("log::fault_write_record::<Platform>"));
+    assert!(original.contains("pub use cortexos_isolation::fault;"));
+    assert!(include_str!("../../apps/shared/log.rs").contains("log::fault_write_record::<Platform>"));
     let log=include_str!("../../tests/fixtures/app_isolation_probe/src/log_boundary.rs");
-    assert_eq!(log.matches("include!(\"../../../../src/log.rs\")").count(),1);
+    assert_eq!(log.matches("include!(\"../../../../apps/shared/log.rs\")").count(),1);
     assert_eq!(log.matches("use cortexos_services::log::boundary_logger_held;").count(), 1);
     assert!(!log.contains("LOG_LOCK"));
     assert!(log.find("record_published(record)").unwrap()<log.find("production::fault_write_record(record,privilege)").unwrap());
@@ -50,8 +68,7 @@ fn privileged_test_bindings_require_the_dedicated_build_cfg_and_wrap() {
     assert!(wrapper.find("IndependentWatchdog {return;}").unwrap()<wrapper.find("APP_BOUNDARY_STATE[0].store").unwrap());
 }
 #[allow(dead_code)]
-#[path = "../../src/arch/cortex_m/startup_config.rs"]
-mod startup_config;
+use cortexos_types::startup_config;
 
 
 #[test]

@@ -1,6 +1,5 @@
 use crate::ringbuf_core::{ByteSink, RingBuf};
-#[path = "../../../src/ipc/rx_stream.rs"]
-mod rx_stream;
+use cortexos_types::rx_stream;
 use rx_stream::{Read, RxStream};
 use core::cell::RefCell;
 use cortex_m::interrupt::{Mutex, free};

@@ -1,8 +1,7 @@
 use std::{env, fs, path::PathBuf};
 #[path = "src/contract.rs"]
 mod contract;
-#[path = "../../../src/firmware_identity.rs"]
-mod identity;
+use cortexos_types::firmware_identity as identity;
 fn main() {
     assert!(env::var_os("CARGO_FEATURE_BOARD_F411_NUCLEO").is_some());
     assert!(env::var_os("CARGO_FEATURE_MPU_REFERENCE").is_some());
@@ -52,7 +51,7 @@ fn main() {
     for name in [
         "src/contract.rs",
         "../../qemu_mpu/src/uart_deadline_case.rs",
-        "../../../src/firmware_identity.rs",
+        "../../../crates/cortexos-types/src/firmware_identity.rs",
         "../../../memory/f411-protected.x",
         "../../../memory/firmware_identity.x",
     ] {

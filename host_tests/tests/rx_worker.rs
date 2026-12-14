@@ -1,25 +1,17 @@
 #![allow(dead_code)]
-#[path = "../../src/app_protocol.rs"]
+#[path = "../../apps/app-protected-ref/src/app_protocol.rs"]
 mod app_protocol;
-#[path = "../../src/app_state.rs"]
+#[path = "../../apps/app-protected-ref/src/app_state.rs"]
 mod app_state;
-#[path = "../../src/task/domain.rs"]
-mod domain;
-#[path = "../../src/rx_stats.rs"]
+#[path = "../../apps/app-protected-ref/src/rx_stats.rs"]
 mod rx_stats;
-#[path = "../../src/task/service_policy.rs"]
-mod service_policy;
-#[path = "../../src/task/syscall_abi.rs"]
-mod syscall_abi;
-#[path = "../../src/task/wait.rs"]
-mod wait;
+use cortexos_types::syscall_abi;
 mod kernel {
     pub use crate::syscall_abi::{Error as ServiceError, ErrorCode as ServiceErrorCode};
 }
-#[path = "../../src/rx_worker.rs"]
+#[path = "../../apps/app-protected-ref/src/rx_worker.rs"]
 mod rx_worker;
-#[path = "../../src/ipc/rx_stream.rs"]
-mod rx_stream;
+use cortexos_types::rx_stream;
 use app_protocol::{BorrowedLineEvent, LineAssembler, LineAssemblerEvent};
 use app_state::RxPrivate;
 use kernel::{ServiceError, ServiceErrorCode as E};

@@ -1,8 +1,5 @@
 #![allow(dead_code)]
-#[path = "../../src/task/domain.rs"]
-mod domain;
-#[path = "../../src/task/wait.rs"]
-mod wait;
+use cortexos_types::wait;
 
 use wait::{CompleteError, Outcome, Wait, WaitError, WaitKey, WaitKind, WaitTable};
 

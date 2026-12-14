@@ -16,40 +16,42 @@ pub const ROLE_COUNT: usize = 4;
 #[unsafe(link_section = ".cortexos.identity")]
 static CORTEXOS_FIRMWARE_IDENTITY: [u8; 32] = *include_bytes!(concat!(env!("OUT_DIR"), "/firmware_identity.bin"));
 
-#[path = "../../../../src/app_protocol.rs"] mod app_protocol;
-#[path = "../../../../src/app_state.rs"] mod app_state;
-#[path = "../../../../src/output.rs"] mod output;
-#[path = "../../../../src/rx_stats.rs"] mod rx_stats;
-#[path = "../../../../src/health_worker.rs"] mod health_worker;
-#[path = "../../../../src/tx_worker.rs"] mod tx_worker;
-#[path = "../../../../src/rx_worker.rs"] mod rx_worker;
-#[path = "../../../../src/command_worker.rs"] mod command_worker;
-#[path = "../../../../src/command_output.rs"] mod command_output;
-#[path = "../../../../src/reference_app_config.rs"] mod reference_app_config;
-#[path = "../../../../src/reference_app.rs"] mod reference_app;
-#[path = "../../../../src/protected_startup.rs"] mod protected_startup;
-#[path = "../../../../src/bsp/mod.rs"] mod bsp;
-#[path = "../../../../src/device/mod.rs"] mod device;
-#[path = "../../../../src/ipc/mod.rs"] mod ipc;
-#[path = "../../../../src/kernel.rs"] mod kernel;
-#[path = "../../../../src/monitor.rs"] mod monitor;
+#[path = "../../../../apps/app-protected-ref/src/app_protocol.rs"] mod app_protocol;
+#[path = "../../../../apps/app-protected-ref/src/app_state.rs"] mod app_state;
+#[path = "../../../../apps/app-protected-ref/src/output.rs"] mod output;
+#[path = "../../../../apps/app-protected-ref/src/rx_stats.rs"] mod rx_stats;
+#[path = "../../../../apps/app-protected-ref/src/health_worker.rs"] mod health_worker;
+#[path = "../../../../apps/app-protected-ref/src/tx_worker.rs"] mod tx_worker;
+#[path = "../../../../apps/app-protected-ref/src/rx_worker.rs"] mod rx_worker;
+#[path = "../../../../apps/app-protected-ref/src/command_worker.rs"] mod command_worker;
+#[path = "../../../../apps/app-protected-ref/src/command_output.rs"] mod command_output;
+#[path = "../../../../apps/app-protected-ref/src/reference_app_config.rs"] mod reference_app_config;
+#[path = "../../../../apps/app-protected-ref/src/reference_app.rs"] mod reference_app;
+#[path = "../../../../apps/app-protected-ref/src/protected_startup.rs"] mod protected_startup;
+use cortexos_bsp as bsp;
+#[path = "../../../../apps/shared/exti0.rs"]
+mod exti0;
+use cortexos_bsp::device;
+use cortexos_core::ipc;
+#[path = "../../../../apps/shared/kernel.rs"] mod kernel;
+#[path = "../../../../apps/shared/monitor.rs"] mod monitor;
 #[cfg(not(cortexos_reference_kernel_boundary))]
-#[path = "../../../../src/log.rs"] mod log;
+#[path = "../../../../apps/shared/log.rs"] mod log;
 #[cfg(cortexos_reference_kernel_boundary)]
 mod log { include!("log_boundary.rs"); }
-#[path = "../../../../src/mem/mod.rs"] mod mem;
-#[path = "../../../../src/platform/mod.rs"] mod platform;
+use cortexos_core::mem;
+use cortexos_bsp::platform;
 #[cfg(not(cortexos_reference_kernel_boundary))]
-#[path = "../../../../src/sync/mod.rs"] mod sync;
+use cortexos_core::sync;
 #[cfg(cortexos_reference_kernel_boundary)]
 #[path = "sync_boundary.rs"] mod sync;
 #[cfg(not(cortexos_reference_kernel_boundary))]
-#[path = "../../../../src/task/mod.rs"] mod task;
+#[path = "../../../../apps/shared/task.rs"] mod task;
 #[cfg(cortexos_reference_kernel_boundary)]
 #[path = "task_boundary.rs"] mod task;
 #[cfg(cortexos_reference_kernel_boundary)]
 mod trusted_boundary;
-#[path = "../../../../src/timer/mod.rs"] mod timer;
+use cortexos_core::timer;
 
 mod reference_boot {
     use crate::{app_state::*, kernel, reference_app, reference_app_config::*, stimulus, ProbeSpec, VARIANT};

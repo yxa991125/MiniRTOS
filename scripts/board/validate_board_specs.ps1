@@ -26,10 +26,10 @@ if ([string]::IsNullOrWhiteSpace($MemoryDir)) {
     $MemoryDir = Join-Path $repoRoot 'memory'
 }
 if ([string]::IsNullOrWhiteSpace($CargoToml)) {
-    $CargoToml = Join-Path $repoRoot 'Cargo.toml'
+    $CargoToml = Join-Path $repoRoot 'crates/cortexos-bsp/Cargo.toml'
 }
 if ([string]::IsNullOrWhiteSpace($BspRouter)) {
-    $BspRouter = Join-Path $repoRoot 'src/bsp/mod.rs'
+    $BspRouter = Join-Path $repoRoot 'crates/cortexos-bsp/src/lib.rs'
 }
 if ([string]::IsNullOrWhiteSpace($ReportDir)) {
     $ReportDir = Join-Path $repoRoot 'runs/board_onboarding'
@@ -431,17 +431,18 @@ function Validate-Board {
         }
     }
 
+    if ($null -ne $profile) { $feature = [string]$profile.cargo_feature }
     if (-not (Test-CargoFeature -CargoText $CargoText -Feature $feature)) {
         Add-Issue -Board $name -Severity ERROR -Message "Cargo.toml is missing feature '$feature'"
     }
 
     if ($BspRouterText -notmatch [regex]::Escape($feature)) {
-        Add-Issue -Board $name -Severity ERROR -Message "src/bsp/mod.rs does not mention feature '$feature'"
+        Add-Issue -Board $name -Severity ERROR -Message "crates/cortexos-bsp/src/lib.rs does not mention feature '$feature'"
     }
 
-    $bspPath = Join-Path (Join-Path $repoRoot 'src/bsp') ($bspModule + '.rs')
+    $bspPath = Join-Path (Join-Path $repoRoot 'crates/cortexos-bsp/src') ($bspModule + '.rs')
     if (-not (Test-Path -LiteralPath $bspPath)) {
-        Add-Issue -Board $name -Severity ERROR -Message "BSP module file is missing: src/bsp/$bspModule.rs"
+        Add-Issue -Board $name -Severity ERROR -Message "BSP module file is missing: crates/cortexos-bsp/src/$bspModule.rs"
     }
 
     $memoryPath = Join-Path $MemoryDir ($name + '.x')

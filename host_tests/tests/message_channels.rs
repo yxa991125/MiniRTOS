@@ -1,6 +1,5 @@
 #![allow(dead_code)]
-#[path = "../../src/task/message.rs"]
-mod message;
+use cortexos_types::message;
 use message::{ChannelSpec as Spec, MessageBank, MessageError as Error, Received};
 
 #[test]

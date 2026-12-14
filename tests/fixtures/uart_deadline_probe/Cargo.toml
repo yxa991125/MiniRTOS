@@ -7,9 +7,9 @@ edition = "2024"
 
 [features]
 default = []
-board-f411-nucleo = ["stm32f4xx-hal/stm32f411"]
+board-f411-nucleo = ["cortexos-bsp/f411"]
 mpu = ["cortexos-arch-cm/mpu", "cortexos-core/mpu", "cortexos-isolation/mpu", "cortexos-services/mpu"]
-mpu-reference = ["mpu", "cortexos-core/mpu-reference", "cortexos-types/mpu-reference", "cortexos-arch-cm/mpu-reference", "cortexos-isolation/mpu-reference", "cortexos-services/mpu-reference"]
+mpu-reference = ["cortexos-bsp/mpu-reference", "mpu", "cortexos-core/mpu-reference", "cortexos-types/mpu-reference", "cortexos-arch-cm/mpu-reference", "cortexos-isolation/mpu-reference", "cortexos-services/mpu-reference"]
 
 [dependencies]
 cortexos-isolation = { path = "../../../crates/cortexos-isolation" }
@@ -19,9 +19,7 @@ cortexos-arch-cm = { path = "../../../crates/cortexos-arch-cm" }
 cortexos-types = { path = "../../../crates/cortexos-types" }
 cortex-m = { version = "=0.7.7", features = ["critical-section-single-core"] }
 cortex-m-rt = "=0.7.5"
-fugit = "0.3"
-embedded-hal = "1.0.0"
-stm32f4xx-hal = "=0.23.0"
+cortexos-bsp = { path = "../../../crates/cortexos-bsp", default-features = false, features = ["uart-fixture"] }
 
 [build-dependencies]
 cortexos-types = { path = "../../../crates/cortexos-types" }

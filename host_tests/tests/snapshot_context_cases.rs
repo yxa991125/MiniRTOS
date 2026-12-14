@@ -1,10 +1,8 @@
 #![allow(dead_code)]
 #[path="../../tests/qemu_mpu/src/snapshot_context_case.rs"] mod cases;
-#[path="../../src/task/domain.rs"] mod domain;
-#[path="../../src/task/user_buffer.rs"] mod user_buffer;
-#[path="../../src/task/syscall_abi.rs"] mod syscall_abi;
-#[path="../../src/task/service_policy.rs"] mod service_policy;
-#[path="../../src/task/wait.rs"] mod wait;
+use cortexos_types::domain;
+use cortexos_types::user_buffer;
+use cortexos_types::syscall_abi;
 use cases::*;
 
 #[test]

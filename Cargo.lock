@@ -3,20 +3,63 @@
 version = 4
 
 [[package]]
-name = "CortexOS"
+name = "app-bench"
 version = "0.1.0"
 dependencies = [
  "cortex-m",
  "cortex-m-rt",
  "cortexos-arch-cm",
+ "cortexos-bsp",
  "cortexos-core",
  "cortexos-isolation",
  "cortexos-services",
  "cortexos-types",
- "embedded-hal 1.0.0",
- "fugit",
  "panic-halt",
- "stm32f4xx-hal",
+]
+
+[[package]]
+name = "app-default"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "cortexos-arch-cm",
+ "cortexos-bsp",
+ "cortexos-core",
+ "cortexos-isolation",
+ "cortexos-services",
+ "cortexos-types",
+ "panic-halt",
+]
+
+[[package]]
+name = "app-protected-bench"
+version = "0.1.0"
+dependencies = [
+ "app-protected-ref",
+ "cortex-m",
+ "cortex-m-rt",
+ "cortexos-bsp",
+ "cortexos-core",
+ "cortexos-isolation",
+ "cortexos-services",
+ "cortexos-types",
+ "panic-halt",
+]
+
+[[package]]
+name = "app-protected-ref"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "cortexos-arch-cm",
+ "cortexos-bsp",
+ "cortexos-core",
+ "cortexos-isolation",
+ "cortexos-services",
+ "cortexos-types",
+ "panic-halt",
 ]
 
 [[package]]
@@ -90,6 +133,21 @@ dependencies = [
  "cc",
  "cortex-m",
  "cortexos-types",
+]
+
+[[package]]
+name = "cortexos-bsp"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "cortexos-arch-cm",
+ "cortexos-core",
+ "cortexos-services",
+ "cortexos-types",
+ "embedded-hal 1.0.0",
+ "fugit",
+ "stm32f4xx-hal",
 ]
 
 [[package]]

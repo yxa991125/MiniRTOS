@@ -1,4 +1,4 @@
-#[path="../../src/output.rs"]
+#[path="../../apps/app-protected-ref/src/output.rs"]
 mod output;
 #[path="../../tests/qemu_mpu/src/output_pressure_case.rs"]
 mod plan;

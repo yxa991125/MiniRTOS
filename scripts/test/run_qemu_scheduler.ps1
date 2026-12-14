@@ -94,7 +94,7 @@ try {
     $elf = Join-Path $targetDir "$($metadata.target)/$($metadata.profile)/cortexos-qemu-scheduler"
     $metadata.firmware_sha256 = (Get-FileHash -LiteralPath $elf -Algorithm SHA256).Hash
     $metadata.sources = @(
-        "src/task/context.rs",
+        "apps/shared/context.rs",
         "crates/cortexos-core/Cargo.toml", "crates/cortexos-types/Cargo.toml",
         "crates/cortexos-isolation/Cargo.toml", "crates/cortexos-services/Cargo.toml",
         "crates/cortexos-isolation/src/lib.rs", "crates/cortexos-services/src/lib.rs",
@@ -113,8 +113,6 @@ try {
         "crates/cortexos-types/src/task_frame.rs",
         "crates/cortexos-core/src/sync/mod.rs", "crates/cortexos-core/src/sync/semaphore.rs",
         "crates/cortexos-core/src/sync/mutex.rs", "crates/cortexos-core/src/sync/event.rs",
-        "src/arch/cortex_m/startup.rs", "src/arch/cortex_m/startup_config.rs",
-        "src/arch/cortex_m/task_frame.rs",
         "tests/qemu_scheduler/src/main.rs", "tests/qemu_scheduler/src/validation.rs",
         "tests/qemu_scheduler/src/trusted_sync.rs",
         "tests/qemu_scheduler/Cargo.toml", "tests/qemu_scheduler/Cargo.lock",

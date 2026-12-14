@@ -4,11 +4,10 @@ extern crate self as cortex_m;
 
 use std::cell::RefCell;
 
-#[path = "../../src/arch/cortex_m/startup_config.rs"]
-mod startup_config;
-#[path = "../../src/bsp/f411_interrupt_policy.rs"]
+use cortexos_types::startup_config;
+#[path = "../../crates/cortexos-bsp/src/f411_interrupt_policy.rs"]
 mod board_policy;
-#[path = "../../src/protected_startup.rs"]
+#[path = "../../apps/app-protected-ref/src/protected_startup.rs"]
 mod protected_startup;
 
 #[derive(Default)]

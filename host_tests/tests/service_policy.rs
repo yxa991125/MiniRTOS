@@ -1,6 +1,5 @@
 #![allow(dead_code)]
-#[path = "../../src/task/service_policy.rs"]
-mod service_policy;
+use cortexos_types::service_policy;
 
 use service_policy::{
     Handle, ObjectKind as Kind, Operation as Op, PolicyBuilder, PolicyError as Error,

@@ -268,11 +268,11 @@ def audit(data, variant):
 
 
 def expected_sources(root):
-    names = {'Cargo.toml','Cargo.lock','build.rs','.cargo/config.toml','scripts/config/board_profiles.json',
+    names = {'Cargo.toml','Cargo.lock','.cargo/config.toml','scripts/config/board_profiles.json',
              'scripts/lib/board_profiles.ps1','scripts/build/build_board.ps1',
              'scripts/lib/stack_audit.py','scripts/lib/stack_audit_requirements.txt','scripts/lib/firmware_identity.ps1',
              'tests/qemu_mpu/src/fp_fixture.S','tests/qemu_mpu/src/irq_fixture.S','tests/qemu_mpu/src/irq_case.rs'}
-    for directory in ('src','crates','tests/fixtures/context_probe'):
+    for directory in ('apps','crates','tests/fixtures/context_probe'):
         names.update(p.relative_to(root).as_posix() for p in (root/directory).rglob('*') if p.is_file())
     names.update(p.relative_to(root).as_posix() for p in (root/'memory').iterdir() if p.is_file())
     return names

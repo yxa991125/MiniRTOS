@@ -1,0 +1,28 @@
+[package]
+name = "app-bench"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = ["f411"]
+f411 = ["cortexos-bsp/f411", "bench"]
+f407 = ["cortexos-bsp/f407", "bench"]
+f407-168mhz = ["f407", "cortexos-bsp/f407-168mhz"]
+bench = ["cortexos-bsp/bench"]
+
+[dependencies]
+cortexos-bsp.workspace = true
+cortexos-types.workspace = true
+cortexos-arch-cm.workspace = true
+cortexos-core.workspace = true
+cortexos-isolation.workspace = true
+cortexos-services.workspace = true
+cortex-m.workspace = true
+cortex-m-rt.workspace = true
+panic-halt.workspace = true
+
+[build-dependencies]
+cortexos-types.workspace = true
+
+[lints]
+workspace = true

@@ -47,13 +47,13 @@ class ReferenceTests(unittest.TestCase):
 
     def test_production_source_drift_rejected_without_launching_device_tool(self):
         original = Path.read_bytes
-        changed = (self.root / "src/command_worker.rs").resolve()
+        changed = (self.root / "apps/app-protected-ref/src/command_worker.rs").resolve()
         def read(path):
             raw = original(path)
             return raw + b"\0" if path.resolve() == changed else raw
         with patch.object(Path, "read_bytes", read), \
                 patch.object(d.common.subprocess, "Popen", side_effect=AssertionError("DEVICE_FORBIDDEN")):
-            with self.assertRaisesRegex(ValueError, "input hash mismatch: src/command_worker.rs"):
+            with self.assertRaisesRegex(ValueError, "input hash mismatch: apps/app-protected-ref/src/command_worker.rs"):
                 d.prepare(self.meta, self.evidence)
 
     def test_diagnostic_stage_failure_stops_without_flash_reset_or_retry(self):

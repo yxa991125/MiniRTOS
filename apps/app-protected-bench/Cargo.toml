@@ -1,0 +1,26 @@
+[package]
+name = "app-protected-bench"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = ["f411"]
+f411 = ["cortexos-bsp/f411", "app-protected-ref/f411"]
+f407 = ["cortexos-bsp/f407", "app-protected-ref/f407"]
+f407-168mhz = ["f407", "cortexos-bsp/f407-168mhz"]
+
+[dependencies]
+app-protected-ref = { path = "../app-protected-ref", default-features = false }
+cortexos-bsp = { workspace = true, features = ["mpu-bench"] }
+cortexos-core.workspace = true
+cortexos-isolation.workspace = true
+cortexos-services.workspace = true
+cortex-m.workspace = true
+cortex-m-rt.workspace = true
+panic-halt.workspace = true
+
+[build-dependencies]
+cortexos-types.workspace = true
+
+[lints]
+workspace = true

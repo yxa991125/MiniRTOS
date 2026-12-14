@@ -4,7 +4,7 @@ use core::{arch::naked_asm, sync::atomic::{AtomicU32, Ordering}};
 use cortex_m_semihosting::hprintln;
 #[path = "fault_case.rs"]
 mod cases;
-#[path = "../../../src/bsp/f411_fault_uart.rs"]
+#[path = "../../../crates/cortexos-bsp/src/fault_uart.rs"]
 mod fault_uart;
 use cases::Case;
 #[path = "pendsv_boundary_fixture.rs"]
@@ -192,7 +192,7 @@ pub fn write_bytes(bytes:&[u8],remaining:&mut u32)->bool {
     if selected()==Case::UartDisabled {
         // Actual QEMU registers, no HAL or fabricated ready bit.
         assert_eq!(unsafe {(0x40023840 as *const u32).read_volatile()}&(1<<17),0);
-        return fault_uart::write(bytes,remaining);
+        return fault_uart::write_with(&mut fault_uart::Port::<0x4000_4400, {1 << 17}>, bytes, remaining);
     }
     struct Port {busy:bool,reads:u32,writes:u32}
     impl fault_uart::Registers for Port {

@@ -1,10 +1,7 @@
 #![allow(dead_code)]
-#[path = "../../src/task/message.rs"]
-mod message;
-#[path = "../../src/task/rpc.rs"]
-mod rpc;
-#[path = "../../src/task/service_policy.rs"]
-mod service_policy;
+use cortexos_types::message;
+use cortexos_types::rpc;
+use cortexos_types::service_policy;
 #[path = "../../tests/qemu_mpu/src/rpc_deadline_case.rs"]
 mod rpc_deadline_case;
 #[test]

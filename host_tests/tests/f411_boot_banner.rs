@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-#[path = "../../src/bsp/f411_boot_banner.rs"]
+#[path = "../../crates/cortexos-bsp/src/f411_boot_banner.rs"]
 mod banner;
 use banner::{MAX_BYTES, MAX_RESET_BYTES, RECORD_BOUNDARY, Snapshot, render};
 

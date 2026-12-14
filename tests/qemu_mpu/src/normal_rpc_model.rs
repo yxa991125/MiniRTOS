@@ -2,8 +2,7 @@
 #![forbid(unsafe_code)]
 use core::{cell::RefCell,ops::Deref};
 use cortex_m::interrupt::{free,Mutex};
-#[path="../../../src/task/rpc.rs"]
-mod model;
+use cortexos_types::rpc as model;
 pub use model::*;
 struct Observed{current:[Option<Call>;8],saved:[Option<Call>;8],configured:bool}
 static OBSERVED:Mutex<RefCell<Observed>>=Mutex::new(RefCell::new(Observed{current:[None;8],saved:[None;8],configured:false}));

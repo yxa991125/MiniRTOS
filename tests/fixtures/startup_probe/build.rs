@@ -1,5 +1,5 @@
 use std::{env,fs,path::PathBuf};
-#[path="../../../src/firmware_identity.rs"] mod identity;
+use cortexos_types::firmware_identity as identity;
 #[path="src/contract.rs"] mod contract;
 fn main() {
     assert!(env::var_os("CARGO_FEATURE_BOARD_F411_NUCLEO").is_some());
@@ -18,6 +18,6 @@ fn main() {
     for key in ["CORTEXOS_STARTUP_CASE","CORTEXOS_MAP_PATH"] {println!("cargo:rerun-if-env-changed={key}");}
     for cfg in ["cortexos_uart_fixture","cortexos_mpu_probe","context_native_irq"] {
         println!("cargo:rustc-check-cfg=cfg({cfg})");}
-    for path in ["src/contract.rs","../../../src/firmware_identity.rs","../../../memory/f411-protected.x",
+    for path in ["src/contract.rs","../../../crates/cortexos-types/src/firmware_identity.rs","../../../memory/f411-protected.x",
                  "../../../memory/firmware_identity.x"] {println!("cargo:rerun-if-changed={path}");}
 }

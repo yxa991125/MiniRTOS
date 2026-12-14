@@ -74,7 +74,7 @@ class Tests(unittest.TestCase):
         self.assertFalse(plan['flashed'])
         self.assertEqual(plan['serial_hard_seconds'], 90)
         self.assertIn((BUILD / 'CortexOS.map').relative_to(ROOT).as_posix(), plan['inputs'])
-        self.assertTrue(set(plan['inputs']).issuperset({'src/task/scheduler.rs', 'scripts/test/run_mpu_hil.ps1'}))
+        self.assertTrue(set(plan['inputs']).issuperset({'crates/cortexos-core/src/task/scheduler.rs', 'scripts/test/run_mpu_hil.ps1'}))
         (RUN / 'actual-plan.json').write_text(json.dumps(plan, indent=2), encoding='utf-8')
 
     def test_invalid_case_fails_before_reading_receipt(self):

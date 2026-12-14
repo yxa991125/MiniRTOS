@@ -1,8 +1,6 @@
 #![allow(dead_code)]
-#[path = "../../src/task/health.rs"]
-mod health;
-#[path = "../../src/task/service_policy.rs"]
-mod service_policy;
+use cortexos_types::health;
+use cortexos_types::service_policy;
 use health::*;
 use service_policy::{ObjectKind, Operation, Policy, PolicyBuilder};
 fn policy(extra_feed: bool) -> Policy<4, 8> {

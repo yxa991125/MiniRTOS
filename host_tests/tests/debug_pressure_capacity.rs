@@ -1,25 +1,16 @@
 #![allow(dead_code)]
 
-#[path = "../../src/ipc/rx_stream.rs"]
-mod rx_stream;
-#[path = "../../src/ipc/rx_spsc.rs"]
-mod rx_spsc;
-#[path = "../../src/app_protocol.rs"]
+use cortexos_types::rx_stream;
+use cortexos_types::rx_spsc;
+#[path = "../../apps/app-protected-ref/src/app_protocol.rs"]
 mod app_protocol;
-#[path = "../../src/app_state.rs"]
+#[path = "../../apps/app-protected-ref/src/app_state.rs"]
 mod app_state;
-#[path = "../../src/task/domain.rs"]
-mod domain;
-#[path = "../../src/task/service_policy.rs"]
-mod service_policy;
-#[path = "../../src/task/wait.rs"]
-mod wait;
-#[path = "../../src/task/syscall_abi.rs"]
-mod syscall_abi;
+use cortexos_types::syscall_abi;
 mod kernel {
     pub use crate::syscall_abi::{Error as ServiceError, ErrorCode as ServiceErrorCode};
 }
-#[path = "../../src/rx_worker.rs"]
+#[path = "../../apps/app-protected-ref/src/rx_worker.rs"]
 mod rx_worker;
 
 use rx_spsc::RxSpsc;

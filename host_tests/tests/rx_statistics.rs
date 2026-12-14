@@ -1,9 +1,9 @@
 #![allow(dead_code)]
-#[path = "../../src/app_protocol.rs"]
+#[path = "../../apps/app-protected-ref/src/app_protocol.rs"]
 mod app_protocol;
-#[path = "../../src/app_state.rs"]
+#[path = "../../apps/app-protected-ref/src/app_state.rs"]
 mod app_state;
-#[path = "../../src/rx_stats.rs"]
+#[path = "../../apps/app-protected-ref/src/rx_stats.rs"]
 mod rx_stats;
 
 use app_state::RxPrivate;

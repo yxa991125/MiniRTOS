@@ -1,5 +1,4 @@
-#[path = "../../src/arch/cortex_m/msp_state.rs"]
-mod model;
+use cortexos_types::msp_state as model;
 use model::{Error, Layout, STACK_BYTES};
 
 #[test]

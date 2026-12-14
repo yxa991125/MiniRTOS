@@ -1,8 +1,6 @@
 #![allow(dead_code)]
-#[path = "../../src/task/domain.rs"]
-mod domain;
-#[path = "../../src/arch/cortex_m/mpu_region.rs"]
-mod mpu_region;
+use cortexos_types::domain;
+use cortexos_types::mpu_region;
 use domain::{Domain, Region, reached};
 
 fn fixture() -> Domain {

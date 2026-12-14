@@ -1,32 +1,23 @@
 #![allow(dead_code)]
-#[path = "../../src/app_protocol.rs"]
+#[path = "../../apps/app-protected-ref/src/app_protocol.rs"]
 mod app_protocol;
-#[path = "../../src/app_state.rs"]
+#[path = "../../apps/app-protected-ref/src/app_state.rs"]
 mod app_state;
-#[path = "../../src/task/domain.rs"]
-mod domain;
-#[path = "../../src/task/health.rs"]
-mod health;
-#[path = "../../src/output.rs"]
+use cortexos_types::health;
+#[path = "../../apps/app-protected-ref/src/output.rs"]
 mod output;
-#[path = "../../src/rx_stats.rs"]
+#[path = "../../apps/app-protected-ref/src/rx_stats.rs"]
 mod rx_stats;
-#[path = "../../src/task/service_policy.rs"]
-mod service_policy;
-#[path = "../../src/task/syscall_abi.rs"]
-mod syscall_abi;
-#[path = "../../src/task/uart.rs"]
-mod uart;
-#[path = "../../src/task/wait.rs"]
-mod wait;
+use cortexos_types::syscall_abi;
+use cortexos_types::uart;
 mod kernel {
     pub use crate::health::{HealthSnapshot, TaskInfo};
     pub use crate::syscall_abi::{Error as ServiceError, ErrorCode as ServiceErrorCode};
     pub use crate::uart::UartSnapshot;
 }
-#[path = "../../src/command_output.rs"]
+#[path = "../../apps/app-protected-ref/src/command_output.rs"]
 mod command_output;
-#[path = "../../src/command_worker.rs"]
+#[path = "../../apps/app-protected-ref/src/command_worker.rs"]
 mod command_worker;
 use app_protocol::LedCommand;
 use app_state::CommandPrivate;

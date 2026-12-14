@@ -1,5 +1,4 @@
-#[path = "../../src/arch/cortex_m/startup_config.rs"]
-mod startup_config;
+use cortexos_types::startup_config;
 use startup_config::{ClockStart as Clock, IrqPriority, Snapshot, StartError as Error, TickConfig, validate, validate_configuration, validate_irqs};
 
 #[test]
@@ -30,11 +29,30 @@ fn svc_metadata_view_never_assumes_the_legacy_primask_policy() {
     }
     assert!(!startup_config::svc_has_kernel_exclusion(3,u32::MAX,0,16,16));
 }
-mod kernel {
-    pub use super::startup_config::{InterruptPolicy, IrqPriority};
-}
-#[path = "../../src/bsp/f411_interrupt_policy.rs"]
+#[path = "../../crates/cortexos-bsp/src/f411_interrupt_policy.rs"]
 mod f411_interrupt_policy;
+#[path = "../../crates/cortexos-bsp/src/f407_interrupt_policy.rs"]
+mod f407_interrupt_policy;
+
+#[test]
+fn c63a_policy_requires_uart4_and_deferred_exti0_only() {
+    let policy = f407_interrupt_policy::POLICY;
+    assert_eq!(policy.implemented_bits, 4);
+    assert_eq!(policy.irqs, &[
+        IrqPriority { number: 52, priority: 0 },
+        IrqPriority { number: 6, priority: 0x20 },
+    ]);
+    assert_eq!(policy.validate(96, interrupt_state()), Ok(()));
+    for (bank, mask) in [(0, 1 << 6), (1, 1 << 20), (2, 0)] {
+        assert_eq!(policy.validate_bank(96, bank, mask, 0), Ok(()));
+        for bit in 0..32 {
+            assert_eq!(policy.validate_bank(96, bank, mask ^ (1 << bit), 0),
+                Err(Error::InvalidInterruptState));
+            assert_eq!(policy.validate_bank(96, bank, mask, 1 << bit),
+                Err(Error::InvalidInterruptState));
+        }
+    }
+}
 
 const EXPECTED_SVC_PRIORITY: u8 = if cfg!(feature = "mpu-reference") { 0x10 } else { 0 };
 

@@ -1,26 +1,16 @@
 #![allow(dead_code)]
-#[path = "../../src/app_protocol.rs"]
+#[path = "../../apps/app-protected-ref/src/app_protocol.rs"]
 mod app_protocol;
-#[path = "../../src/app_state.rs"]
+#[path = "../../apps/app-protected-ref/src/app_state.rs"]
 mod app_state;
-#[path = "../../src/task/domain.rs"]
-mod domain;
-#[path = "../../src/task/health.rs"]
-mod health;
-#[path = "../../src/output.rs"]
+use cortexos_types::health;
+#[path = "../../apps/app-protected-ref/src/output.rs"]
 mod output;
-#[path = "../../src/rx_stats.rs"]
+#[path = "../../apps/app-protected-ref/src/rx_stats.rs"]
 mod rx_stats;
-#[path = "../../src/task/service_policy.rs"]
-mod service_policy;
-#[path = "../../src/task/stack_sample.rs"]
-mod stack_sample;
-#[path = "../../src/task/syscall_abi.rs"]
-mod syscall_abi;
-#[path = "../../src/task/uart.rs"]
-mod uart;
-#[path = "../../src/task/wait.rs"]
-mod wait;
+use cortexos_types::stack_sample;
+use cortexos_types::syscall_abi;
+use cortexos_types::uart;
 mod kernel {
     pub use crate::health::{HealthSnapshot, TaskInfo};
     pub use crate::stack_sample::Status as StackSample;
@@ -28,10 +18,9 @@ mod kernel {
     pub use crate::uart::UartSnapshot;
     pub const TICK_HZ: u32 = 1000;
 }
-#[path = "../../src/health_worker.rs"]
+#[path = "../../apps/app-protected-ref/src/health_worker.rs"]
 mod health_worker;
-#[path = "../../src/ipc/ringbuf_core.rs"]
-mod ringbuf_core;
+use cortexos_types::ringbuf_core;
 
 use app_state::HealthPrivate;
 use health_worker::{Error, Io, RxError, cycle};

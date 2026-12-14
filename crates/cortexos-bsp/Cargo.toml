@@ -1,0 +1,26 @@
+[package]
+name = "cortexos-bsp"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = []
+f411 = ["stm32f4xx-hal/stm32f411"]
+f407 = ["stm32f4xx-hal/stm32f407"]
+f407-168mhz = ["f407"]
+mpu = ["cortexos-services/mpu"]
+mpu-reference = ["mpu", "cortexos-services/mpu-reference"]
+mpu-bench = ["mpu-reference", "cortexos-services/mpu-bench"]
+bench = ["cortexos-core/bench"]
+uart-fixture = ["mpu-reference", "cortexos-services/uart-fixture"]
+
+[target.'cfg(target_arch = "arm")'.dependencies]
+cortexos-types.workspace = true
+cortexos-arch-cm.workspace = true
+cortexos-core.workspace = true
+cortexos-services.workspace = true
+cortex-m.workspace = true
+cortex-m-rt.workspace = true
+stm32f4xx-hal = { version = "0.23.0", optional = true }
+fugit = "0.3"
+embedded-hal = "1.0.0"

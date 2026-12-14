@@ -3,7 +3,7 @@ use crate::{kernel, task::{context::startup, diagnostics::{ResetReason, TraceEve
     domain::F411_DOMAINS, protection as gate, scheduler}, uart_io::UartRole};
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use cortex_m_semihosting::hprintln;
-#[path = "../../../src/bsp/f411_boot_banner.rs"]
+#[path = "../../../crates/cortexos-bsp/src/f411_boot_banner.rs"]
 mod boot_banner;
 #[path = "startup_case.rs"]
 mod startup_case;

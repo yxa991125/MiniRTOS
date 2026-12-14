@@ -1,6 +1,5 @@
 use std::{env, fs, path::PathBuf};
-#[path = "../../../src/firmware_identity.rs"]
-mod identity;
+use cortexos_types::firmware_identity as identity;
 #[path = "src/contract.rs"]
 mod contract;
 
@@ -39,7 +38,7 @@ fn main() {
             .file("src/access.S")
             .compile("app_isolation_asm");
     }
-    for path in ["../../../src/firmware_identity.rs", "../../../memory/f411-protected.x", "../../../memory/firmware_identity.x", "src/access.S"] {
+    for path in ["../../../crates/cortexos-types/src/firmware_identity.rs", "../../../memory/f411-protected.x", "../../../memory/firmware_identity.x", "src/access.S"] {
         println!("cargo:rerun-if-changed={path}");
     }
 }

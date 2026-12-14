@@ -1,7 +1,7 @@
 //! Use the production adapter over the QEMU device modules.
-#[path = "../../../src/platform/backend.rs"]
+#[path = "../../../crates/cortexos-bsp/src/platform/backend.rs"]
 mod devices;
-pub use devices::Platform;
+pub use devices::BoardPlatform as Platform;
 
 impl cortexos_types::backend::ConsoleBackend for Platform {
     fn boot_write_bytes(bytes: &[u8]) {

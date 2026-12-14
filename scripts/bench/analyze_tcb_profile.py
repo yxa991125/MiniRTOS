@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -80,6 +81,10 @@ def classify_symbol(symbol: str, in_desc: str = "", out_sec: str = "") -> str:
         return "arch-cm-mpu"
     if out_sec == ".cortexos.identity":
         return "isolation-svc"
+    # Look at the symbol before the containing LTO object (often the app).
+    owner = symbol or in_desc
+    if "cortexos_bsp" in owner or owner in {"UART4", "USART2", "EXTI0", "TIM2", "TIM3"}:
+        return "bsp-platform-drv"
     if match := SERVICE_MODULE.search(text):
         return service_bucket(match[1])
     if "cortexos_isolation" in text:
@@ -104,6 +109,12 @@ def classify_symbol(symbol: str, in_desc: str = "", out_sec: str = "") -> str:
         )
     ):
         return "cnc-legacy-residue"
+    if "app_protected_bench" in owner or "app_bench" in owner:
+        return "probes-timing-bench"
+    if "app_protected_ref" in owner or "app_default" in owner:
+        if re.search(r"(?:_ref|_default)(?:::|\.\.|\d+)(?:kernel|task)", owner):
+            return "core-sched"
+        return "workers-reference"
     if any(
         k in text
         for k in (
@@ -449,74 +460,25 @@ def classify_src_file(rel_posix: str) -> str:
         return core_bucket(Path(module).stem)
     if rel_posix.startswith(TYPES_SRC + "/"):
         return types_bucket(Path(rel_posix).stem)
-    if any(
-        k in rel_posix
-        for k in (
-            "timing",
-            "probe",
-            "queue_cost",
-            "rx_latency",
-            "svc_stage",
-            "src/bench.rs",
-            "src/protected_bench.rs",
-            "src/bsp/f411_lse",
-        )
-    ):
-        return "probes-timing-bench"
-    if rel_posix.startswith(("src/arch/", ARCH_CRATE + "/")):
+    if rel_posix.startswith(ARCH_CRATE + "/"):
         return "arch-cm-mpu"
-    if rel_posix.startswith(("src/bsp/", "src/platform/", "src/device/", "src/driver/")):
+    if rel_posix.startswith("crates/cortexos-bsp/"):
         return "bsp-platform-drv"
-    if rel_posix.startswith(("src/cnc_", "src/sender_worker", "src/protected_app", "src/protected_boot")):
-        return "cnc-legacy-residue"
-    if rel_posix.startswith(("src/reference_", "src/protected_startup", "src/command_", "src/rx_", "src/tx_", "src/health_worker", "src/output", "src/app")):
+    if rel_posix.startswith(("apps/app-bench/", "apps/app-protected-bench/")):
+        return "probes-timing-bench"
+    if rel_posix.startswith(("apps/app-protected-ref/", "apps/app-default/")):
         return "workers-reference"
-    if rel_posix in (
-        "src/task/domain.rs",
-        "src/task/image.rs",
-        "src/task/protection.rs",
-        "src/task/syscall_abi.rs",
-        "src/task/user_buffer.rs",
-        "src/task/service_policy.rs",
-        "src/task/fault.rs",
-        "src/task/fault_text.rs",
-        "src/firmware_identity.rs",
-    ):
-        return "isolation-svc"
-    if rel_posix in (
-        "src/task/wait.rs",
-        "src/task/message.rs",
-        "src/task/channel.rs",
-        "src/task/rpc.rs",
-        "src/task/rpc_runtime.rs",
-        "src/task/uart.rs",
-        "src/task/uart_runtime.rs",
-        "src/log.rs",
-    ) or rel_posix.startswith("src/ipc/"):
-        return "services-ipc-wait"
-    if rel_posix in (
-        "src/task/health.rs",
-        "src/task/health_runtime.rs",
-        "src/task/stack_sample.rs",
-        "src/task/diagnostics.rs",
-        "src/monitor.rs",
-    ):
-        return "services-health-diag"
-    if rel_posix in (
-        "src/task/scheduler.rs",
-        "src/task/tcb.rs",
-        "src/task/context.rs",
-        "src/task/critical.rs",
-        "src/task/mod.rs",
-        "src/kernel.rs",
-    ) or rel_posix.startswith(("src/timer/", "src/sync/", "src/mem/")):
-        return "core-sched"
+    if rel_posix.startswith("apps/shared/"):
+        return {"log": "services-ipc-wait", "monitor": "services-health-diag",
+                "protection": "isolation-svc", "exti0": "bsp-platform-drv"}.get(
+                    Path(rel_posix).stem, "core-sched")
     return "other"
 
 
 def scan_unsafe(src_dir: Path) -> dict[str, Any]:
-    if not src_dir.is_dir():
-        raise ValueError(f"Source directory not found: {src_dir}")
+    crates, apps = src_dir / "crates", src_dir / "apps"
+    if not crates.is_dir() or not apps.is_dir():
+        raise ValueError(f"Missing workspace crates or apps under {src_dir}")
 
     per_bucket: dict[str, dict[str, int]] = {
         b: {"rs_files": 0, "asm_files": 0, "rs_loc": 0, "asm_loc": 0, "forbid_unsafe": 0, "unsafe_total": 0}
@@ -525,14 +487,13 @@ def scan_unsafe(src_dir: Path) -> dict[str, Any]:
     file_rows: list[dict[str, Any]] = []
 
     # Count firmware sources, not host-side build scripts.
-    crates = src_dir.parent / "crates"
-    roots = (src_dir, *crates.glob("*/src"), *crates.glob("*/asm"))
+    roots = (*crates.glob("*/src"), *crates.glob("*/asm"), *apps.glob("*/src"), apps / "shared")
     for path in sorted(p for root in roots for p in root.rglob("*")):
-        if not path.is_file() or "target" in path.parts:
+        if not path.is_file() or path.name == "build.rs" or "target" in path.parts:
             continue
         if path.suffix not in (".rs", ".S"):
             continue
-        rel = path.relative_to(src_dir.parent).as_posix()
+        rel = path.relative_to(src_dir).as_posix()
         bucket = classify_src_file(rel)
         text = path.read_text(encoding="utf-8")
         loc = len(text.splitlines())
@@ -580,55 +541,32 @@ def scan_unsafe(src_dir: Path) -> dict[str, Any]:
     }
 
 
-def scan_feature_coupling(cargo_toml: Path, main_rs: Path) -> dict[str, Any]:
-    if not cargo_toml.is_file() or not main_rs.is_file():
-        raise ValueError(f"Missing Cargo.toml or main.rs: {cargo_toml}, {main_rs}")
-    ct = cargo_toml.read_text(encoding="utf-8")
-    in_features = False
-    features: dict[str, list[str]] = {}
-    cur_key: str | None = None
-    buf = ""
-    for raw in ct.splitlines():
-        line = raw.strip()
-        if line.startswith("["):
-            if cur_key is not None:
-                features[cur_key] = re.findall(r'"([^"]+)"', buf)
-                cur_key, buf = None, ""
-            in_features = line == "[features]"
+def scan_feature_coupling(cargo_toml: Path) -> dict[str, Any]:
+    workspace = tomllib.loads(cargo_toml.read_text(encoding="utf-8"))["workspace"]
+    features = {}
+    modules = []
+    for member in workspace["members"]:
+        root = cargo_toml.parent / member
+        package = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+        name = package["package"]["name"]
+        features[name] = package.get("features", {})
+        if not member.startswith("apps/"):
             continue
-        if not in_features or not line or line.startswith("#"):
-            continue
-        if cur_key is None:
-            m = re.match(r'^([A-Za-z0-9_-]+)\s*=\s*(.*)$', line)
-            if not m:
-                continue
-            cur_key, buf = m.group(1), m.group(2)
-        else:
-            buf += " " + line
-        if buf.count("[") == buf.count("]"):
-            features[cur_key] = re.findall(r'"([^"]+)"', buf)
-            cur_key, buf = None, ""
-
-    main_lines = main_rs.read_text(encoding="utf-8").splitlines()
-    gated_mods: list[dict[str, Any]] = []
-    pending_cfgs: list[str] = []
-    for line in main_lines:
-        s = line.strip()
-        if s.startswith("#[cfg("):
-            pending_cfgs.append(s)
-        elif re.match(r"^(?:pub\s+)?mod\s+([A-Za-z0-9_]+)\s*;", s):
-            mod_name = re.match(r"^(?:pub\s+)?mod\s+([A-Za-z0-9_]+)\s*;", s).group(1)
-            gated_mods.append({"module": mod_name, "cfgs": list(pending_cfgs)})
-            pending_cfgs.clear()
-        elif not s.startswith("#[") and s:
-            pending_cfgs.clear()
-
+        pending = []
+        for line in (root / "src/main.rs").read_text(encoding="utf-8").splitlines():
+            if line.startswith("#[cfg("):
+                pending.append(line)
+            elif match := re.match(r"^(?:pub\s+)?mod\s+(\w+)\s*;", line):
+                modules.append({"package": name, "module": match[1], "cfgs": pending})
+                pending = []
+            elif not line.startswith("#[") and line:
+                pending = []
     return {
-        "feature_count": len(features),
+        "feature_count": sum(map(len, features.values())),
         "features": features,
-        "main_mod_count": len(gated_mods),
-        "cfg_gated_mod_count": sum(1 for m in gated_mods if m["cfgs"]),
-        "main_modules": gated_mods,
+        "main_mod_count": len(modules),
+        "cfg_gated_mod_count": sum(1 for m in modules if m["cfgs"]),
+        "main_modules": modules,
     }
 
 
@@ -646,7 +584,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- **Flash 总量**：`{t_flash:,} B`（含 `.data` LMA）",
         f"- **内核静态 RAM**：节合计 `{t_ram:,} B`，节间对齐填充 `{m['totals']['ram_inter_section_padding_bytes']} B`，跨度 `{m['totals']['kernel_static_ram_span_bytes']:,} B`",
         f"- **源码安全面**：Rust `{u['totals']['rs_files']}` 文件 / `{u['totals']['rs_loc']:,}` LOC（`#![forbid(unsafe_code)]`：`{u['totals']['forbid_unsafe_files']}` 文件），ASM `{u['totals']['asm_files']}` 文件 / `{u['totals']['asm_loc']}` LOC，`unsafe` 构造 `{u['totals']['unsafe_constructs']}` 处",
-        f"- **Feature 耦合**：`Cargo.toml` 共 `{f['feature_count']}` 个 feature；`src/main.rs` 顶层模块 `{f['main_mod_count']}` 个（其中 `#[cfg]` 门控 `{f['cfg_gated_mod_count']}` 个）",
+        f"- **Feature 耦合**：`Cargo.toml` 共 `{f['feature_count']}` 个 feature；`apps/*/src/main.rs` 顶层模块 `{f['main_mod_count']}` 个（其中 `#[cfg]` 门控 `{f['cfg_gated_mod_count']}` 个）",
         "",
         "## 1. 按架构分层拆解（Flash / 静态 RAM / unsafe）",
         "",
@@ -682,7 +620,7 @@ def render_markdown(report: dict[str, Any]) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Analyze CortexOS static TCB, memory, unsafe, and feature coupling.")
     ap.add_argument("--map", required=True, type=Path, help="Path to LLD CortexOS.map")
-    ap.add_argument("--src-dir", default=Path("src"), type=Path)
+    ap.add_argument("--src-dir", default=Path("."), help="Workspace root with crates/ and apps/", type=Path)
     ap.add_argument("--cargo-toml", default=Path("Cargo.toml"), type=Path)
     ap.add_argument("--out-json", type=Path)
     ap.add_argument("--out-md", type=Path)
@@ -691,7 +629,7 @@ def main() -> int:
     report = {
         "map": parse_lld_map(args.map),
         "unsafe": scan_unsafe(args.src_dir),
-        "coupling": scan_feature_coupling(args.cargo_toml, args.src_dir / "main.rs"),
+        "coupling": scan_feature_coupling(args.cargo_toml),
     }
     md = render_markdown(report)
     if args.out_json:

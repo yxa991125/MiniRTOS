@@ -14,8 +14,7 @@ use core::{
 };
 use cortex_m::interrupt::{Mutex, free};
 use cortex_m_semihosting::hprintln;
-#[path = "../../../src/arch/cortex_m/mpu_region.rs"]
-mod mpu_region;
+use cortexos_types::mpu_region;
 
 static SELECTED: AtomicU32 = AtomicU32::new(u32::MAX);
 static CREATED: AtomicU32 = AtomicU32::new(0);
@@ -29,10 +28,8 @@ static FIRST_SWITCH: AtomicU32 = AtomicU32::new(u32::MAX);
 static IRQ_PROBED: AtomicU32 = AtomicU32::new(0);
 static FAST_IRQS: AtomicU32 = AtomicU32::new(0);
 static DEFERRED_IRQS: AtomicU32 = AtomicU32::new(0);
-#[path = "../../../src/ipc/rx_stream.rs"]
-mod rx_stream;
-#[path = "../../../src/ipc/rx_spsc.rs"]
-mod rx_spsc;
+use cortexos_types::rx_stream;
+use cortexos_types::rx_spsc;
 static IRQ_RX: rx_spsc::RxSpsc<8> = rx_spsc::RxSpsc::new();
 const PENDING: u32 = (1 << 28) | (1 << 26);
 const PAINT: u32 = 0xB007_C0DE;

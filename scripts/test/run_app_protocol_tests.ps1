@@ -248,7 +248,7 @@ try {
         'scripts/lib/board_profiles.ps1','scripts/config/board_profiles.json','scripts/lib/firmware_identity.ps1',
         'scripts/build/flash_board.ps1','scripts/test/run_app_protocol_tests.ps1',
         'scripts/test/run_app_smoke.ps1','scripts/test/soak_default_app.ps1',
-        'src/command_worker.rs')
+        'apps/app-protected-ref/src/command_worker.rs')
     $hashes=@(foreach($path in $files){
         $source=Join-Path $root $path;$dest=Join-Path $run ('source/'+$path)
         [void][IO.Directory]::CreateDirectory((Split-Path $dest));Copy-Item -LiteralPath $source -Destination $dest

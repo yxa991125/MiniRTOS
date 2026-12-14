@@ -152,7 +152,7 @@ try {
         'bad-identity' = @{ edit={param($m,$d) $m.firmware_identity.hardware_protection_requested=$false}; expected='identity differs' }
         'missing-sources' = @{ edit={param($m,$d) Remove-Item -LiteralPath (Join-Path $d 'source_hashes.json')}; expected='source_hashes.json' }
         'empty-sources' = @{ edit={param($m,$d) '[]' | Set-Content -LiteralPath (Join-Path $d 'source_hashes.json')}; expected='Empty build source' }
-        'bad-source-hash' = @{ edit={param($m,$d) '[{"path":"src/main.rs","sha256":"x"}]' | Set-Content -LiteralPath (Join-Path $d 'source_hashes.json')}; expected='Invalid or duplicate' }
+        'bad-source-hash' = @{ edit={param($m,$d) '[{"path":"apps/app-default/src/main.rs","sha256":"x"}]' | Set-Content -LiteralPath (Join-Path $d 'source_hashes.json')}; expected='Invalid or duplicate' }
         'traversal-source' = @{ edit={param($m,$d) @(@{path='../x';sha256=('0'*64)}) | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $d 'source_hashes.json')}; expected='Invalid or duplicate' }
     }
     $fixtures=@{}

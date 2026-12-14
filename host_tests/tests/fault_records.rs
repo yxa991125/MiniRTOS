@@ -1,6 +1,5 @@
-#[path = "../../src/task/fault.rs"]
-mod fault;
-#[path = "../../src/bsp/f411_fault_uart.rs"]
+use cortexos_isolation::fault;
+#[path = "../../crates/cortexos-bsp/src/fault_uart.rs"]
 mod uart;
 use fault::{Record, Registers, Store};
 

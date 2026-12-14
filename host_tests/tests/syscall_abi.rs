@@ -1,14 +1,9 @@
 #![allow(dead_code)]
-#[path = "../../src/task/domain.rs"]
-mod domain;
-#[path = "../../src/task/service_policy.rs"]
-mod service_policy;
-#[path = "../../src/task/syscall_abi.rs"]
-mod syscall_abi;
-#[path = "../../src/task/user_buffer.rs"]
-mod user_buffer;
-#[path = "../../src/task/wait.rs"]
-mod wait;
+use cortexos_types::domain;
+use cortexos_types::service_policy;
+use cortexos_types::syscall_abi;
+use cortexos_types::user_buffer;
+use cortexos_types::wait;
 
 use domain::{F411_DOMAINS, Region};
 use syscall_abi::{Error, ErrorCode as Code, Operation as Op, Reply, Request};

@@ -1,24 +1,15 @@
 #![allow(dead_code)]
-#[path = "../../src/app_protocol.rs"]
+#[path = "../../apps/app-protected-ref/src/app_protocol.rs"]
 mod app_protocol;
-#[path = "../../src/app_state.rs"]
+#[path = "../../apps/app-protected-ref/src/app_state.rs"]
 mod app_state;
-#[path = "../../src/task/domain.rs"]
-mod domain;
-#[path = "../../src/task/health.rs"]
-mod health;
-#[path = "../../src/task/image.rs"]
-mod image;
-#[path = "../../src/task/message.rs"]
-mod message;
-#[path = "../../src/task/rpc.rs"]
-mod rpc;
-#[path = "../../src/task/service_policy.rs"]
-mod service_policy;
-#[path = "../../src/task/uart.rs"]
-mod uart;
-#[path = "../../src/task/wait.rs"]
-mod wait;
+use cortexos_types::domain;
+use cortexos_types::health;
+use cortexos_core::task::image;
+use cortexos_types::message;
+use cortexos_types::rpc;
+use cortexos_types::service_policy;
+use cortexos_types::uart;
 mod kernel {
     pub const MAX_TASKS: usize = 8;
     pub use crate::domain::{Domain, F411_DOMAINS};
@@ -33,7 +24,7 @@ mod kernel {
     pub use crate::uart::{Port as UartPort, UartSpec};
     pub type ServicePolicy = crate::service_policy::Policy<16, 8>;
 }
-#[path = "../../src/reference_app_config.rs"]
+#[path = "../../apps/app-protected-ref/src/reference_app_config.rs"]
 mod reference_app_config;
 #[path = "../../tests/fixtures/app_isolation_probe/src/contract.rs"]
 mod fault_contract;

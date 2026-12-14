@@ -1,8 +1,6 @@
 #![allow(dead_code)]
-#[path = "../../src/task/domain.rs"]
-mod domain;
-#[path = "../../src/arch/cortex_m/task_frame.rs"]
-mod task_frame;
+use cortexos_types::domain;
+use cortexos_types::task_frame;
 use task_frame::Layout;
 
 #[test]

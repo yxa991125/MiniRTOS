@@ -11,12 +11,14 @@
 ## 参数
 - `-Board`：上述 board profile 名称或配置中的别名
 - `-Profile`：`debug` 或 `release`
-- `-Mode`：两块板都支持 `app`。F411 还支持 `bench`、`protected-reference` 和 `protected-bench`。
+- `-Mode`：两块板都支持 `app`、`bench`、`protected-reference` 和 `protected-bench`，分别构建 `app-default`、`app-bench`、`app-protected-ref` 和 `app-protected-bench`。每次只构建一个应用，避免 Cargo 合并不兼容的内核特性。
+- `-F407168MHz`：仅限 F407，使用 168 MHz HSI PLL；默认 84 MHz。两种配置的 TIM2 时钟均为 84 MHz。
 - F411 专用验证镜像：`reference-fault-probe`、`context-probe`、`startup-probe` 和 `uart-deadline-probe`。它们使用独立的测试清单，不能代替正常配置。
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build_board.ps1 -Board f411-nucleo -Profile release -Mode protected-reference
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build_board.ps1 -Board f407vet6-c63a -Profile release -Mode app
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build_board.ps1 -Board f407vet6-c63a -Profile release -Mode protected-bench -F407168MHz
 ```
 
 ## 输出
@@ -24,7 +26,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build_board.ps
 - `runs/build/<timestamp>_<board>_<profile>_<mode>/build_meta.json`
 - 同目录 `CortexOS.elf` 为不可变固件快照，元数据记录 SHA-256；`source_hashes.json` 记录源码、链接脚本和配置哈希。`target/` 的镜像会被后续构建覆盖，不作为唯一验收产物。
 - 同目录 `CortexOS.map` 为该次链接的区域/段/符号大小记录，元数据保存其 SHA-256；它不是任务栈/MSP 高水位或最坏执行现场测量。入口临时设置并恢复 `CORTEXOS_MAP_PATH`，缺少 map 即报错。
-- 输入哈希在编译前保存，覆盖 board profile 及其加载器、构建/报告脚本、Cargo 配置和全部 `src/`、`memory/` 文件；编译后再次比较，变化则拒绝归档为成功。编译失败保留日志、输入清单和失败状态。
+- 输入哈希在编译前保存，覆盖 board profile 及其加载器、构建/报告脚本、Cargo 配置和全部 `crates/`、`apps/`、`memory/` 文件；编译后再次比较，变化则拒绝归档为成功。编译失败保留日志、输入清单和失败状态。
 
 ### F411 FP Context Fixture
 

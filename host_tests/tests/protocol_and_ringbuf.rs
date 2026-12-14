@@ -1,11 +1,10 @@
 #![allow(dead_code)]
 
-#[path = "../../src/app_protocol.rs"]
+#[path = "../../apps/app-protected-ref/src/app_protocol.rs"]
 mod app_protocol;
 
 
-#[path = "../../src/ipc/ringbuf_core.rs"]
-mod ringbuf_core;
+use cortexos_types::ringbuf_core;
 
 use app_protocol::{
     LedCommand, LineAssembler, LineAssemblerEvent, ParsedCommand,

@@ -2,8 +2,7 @@
 #![forbid(unsafe_code)]
 use core::{cell::RefCell, ops::Deref};
 use cortex_m::interrupt::{free, Mutex};
-#[path = "../../../src/task/rpc.rs"]
-mod model;
+use cortexos_types::rpc as model;
 pub use model::*;
 
 #[derive(Clone, Copy)]

@@ -1,5 +1,16 @@
 [workspace]
-members = [".", "crates/cortexos-types", "crates/cortexos-arch-cm", "crates/cortexos-core", "crates/cortexos-isolation", "crates/cortexos-services"]
+members = [
+    "crates/cortexos-types",
+    "crates/cortexos-arch-cm",
+    "crates/cortexos-core",
+    "crates/cortexos-isolation",
+    "crates/cortexos-services",
+    "crates/cortexos-bsp",
+    "apps/app-protected-ref",
+    "apps/app-protected-bench",
+    "apps/app-bench",
+    "apps/app-default",
+]
 resolver = "2"
 exclude = [
     "host_tests",
@@ -11,38 +22,22 @@ exclude = [
     "tests/fixtures/uart_deadline_probe",
 ]
 
-[package]
-name = "CortexOS"
-version = "0.1.0"
-edition = "2024"
-
-[features]
-default = ["board-f411-nucleo"]
-board-f411-nucleo = ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f411"]
-board-f407vet6-c63a = ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f407"]
-bench = ["cortexos-core/bench"]
-mpu = ["cortexos-arch-cm/mpu", "cortexos-core/mpu", "cortexos-isolation/mpu", "cortexos-services/mpu"]
-mpu-reference = ["mpu", "cortexos-core/mpu-reference", "cortexos-types/mpu-reference", "cortexos-arch-cm/mpu-reference", "cortexos-isolation/mpu-reference", "cortexos-services/mpu-reference"]
-mpu-bench = ["mpu-reference", "cortexos-types/mpu-bench", "cortexos-arch-cm/mpu-bench", "cortexos-isolation/mpu-bench", "cortexos-services/mpu-bench"]
-
-[dependencies]
+[workspace.dependencies]
+cortexos-types = { path = "crates/cortexos-types" }
+cortexos-arch-cm = { path = "crates/cortexos-arch-cm" }
+cortexos-core = { path = "crates/cortexos-core" }
 cortexos-isolation = { path = "crates/cortexos-isolation" }
 cortexos-services = { path = "crates/cortexos-services" }
-cortexos-core = { path = "crates/cortexos-core" }
-cortexos-arch-cm = { path = "crates/cortexos-arch-cm" }
-cortexos-types = { path = "crates/cortexos-types" }
+cortexos-bsp = { path = "crates/cortexos-bsp", default-features = false }
 cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
 cortex-m-rt = "0.7"
 panic-halt = "1.0.0"
-fugit = "0.3"
-embedded-hal = "1.0.0"
 
-[dependencies.stm32f4xx-hal]
-version = "0.23.0"
-optional = true
-
-[build-dependencies]
-cortexos-types = { path = "crates/cortexos-types" }
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = [
+    'cfg(context_native_irq)', 'cfg(cortexos_uart_fixture)',
+    'cfg(feature, values("mpu", "bench", "mpu-bench"))',
+] }
 
 [profile.dev]
 codegen-units = 1

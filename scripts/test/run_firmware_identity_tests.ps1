@@ -92,7 +92,7 @@ try {
         $flags=@{1=1;2=1;11=3;14=7;15=7;16=7;17=7;19=7}
         $validCount=0
         foreach($board in 1..2){foreach($role in $modes.Keys){
-            if($role -ne 1 -and $board -ne 1){continue}
+            if($board -eq 2 -and $role -notin @(1,2,11,19)){continue}
             foreach($variant in $(if($role -eq 14){1..69}elseif($role -in @(15,16)){1..10}elseif($role -eq 17){1..12}else{@(0)})){
                 $b=Template; Put32 $b 396 $board; Put32 $b 400 $role; Put32 $b 404 $variant; Put32 $b 408 $flags[$role]
                 Put32 $b 216 0x200002
@@ -104,7 +104,7 @@ try {
                 $validCount++
             }
         }}
-        Require ($validCount -eq 106) 'Supported combination count changed'
+        Require ($validCount -eq 109) 'Supported combination count changed'
     }
     Check 'legacy-is-missing-not-an-authenticated-identity' {
         $b=Template; Put32 $b 208 0
@@ -170,6 +170,8 @@ try {
     }
     Reject 'context-zero-variant' {param($b) Put32 $b 400 15; Put32 $b 408 7}
     Reject 'context-variant-overflow' {param($b) Put32 $b 400 15; Put32 $b 404 11; Put32 $b 408 7}
+    Reject 'startup-wrong-board' {param($b) Put32 $b 396 2; Put32 $b 400 16; Put32 $b 404 1; Put32 $b 408 7}
+    Reject 'deadline-wrong-board' {param($b) Put32 $b 396 2; Put32 $b 400 17; Put32 $b 404 1; Put32 $b 408 7}
     Reject 'context-wrong-board' {param($b) Put32 $b 396 2; Put32 $b 400 15; Put32 $b 404 1; Put32 $b 408 7}
     Reject 'context-wrong-flags' {param($b) Put32 $b 400 15; Put32 $b 404 1; Put32 $b 408 3}
     Check 'context-explicit-case-and-mode-boundaries' {
@@ -227,7 +229,7 @@ try {
             Assert-FirmwareIdentity $id -Board f411-nucleo -Mode reference-fault-probe -AppActor command -FaultCase $fault -WatchdogPolicy $policy
         }
     }
-    Reject 'reference-wrong-board' {param($b) Put32 $b 396 2; Put32 $b 400 11; Put32 $b 408 3}
+    Reject 'reference-wrong-board' {param($b) Put32 $b 396 3; Put32 $b 400 11; Put32 $b 408 3}
     Reject 'reference-wrong-flags' {param($b) Put32 $b 400 11; Put32 $b 408 7}
     Reject 'reference-nonzero-variant' {param($b) Put32 $b 400 11; Put32 $b 404 1; Put32 $b 408 3}
     Check 'reference-is-distinct-from-cnc-and-dedicated-fixtures' {
@@ -303,28 +305,37 @@ try {
                 }
             }
             if($id.mode -eq 'protected-reference'){
-                Assert-FirmwareIdentity $id -Board f411-nucleo -Mode protected-reference
+                $referenceBoard = switch ($id.board) {
+                    'f411-nucleo' { 'f411-nucleo' }
+                    'f407vet6-c63a' { 'f407vet6-c63a' }
+                    default { throw 'Unknown protected reference board' }
+                }
+                Assert-FirmwareIdentity $id -Board $referenceBoard -Mode protected-reference
                 Require ($id.hardware_protection_requested -and !$id.dedicated_fixture) 'Reference protection identity'
                 $symbols=(& arm-none-eabi-nm -C -S --defined-only $image) -join "`n"
                 Require ($LASTEXITCODE -eq 0) 'Reference symbol inspection failed'
                 $label=(Get-FileHash -LiteralPath $image -Algorithm SHA256).Hash.Substring(0,12)
                 [IO.File]::WriteAllText("$run/reference-$label.symbols.log",$symbols)
-                foreach($name in @('CortexOS::reference_app::command','CortexOS::reference_app::rx',
-                    'CortexOS::reference_app::tx','CortexOS::reference_app::health',
-                    'CortexOS::reference_boot::register','__start_first_task','__cortexos_syscall')) {
+                $owner = if ($symbols -match 'app_protected_ref::') { 'app_protected_ref' } else { 'CortexOS' }
+                foreach($name in @("${owner}::reference_app::command","${owner}::reference_app::rx",
+                    "${owner}::reference_app::tx","${owner}::reference_app::health",
+                    "${owner}::reference_boot::register",'__start_first_task','__cortexos_syscall')) {
                     Require ($symbols -match [regex]::Escape($name)) 'Missing real reference entry or kernel service'
                 }
-                Require ($symbols -notmatch 'CortexOS::(protected_app|protected_boot|cnc_sender|sender_worker)::') 'Reference retained a legacy task or Sender entry'
-                Require ($symbols -notmatch 'CortexOS::task::probe::|__cortexos_timing_fixture') 'Reference retained test entry points'
+                Require ($symbols -notmatch '(CortexOS|app_protected_ref)::(protected_app|protected_boot|cnc_sender|sender_worker)::') 'Reference retained a legacy task or Sender entry'
+                Require ($symbols -notmatch '(CortexOS|app_protected_ref)::task::probe::|__cortexos_timing_fixture') 'Reference retained test entry points'
             }
         }
     }
     $completed=$true
 } finally {
-    $paths=@('src/firmware_identity.rs','src/main.rs','build.rs','memory/firmware_identity.x',
+    $paths=@('crates/cortexos-types/src/firmware_identity.rs','apps/shared/build.rs','apps/app-protected-ref/src/main.rs','memory/firmware_identity.x',
         'scripts/lib/firmware_identity.ps1','scripts/build/build_board.ps1','scripts/build/flash_board.ps1',
         'scripts/test/run_firmware_identity_tests.ps1','host_tests/tests/firmware_identity.rs',
         'scripts/config/board_profiles.json','scripts/lib/board_profiles.ps1')
+    $paths += @(Get-ChildItem -Path 'apps/*/src/main.rs','apps/*/build.rs','apps/*/Cargo.toml' -File |
+        ForEach-Object { $_.FullName.Substring($root.Length + 1) })
+    $paths = @($paths | Sort-Object -Unique)
     $result=[ordered]@{created=(Get-Date -Format o);checks=$checks.ToArray();images=$Images;build_matrix=$BuildMatrix;
         build_matrix_sha256=$(if($BuildMatrix){(Get-FileHash -LiteralPath $BuildMatrix -Algorithm SHA256).Hash}else{$null});
         completed=$completed;passed=($completed -and $checks.Count -gt 0 -and @($checks | Where-Object {!$_.passed}).Count -eq 0);

@@ -344,14 +344,14 @@ function New-BspScaffoldNote {
         '# BSP scaffold note'
         ''
         ("- Board: ``{0}``" -f $name)
-        ("- BSP module: ``src/bsp/{0}.rs``" -f $module)
+        ("- BSP module: ``crates/cortexos-bsp/src/{0}.rs``" -f $module)
         ("- Family: ``{0}``" -f $family)
         ''
         'This tool does not generate a complete BSP implementation. Suggested manual steps:'
         ''
         ("1. Pick an existing ``{0}`` BSP as the manual starting point." -f $family)
         '2. Review AppUart, LED, PWM, watchdog, and capability facts against the board documentation.'
-        ("3. Add or adjust ``Cargo.toml`` features, ``src/bsp/mod.rs`` routing, and ``memory/{0}.x``." -f $name)
+        ("3. Add or adjust ``Cargo.toml`` features, ``crates/cortexos-bsp/src/lib.rs`` routing, and ``memory/{0}.x``." -f $name)
         ("4. Run ``scripts/board/check_board_onboarding.ps1 -Board {0}``." -f $name)
         ''
         'This file is only an onboarding checklist. It does not mean the BSP was generated or validated.'

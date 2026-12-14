@@ -842,7 +842,7 @@ try {
         'scripts/lib/qemu_clock.ps1'
         'crates/cortexos-arch-cm/Cargo.toml', 'crates/cortexos-types/Cargo.toml', 'crates/cortexos-core/Cargo.toml'
         'crates/cortexos-isolation/Cargo.toml', 'crates/cortexos-services/Cargo.toml'
-        foreach ($dir in @('src','crates','tests/qemu_mpu/src','tests/fixtures/context_probe/src')) {
+        foreach ($dir in @('apps','crates','tests/qemu_mpu/src','tests/fixtures/context_probe/src')) {
             Get-ChildItem -LiteralPath (Join-Path $root $dir) -Recurse -File |
                 Where-Object { $_.Extension -in @('.rs','.S') } |
                 ForEach-Object { $_.FullName.Substring($root.Length + 1).Replace('\','/') }

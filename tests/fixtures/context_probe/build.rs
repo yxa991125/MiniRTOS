@@ -1,5 +1,5 @@
 use std::{env, fs, path::PathBuf};
-#[path = "../../../src/firmware_identity.rs"] mod identity;
+use cortexos_types::firmware_identity as identity;
 #[path = "src/contract.rs"] mod contract;
 
 fn main() {
@@ -57,7 +57,7 @@ fn main() {
         asm.file(shared).compile("context_probe_asm");
     }
     for path in [shared, "../../qemu_mpu/src/irq_fixture.S", "../../qemu_mpu/src/irq_case.rs",
-                 "src/contract.rs", "src/irq.rs", "../../../src/firmware_identity.rs",
+                 "src/contract.rs", "src/irq.rs", "../../../crates/cortexos-types/src/firmware_identity.rs",
                  "../../../memory/f411-protected.x", "../../../memory/firmware_identity.x"] {
         println!("cargo:rerun-if-changed={path}");
     }

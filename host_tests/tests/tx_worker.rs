@@ -1,18 +1,11 @@
 #![allow(dead_code)]
-#[path = "../../src/task/domain.rs"]
-mod domain;
-#[path = "../../src/task/service_policy.rs"]
-mod service_policy;
-#[path = "../../src/task/syscall_abi.rs"]
-mod syscall_abi;
-#[path = "../../src/task/wait.rs"]
-mod wait;
+use cortexos_types::syscall_abi;
 mod kernel {
     pub use crate::syscall_abi::{Error as ServiceError, ErrorCode as ServiceErrorCode};
 }
-#[path = "../../src/output.rs"]
+#[path = "../../apps/app-protected-ref/src/output.rs"]
 mod output;
-#[path = "../../src/tx_worker.rs"]
+#[path = "../../apps/app-protected-ref/src/tx_worker.rs"]
 mod tx_worker;
 use output::*;
 use std::collections::VecDeque;

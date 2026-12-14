@@ -1,6 +1,5 @@
 #![allow(dead_code)]
-#[path = "../../src/task/stack_sample.rs"]
-mod stack_sample;
+use cortexos_types::stack_sample;
 use stack_sample::*;
 const CANARY: u32 = 0xA5A5_F00D;
 struct Words {

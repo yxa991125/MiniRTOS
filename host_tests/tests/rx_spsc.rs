@@ -1,7 +1,5 @@
-#[path = "../../src/ipc/rx_stream.rs"]
-mod rx_stream;
-#[path = "../../src/ipc/rx_spsc.rs"]
-mod rx_spsc;
+use cortexos_types::rx_stream;
+use cortexos_types::rx_spsc;
 use rx_spsc::RxSpsc;
 use rx_stream::Read;
 use std::sync::Arc;

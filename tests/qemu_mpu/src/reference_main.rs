@@ -8,32 +8,32 @@ compile_error!("reference-rpc-late requires its exclusive four-worker fixture");
 
 use cortex_m_rt::entry;
 use cortex_m_semihosting::{debug, hprintln};
-#[path = "../../../src/app_protocol.rs"]
+#[path = "../../../apps/app-protected-ref/src/app_protocol.rs"]
 mod app_protocol;
-#[path = "../../../src/app_state.rs"]
+#[path = "../../../apps/app-protected-ref/src/app_state.rs"]
 mod app_state;
-#[path = "../../../src/command_output.rs"]
+#[path = "../../../apps/app-protected-ref/src/command_output.rs"]
 mod command_output;
-#[path = "../../../src/command_worker.rs"]
+#[path = "../../../apps/app-protected-ref/src/command_worker.rs"]
 mod command_worker;
-#[path = "../../../src/platform/diagnostics.rs"]
+#[path = "diagnostics.rs"]
 mod diagnostics_backend;
 mod health_io;
-#[path = "../../../src/health_worker.rs"]
+#[path = "../../../apps/app-protected-ref/src/health_worker.rs"]
 mod health_worker;
-#[path = "../../../src/kernel.rs"]
+#[path = "../../../apps/shared/kernel.rs"]
 mod kernel;
-#[path = "../../../src/monitor.rs"]
+#[path = "../../../apps/shared/monitor.rs"]
 mod monitor;
-#[path = "../../../src/output.rs"]
+#[path = "../../../apps/app-protected-ref/src/output.rs"]
 mod output;
-#[path = "../../../src/protected_startup.rs"]
+#[path = "../../../apps/app-protected-ref/src/protected_startup.rs"]
 mod protected_startup;
-#[path = "../../../src/reference_app.rs"]
+#[path = "../../../apps/app-protected-ref/src/reference_app.rs"]
 mod reference_app;
-#[path = "../../../src/reference_app_config.rs"]
+#[path = "../../../apps/app-protected-ref/src/reference_app_config.rs"]
 mod reference_app_config;
-#[path = "../../../src/reference_boot.rs"]
+#[path = "../../../apps/app-protected-ref/src/reference_boot.rs"]
 mod reference_boot;
 mod reference_case;
 mod reference_fixture;
@@ -51,14 +51,13 @@ mod reference_isolation_fixture;
 mod reference_pressure_case;
 #[cfg(feature="reference-pressure")]
 mod reference_pressure_fixture;
-#[path = "../../../src/ipc/ringbuf_core.rs"]
-mod ringbuf_core;
-#[path = "../../../src/rx_stats.rs"]
+use cortexos_types::ringbuf_core;
+#[path = "../../../apps/app-protected-ref/src/rx_stats.rs"]
 mod rx_stats;
-#[path = "../../../src/rx_worker.rs"]
+#[path = "../../../apps/app-protected-ref/src/rx_worker.rs"]
 mod rx_worker;
 #[cfg(not(any(feature="reference-pressure", feature="reference-preflight", feature="reference-authorization", feature="reference-rpc-late")))]
-#[path = "../../../src/task/mod.rs"]
+#[path = "../../../apps/shared/task.rs"]
 mod task;
 #[cfg(feature="reference-preflight")]
 #[path="reference_preflight_task.rs"]
@@ -66,9 +65,8 @@ mod task;
 #[cfg(any(feature="reference-pressure", feature="reference-authorization", feature="reference-rpc-late"))]
 #[path="reference_pressure_task.rs"]
 mod task;
-#[path = "../../../src/timer/mod.rs"]
-mod timer;
-#[path = "../../../src/tx_worker.rs"]
+use cortexos_core::timer;
+#[path = "../../../apps/app-protected-ref/src/tx_worker.rs"]
 mod tx_worker;
 mod uart_io;
 mod backend;

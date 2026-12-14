@@ -9,7 +9,7 @@ use cortex_m_semihosting::{debug, hprintln};
 mod task {
     pub use cortexos_core::task::{scheduler, tcb};
     pub mod context {
-        include!("../../../src/task/context.rs");
+        include!("../../../apps/shared/context.rs");
     }
 }
 

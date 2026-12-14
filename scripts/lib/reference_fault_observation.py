@@ -12,8 +12,8 @@ from hil_observation import require, uint
 
 def prepare(meta_path, root):
     plan = base.prepare(meta_path, root, reference=True)
-    plan['boot_record_boundary'] = ('src/bsp/f411_boot_banner.rs' in plan['inputs']
-        and b'boot_banner::RECORD_BOUNDARY' in (root / 'src/bsp/f411_nucleo.rs').read_bytes())
+    plan['boot_record_boundary'] = ('crates/cortexos-bsp/src/f411_boot_banner.rs' in plan['inputs']
+        and b'boot_banner::RECORD_BOUNDARY' in (root / 'crates/cortexos-bsp/src/f411_nucleo.rs').read_bytes())
     data = (meta_path.resolve().parent / 'CortexOS.elf').read_bytes()
     vectors = struct.unpack('<16I', image.bytes_at(ELFFile(io.BytesIO(data)), 0x08000000, 64))
     plan['boot_vectors'] = {'pendsv': vectors[14], 'systick': vectors[15]}
