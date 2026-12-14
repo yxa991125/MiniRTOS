@@ -163,39 +163,32 @@ fn main() {
     println!("cargo:rerun-if-changed=../../memory/f411-protected.x");
     println!("cargo:rerun-if-env-changed=CORTEXOS_MPU_CASE");
     println!("cargo:rustc-env=CORTEXOS_MPU_CASE={}", case);
-    let mut asm = cc::Build::new();
-    if env::var_os("CARGO_FEATURE_MPU").is_some() { asm.define("CORTEXOS_MPU", None); }
     let map = env::var_os("CORTEXOS_QEMU_MAP_PATH").map(PathBuf::from)
         .unwrap_or_else(|| out.join("firmware.map"));
     println!("cargo:rerun-if-env-changed=CORTEXOS_QEMU_MAP_PATH");
     println!("cargo:rustc-link-arg=-Map={}", map.display());
-    if matches!(case.as_str(),"data-context"|"data-errors"){println!("cargo:rerun-if-changed=src/data_context.S");asm.file("src/data_context.S");}
-    if case=="snapshot-context"{
-        println!("cargo:rerun-if-changed=src/snapshot_context.S");
-        asm.file("src/snapshot_context.S");
-    }
-    if case == "irq-context" {
-        println!("cargo:rerun-if-changed=src/irq_fixture.S");
-        asm.file("src/irq_fixture.S");
-    }
-    if matches!(case.as_str(), "fp-context" | "fp-denied" | "fp-revoked") {
-        println!("cargo:rerun-if-changed=src/fp_fixture.S");
-        asm.file("src/fp_fixture.S");
-    }
-    if case == "fp-context" {
-        println!("cargo:rustc-cfg=context_trusted_mixed");
-        println!("cargo:rustc-link-arg=--wrap=__cortexos_switch_context");
-        for file in ["../fixtures/context_probe/src/mixed.rs", "../fixtures/context_probe/src/mixed.S"] {
-            println!("cargo:rerun-if-changed={file}");
-        }
-        asm.file("../fixtures/context_probe/src/mixed.S");
-    }
     println!("cargo:rustc-check-cfg=cfg(context_trusted_mixed)");
-    println!("cargo:rustc-link-arg=--undefined=__cortexos_msp_paint");
-    for file in ["boot.S", "pendsv.S", "fault.S", "msp.S"] {
-        let file = format!("../../src/arch/cortex_m/{file}");
+    let sources: &[&str] = match case.as_str() {
+        "data-context" | "data-errors" => &["src/data_context.S"],
+        "snapshot-context" => &["src/snapshot_context.S"],
+        "irq-context" => &["src/irq_fixture.S"],
+        "fp-denied" | "fp-revoked" => &["src/fp_fixture.S"],
+        "fp-context" => {
+            println!("cargo:rustc-cfg=context_trusted_mixed");
+            println!("cargo:rustc-link-arg=--wrap=__cortexos_switch_context");
+            println!("cargo:rerun-if-changed=../fixtures/context_probe/src/mixed.rs");
+            &["src/fp_fixture.S", "../fixtures/context_probe/src/mixed.S"]
+        }
+        _ => return,
+    };
+    for file in sources {
         println!("cargo:rerun-if-changed={file}");
-        asm.file(file);
     }
-    asm.compile("cortexos_asm");
+    if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("arm") {
+        let mut asm = cc::Build::new();
+        if env::var_os("CARGO_FEATURE_MPU").is_some() {
+            asm.define("CORTEXOS_MPU", None);
+        }
+        asm.files(sources).compile("qemu_mpu_fixture");
+    }
 }

@@ -33,7 +33,6 @@ fn main() {
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rustc-link-arg=-Tfirmware_identity.x");
     println!("cargo:rustc-link-arg=--undefined=UART_DEADLINE_SPEC");
-    println!("cargo:rustc-link-arg=--undefined=__cortexos_msp_paint");
     println!("cargo:rustc-link-arg=--wrap=__cortexos_syscall");
     println!(
         "cargo:rustc-link-arg=-Map={}",
@@ -50,14 +49,6 @@ fn main() {
     for name in ["CORTEXOS_UART_DEADLINE_CASE", "CORTEXOS_MAP_PATH"] {
         println!("cargo:rerun-if-env-changed={name}");
     }
-    let mut asm = cc::Build::new();
-    asm.define("CORTEXOS_MPU", None);
-    for name in ["boot.S", "pendsv.S", "fault.S", "msp.S"] {
-        let path = format!("../../../src/arch/cortex_m/{name}");
-        asm.file(&path);
-        println!("cargo:rerun-if-changed={path}");
-    }
-    asm.compile("uart_deadline_asm");
     for name in [
         "src/contract.rs",
         "../../qemu_mpu/src/uart_deadline_case.rs",

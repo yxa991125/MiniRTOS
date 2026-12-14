@@ -13,17 +13,11 @@ fn main() {
     println!("cargo:rustc-link-search={}",out.display());
     println!("cargo:rustc-link-arg=-Tfirmware_identity.x");
     println!("cargo:rustc-link-arg=--undefined=STARTUP_SPEC");
-    println!("cargo:rustc-link-arg=--undefined=__cortexos_msp_paint");
     println!("cargo:rustc-link-arg=--wrap=SysTick");
     println!("cargo:rustc-link-arg=-Map={}",env::var("CORTEXOS_MAP_PATH").unwrap());
     for key in ["CORTEXOS_STARTUP_CASE","CORTEXOS_MAP_PATH"] {println!("cargo:rerun-if-env-changed={key}");}
     for cfg in ["cortexos_uart_fixture","cortexos_mpu_probe","context_native_irq"] {
         println!("cargo:rustc-check-cfg=cfg({cfg})");}
-    let mut asm=cc::Build::new();
-    asm.define("CORTEXOS_MPU",None);
-    for name in ["boot.S","pendsv.S","fault.S","msp.S"] {
-        let path=format!("../../../src/arch/cortex_m/{name}");asm.file(&path);println!("cargo:rerun-if-changed={path}");}
-    asm.compile("startup_probe_asm");
     for path in ["src/contract.rs","../../../src/firmware_identity.rs","../../../memory/f411-protected.x",
                  "../../../memory/firmware_identity.x"] {println!("cargo:rerun-if-changed={path}");}
 }

@@ -79,7 +79,9 @@ def geometry(data):
             and at%4==0 and 0x20000000<=at<=0x20010000-max(size,4)
             and section["sh_addr"]<=at<=section["sh_addr"]+section["sh_size"]-max(size,4),"resource outside writable non-executable kernel RAM")
         return s,section
-    state,_=symbol(lambda n:"7context3msp5STATE" in n,64)
+    # Archived reference images predate the Cortex-M crate extraction.
+    state,_=symbol(lambda n:n.startswith(("_ZN16cortexos_arch_cm3msp5STATE",
+                                         "_ZN8CortexOS4task7context3msp5STATE")),64)
     variables=[d for cu in elf.get_dwarf_info().iter_CUs() for d in cu.iter_DIEs()
         if d.tag=="DW_TAG_variable" and d.attributes.get("DW_AT_linkage_name")
         and d.attributes["DW_AT_linkage_name"].value.decode()==state.name]

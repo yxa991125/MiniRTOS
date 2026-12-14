@@ -492,15 +492,8 @@ pub fn create_task_spec(spec: TaskSpec) -> Result<usize, CreateError> {
             if SCHED_STARTED.load(Ordering::Relaxed) {
                 return Err(CreateError::PermissionDenied);
             }
-            if !super::protection::available() {
-                return Err(CreateError::UnsupportedProtection);
-            }
-            if domain.allows_fpu() && !cfg!(target_abi = "eabihf") {
-                return Err(CreateError::UnsupportedProtection);
-            }
-            if !domain.valid()
-                || !super::protection::user_ram().contains(domain.arena.start, domain.arena.size)
-                || spec.stack.as_ptr() as usize != domain.stack.start + 32
+            super::protection::validate_privilege(spec.privilege)?;
+            if spec.stack.as_ptr() as usize != domain.stack.start + 32
                 || spec.stack.len() * 4 != domain.stack.size - 32
                 || !super::protection::flash().contains((spec.entry as usize) & !1, 2)
             {

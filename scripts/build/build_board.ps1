@@ -146,7 +146,9 @@ $previousUartDeadlineCase = $env:CORTEXOS_UART_DEADLINE_CASE
 $mapPath = Join-Path $outDir 'CortexOS.map'
 $inputs = @('Cargo.toml', 'Cargo.lock', 'build.rs', '.cargo/config.toml', 'scripts/config/board_profiles.json', 'scripts/lib/board_profiles.ps1', 'scripts/build/build_board.ps1', 'scripts/lib/firmware_identity.ps1')
 $inputs += @('scripts/lib/stack_audit.py','scripts/lib/stack_audit_requirements.txt')
-$inputs += @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src') -Recurse -File | ForEach-Object { $_.FullName.Substring($repoRoot.Length + 1) })
+foreach ($dir in @('src', 'crates')) {
+    $inputs += @(Get-ChildItem -LiteralPath (Join-Path $repoRoot $dir) -Recurse -File | ForEach-Object { $_.FullName.Substring($repoRoot.Length + 1) })
+}
 $inputs += @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'memory') -File | ForEach-Object { $_.FullName.Substring($repoRoot.Length + 1) })
 if ($Mode -eq 'reference-fault-probe') {
     $inputs += @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'tests/fixtures/app_isolation_probe') -Recurse -File | ForEach-Object { $_.FullName.Substring($repoRoot.Length + 1) })

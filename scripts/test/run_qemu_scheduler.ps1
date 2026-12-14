@@ -95,7 +95,12 @@ try {
     $metadata.firmware_sha256 = (Get-FileHash -LiteralPath $elf -Algorithm SHA256).Hash
     $metadata.sources = @(
         "src/task/scheduler.rs", "src/task/tcb.rs", "src/task/context.rs", "src/task/critical.rs", "src/task/diagnostics.rs", "src/task/domain.rs",
-        "src/timer/systick.rs", "src/timer/soft_timer.rs", "src/arch/cortex_m/boot.S", "src/arch/cortex_m/pendsv.S",
+        "src/timer/systick.rs", "src/timer/soft_timer.rs",
+        "crates/cortexos-arch-cm/Cargo.toml", "crates/cortexos-arch-cm/build.rs",
+        "crates/cortexos-arch-cm/asm/boot.S", "crates/cortexos-arch-cm/asm/pendsv.S",
+        "crates/cortexos-arch-cm/src/lib.rs", "crates/cortexos-arch-cm/src/critical.rs",
+        "crates/cortexos-arch-cm/src/startup.rs", "crates/cortexos-types/src/startup_config.rs",
+        "crates/cortexos-types/src/task_frame.rs",
         "src/sync/semaphore.rs", "src/sync/mutex.rs", "src/sync/event.rs",
         "src/arch/cortex_m/startup.rs", "src/arch/cortex_m/startup_config.rs",
         "src/arch/cortex_m/task_frame.rs",

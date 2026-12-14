@@ -32,16 +32,13 @@ fn main() {
         println!("cargo:rustc-cfg=cortexos_reference_kernel_boundary");
         println!("cargo:rustc-link-arg=--wrap=__cortexos_validate_bootstrap");
     }
-    let mut asm = cc::Build::new();
-    asm.define("CORTEXOS_MPU", None);
-    asm.define("CORTEXOS_REFERENCE_FAULT", None);
-    for name in ["boot.S", "pendsv.S", "fault.S", "msp.S"] {
-        let path = format!("../../../src/arch/cortex_m/{name}");
-        asm.file(&path);
-        println!("cargo:rerun-if-changed={path}");
+    if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("arm") {
+        cc::Build::new()
+            .define("CORTEXOS_MPU", None)
+            .define("CORTEXOS_REFERENCE_FAULT", None)
+            .file("src/access.S")
+            .compile("app_isolation_asm");
     }
-    asm.file("src/access.S").compile("app_isolation_asm");
-    println!("cargo:rustc-link-arg=--undefined=__cortexos_msp_paint");
     for path in ["../../../src/firmware_identity.rs", "../../../memory/f411-protected.x", "../../../memory/firmware_identity.x", "src/access.S"] {
         println!("cargo:rerun-if-changed={path}");
     }

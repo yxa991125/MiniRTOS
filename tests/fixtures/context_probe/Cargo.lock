@@ -67,12 +67,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "cortexos-arch-cm"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "cortex-m",
+ "cortexos-types",
+]
+
+[[package]]
 name = "cortexos-context-probe"
 version = "0.1.0"
 dependencies = [
  "cc",
  "cortex-m",
  "cortex-m-rt",
+ "cortexos-arch-cm",
  "cortexos-types",
  "embedded-hal 1.0.0",
  "fugit",

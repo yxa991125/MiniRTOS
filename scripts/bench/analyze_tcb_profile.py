@@ -33,6 +33,7 @@ ROW_RE = re.compile(
 # Exact LLD indentation after Align: 1 space = Out, 9 spaces = In, 17 spaces = Symbol.
 
 TYPES_SRC = "crates/cortexos-types/src"
+ARCH_CRATE = "crates/cortexos-arch-cm"
 TYPES_BUCKETS = {
     "core-sched": {"task_state", "trace"},
     "arch-cm-mpu": {"fault_state", "mpu_region", "msp_state", "startup_config", "task_frame"},
@@ -59,6 +60,8 @@ def classify_symbol(symbol: str, in_desc: str = "", out_sec: str = "") -> str:
         return "arch-cm-mpu"
     if out_sec == ".cortexos.identity":
         return "isolation-svc"
+    if "cortexos_arch_cm" in text:
+        return "arch-cm-mpu"
     if match := TYPES_MODULE.search(text):
         return types_bucket(match[1])
     if any(
@@ -89,6 +92,7 @@ def classify_symbol(symbol: str, in_desc: str = "", out_sec: str = "") -> str:
             "SVCall",
             "HardFault",
             "MemManage",
+            "MemoryManagement",
             "BusFault",
             "UsageFault",
             "DefaultHandler",
@@ -426,7 +430,7 @@ def classify_src_file(rel_posix: str) -> str:
         )
     ):
         return "probes-timing-bench"
-    if rel_posix.startswith("src/arch/"):
+    if rel_posix.startswith(("src/arch/", ARCH_CRATE + "/")):
         return "arch-cm-mpu"
     if rel_posix.startswith(("src/bsp/", "src/platform/", "src/device/", "src/driver/")):
         return "bsp-platform-drv"
@@ -487,7 +491,9 @@ def scan_unsafe(src_dir: Path) -> dict[str, Any]:
     }
     file_rows: list[dict[str, Any]] = []
 
-    roots = (src_dir, src_dir.parent / TYPES_SRC)
+    # Count firmware sources, not host-side build scripts.
+    crates = src_dir.parent / "crates"
+    roots = (src_dir, *crates.glob("*/src"), *crates.glob("*/asm"))
     for path in sorted(p for root in roots for p in root.rglob("*")):
         if not path.is_file() or "target" in path.parts:
             continue

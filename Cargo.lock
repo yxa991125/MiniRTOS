@@ -6,9 +6,9 @@ version = 4
 name = "CortexOS"
 version = "0.1.0"
 dependencies = [
- "cc",
  "cortex-m",
  "cortex-m-rt",
+ "cortexos-arch-cm",
  "cortexos-types",
  "embedded-hal 1.0.0",
  "fugit",
@@ -78,6 +78,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn",
+]
+
+[[package]]
+name = "cortexos-arch-cm"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "cortex-m",
+ "cortexos-types",
 ]
 
 [[package]]

@@ -15,7 +15,6 @@ fn main() {
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rustc-link-arg=-Tfirmware_identity.x");
     println!("cargo:rustc-link-arg=--undefined=CONTEXT_SPEC");
-    println!("cargo:rustc-link-arg=--undefined=__cortexos_msp_paint");
     println!("cargo:rustc-link-arg=--wrap=SysTick");
     println!("cargo:rustc-link-arg=--wrap=__cortexos_memory_fault");
     println!("cargo:rustc-check-cfg=cfg(context_native_irq)");
@@ -28,36 +27,35 @@ fn main() {
     if case.0 == 1 {
         println!("cargo:rustc-cfg=context_trusted_mixed");
         println!("cargo:rustc-link-arg=--wrap=__cortexos_switch_context");
-        cc::Build::new().file("src/mixed.S").compile("mixed_context_asm");
     }
     for path in ["src/mixed.rs", "src/mixed.S", "src/boundary.rs"] { println!("cargo:rerun-if-changed={path}"); }
     if (5..=8).contains(&case.0) {
         println!("cargo:rustc-cfg=context_native_irq");
-        cc::Build::new().file("../../qemu_mpu/src/irq_fixture.S")
-            .define("NESTED_HANDLER", "EXTI0")
-            .define("NESTED_PEND_ADDRESS", "0xE000E200")
-            .define("NESTED_PEND_MASK", "64").compile("native_irq_asm");
     }
     println!("cargo:rustc-link-arg=-Map={}", env::var("CORTEXOS_MAP_PATH").unwrap());
     for key in ["CORTEXOS_CONTEXT_CASE", "CORTEXOS_MAP_PATH"] { println!("cargo:rerun-if-env-changed={key}"); }
     for cfg in ["cortexos_mpu_probe", "cortexos_uart_fixture"] {
         println!("cargo:rustc-check-cfg=cfg({cfg})");
     }
-    let mut asm = cc::Build::new();
-    asm.define("CORTEXOS_MPU", None);
-    if case.0 == 1 {
-        assert_eq!(contract::ROUNDS, 64);
-        asm.define("CORTEXOS_FP_IDLE_WINDOW", None)
-            .define("CORTEXOS_FP_IDLE_AFTER", "63")
-            .define("CORTEXOS_FP_IDLE_MS", "10");
-    }
-    for name in ["boot.S", "pendsv.S", "fault.S", "msp.S"] {
-        let path = format!("../../../src/arch/cortex_m/{name}");
-        asm.file(&path);
-        println!("cargo:rerun-if-changed={path}");
-    }
     let shared = "../../qemu_mpu/src/fp_fixture.S";
-    asm.file(shared).compile("context_probe_asm");
+    if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("arm") {
+        let mut asm = cc::Build::new();
+        asm.define("CORTEXOS_MPU", None);
+        if case.0 == 1 {
+            assert_eq!(contract::ROUNDS, 64);
+            cc::Build::new().file("src/mixed.S").compile("mixed_context_asm");
+            asm.define("CORTEXOS_FP_IDLE_WINDOW", None)
+                .define("CORTEXOS_FP_IDLE_AFTER", "63")
+                .define("CORTEXOS_FP_IDLE_MS", "10");
+        }
+        if (5..=8).contains(&case.0) {
+            cc::Build::new().file("../../qemu_mpu/src/irq_fixture.S")
+                .define("NESTED_HANDLER", "EXTI0")
+                .define("NESTED_PEND_ADDRESS", "0xE000E200")
+                .define("NESTED_PEND_MASK", "64").compile("native_irq_asm");
+        }
+        asm.file(shared).compile("context_probe_asm");
+    }
     for path in [shared, "../../qemu_mpu/src/irq_fixture.S", "../../qemu_mpu/src/irq_case.rs",
                  "src/contract.rs", "src/irq.rs", "../../../src/firmware_identity.rs",
                  "../../../memory/f411-protected.x", "../../../memory/firmware_identity.x"] {

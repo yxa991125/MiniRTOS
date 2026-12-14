@@ -24,7 +24,9 @@ pub use super::uart::{Port as UartPort, UartSnapshot, UartSpec};
 
 #[path = "../arch/cortex_m/mpu.rs"]
 mod hardware;
+use cortexos_types::policy::IsolationPolicy;
 pub use hardware::{available, init};
+pub(super) use hardware::validate_privilege;
 pub fn flash() -> Region {
     hardware::FLASH
 }
@@ -33,12 +35,10 @@ pub fn user_ram() -> Region {
 }
 #[inline]
 pub fn is_unprivileged_thread() -> bool {
-    let exception: u32;
-    unsafe { core::arch::asm!("mrs {0}, ipsr", out(reg) exception, options(nostack)); }
-    exception == 0 && cortex_m::register::control::read().npriv().is_unprivileged()
+    hardware::StaticMpuPolicy::is_unprivileged_thread()
 }
 pub fn activate(privilege: TaskPrivilege) {
-    hardware::activate(privilege);
+    hardware::StaticMpuPolicy::activate(privilege);
 }
 #[cfg(feature = "mpu-bench")]
 pub(crate) fn activate_production_3region(privilege: TaskPrivilege) {

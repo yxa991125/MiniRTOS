@@ -70,13 +70,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "cortexos-qemu-scheduler"
+name = "cortexos-arch-cm"
 version = "0.1.0"
 dependencies = [
  "cc",
  "cortex-m",
+ "cortexos-types",
+]
+
+[[package]]
+name = "cortexos-qemu-scheduler"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
  "cortex-m-rt",
  "cortex-m-semihosting",
+ "cortexos-arch-cm",
  "cortexos-types",
 ]
 

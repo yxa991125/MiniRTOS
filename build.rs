@@ -50,21 +50,6 @@ fn main() {
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rerun-if-changed={}", board_memory);
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=src/arch/cortex_m/boot.S");
-    println!("cargo:rerun-if-changed=src/arch/cortex_m/pendsv.S");
-
-    let mut asm = cc::Build::new();
-    if feature("MPU") { asm.define("CORTEXOS_MPU", None); }
-    asm.file("src/arch/cortex_m/boot.S")
-        .file("src/arch/cortex_m/pendsv.S");
-    if env::var_os("CARGO_FEATURE_MPU").is_some() {
-        asm.file("src/arch/cortex_m/fault.S");
-        asm.file("src/arch/cortex_m/msp.S");
-        println!("cargo:rustc-link-arg=--undefined=__cortexos_msp_paint");
-    }
-    println!("cargo:rerun-if-changed=src/arch/cortex_m/fault.S");
-    println!("cargo:rerun-if-changed=src/arch/cortex_m/msp.S");
-    asm.compile("cortexos_asm");
 }
 
 fn select_board() -> String {
