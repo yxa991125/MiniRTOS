@@ -1,4 +1,11 @@
-use super::*;
+use core::sync::atomic::{AtomicU32, Ordering};
+use cortexos_arch_cm::critical::free;
+use cortexos_core::{
+    scheduler::*,
+    scheduler::fixture::{reset, select_first, set_slice, wait},
+    task::tcb::TaskState,
+    timer::systick,
+};
 use cortex_m::peripheral::SCB;
 use cortex_m_semihosting::hprintln;
 
@@ -22,52 +29,6 @@ fn create(index: usize, priority: u8) -> usize {
     create_task(entry, 0, stack, priority).unwrap()
 }
 
-fn reset() {
-    SCHED_STARTED.store(false, Ordering::Relaxed);
-    SCB::clear_pendsv();
-    init();
-}
-
-fn select_first() -> usize {
-    let pid = free(|cs| {
-        let mut tasks = TASKS.borrow(cs).borrow_mut();
-        let mut ready = READY_QUEUES.borrow(cs).borrow_mut();
-        let pid = ready_pop_highest(&mut ready, &mut tasks).unwrap_or(IDLE_PID);
-        tasks[pid].as_mut().unwrap().state = TaskState::Running;
-        CURRENT_PID.store(pid, Ordering::Relaxed);
-        pid
-    });
-    SCHED_STARTED.store(true, Ordering::Relaxed);
-    pid
-}
-
-fn wait(pid: usize, blocked: bool) {
-    free(|cs| {
-        let mut tasks = TASKS.borrow(cs).borrow_mut();
-        let mut ready = READY_QUEUES.borrow(cs).borrow_mut();
-        let mut wheel = TIMEOUT_WHEEL.borrow(cs).borrow_mut();
-        assert!(ready_remove(&mut ready, &mut tasks, pid));
-        let t = tasks[pid].as_mut().unwrap();
-        t.state = if blocked {
-            TaskState::Blocked
-        } else {
-            TaskState::Sleeping
-        };
-        t.has_timeout = blocked;
-        t.wake_tick = systick::now().wrapping_add(1);
-        assert!(timeout_push(&mut wheel, &mut tasks, pid, systick::now()));
-    });
-}
-
-fn set_slice(pid: usize, slice: u32) {
-    free(|cs| {
-        TASKS.borrow(cs).borrow_mut()[pid]
-            .as_mut()
-            .unwrap()
-            .remaining_slice = slice
-    });
-}
-
 fn pending() -> bool {
     unsafe { (*SCB::PTR).icsr.read() & (1 << 28) != 0 }
 }
@@ -75,7 +36,7 @@ fn pending() -> bool {
 fn switch_if_pending() -> usize {
     if pending() {
         let sp = free(|cs| {
-            TASKS.borrow(cs).borrow()[CURRENT_PID.load(Ordering::Relaxed)]
+            fixture::tasks(cs)[fixture::raw_pid()]
                 .as_ref()
                 .unwrap()
                 .sp
@@ -83,14 +44,14 @@ fn switch_if_pending() -> usize {
         SCB::clear_pendsv();
         assert!(!context_switch(sp).is_null());
     }
-    CURRENT_PID.load(Ordering::Relaxed)
+    fixture::raw_pid()
 }
 
 fn check_queues() {
     free(|cs| {
-        let tasks = TASKS.borrow(cs).borrow();
-        let ready = READY_QUEUES.borrow(cs).borrow();
-        let wheel = TIMEOUT_WHEEL.borrow(cs).borrow();
+        let tasks = fixture::tasks(cs);
+        let ready = fixture::ready(cs);
+        let wheel = fixture::wheel(cs);
         let mut mask = 0;
         let mut seen_ready = [false; MAX_TASKS];
         let mut seen_timeout = [false; MAX_TASKS];
@@ -116,7 +77,7 @@ fn check_queues() {
                 mask |= 1 << prio;
             }
         }
-        assert_eq!(READY_MASK.load(Ordering::Relaxed), mask);
+        assert_eq!(fixture::ready_mask(), mask);
         for bucket in 0..TIMEOUT_WHEEL_SIZE {
             let mut prev = None;
             let mut cursor = wheel.heads[bucket];
@@ -125,7 +86,7 @@ fn check_queues() {
                 seen_timeout[pid] = true;
                 let t = tasks[pid].as_ref().unwrap();
                 assert!(t.in_timeout_queue);
-                assert_eq!(timeout_bucket_index(t.wake_tick), bucket);
+                assert_eq!(fixture::bucket_index(t.wake_tick), bucket);
                 assert_eq!(t.timeout_prev, prev);
                 prev = Some(pid);
                 cursor = t.timeout_next;
@@ -137,7 +98,7 @@ fn check_queues() {
                 assert_eq!(t.pid, pid);
                 assert_eq!(t.in_ready_queue, seen_ready[pid]);
                 assert_eq!(t.in_timeout_queue, seen_timeout[pid]);
-                if pid != IDLE_PID {
+                if pid != fixture::IDLE_PID {
                     assert_eq!(t.state == TaskState::Ready, seen_ready[pid]);
                 }
                 match t.state {
@@ -146,8 +107,8 @@ fn check_queues() {
                     TaskState::Ready | TaskState::Running => assert!(!seen_timeout[pid]),
                 }
                 // Idle's state is not reset when switched out in current code.
-                if pid != IDLE_PID && t.state == TaskState::Running {
-                    assert_eq!(CURRENT_PID.load(Ordering::Relaxed), pid);
+                if pid != fixture::IDLE_PID && t.state == TaskState::Running {
+                    assert_eq!(fixture::raw_pid(), pid);
                 }
             }
         }
@@ -226,7 +187,7 @@ fn case(name: &str, priority: u8, peer: bool, slice: u32, blocked: bool) {
         for _ in 0..slice - 2 {
             tick_at(systick::on_tick());
             assert!(!pending());
-            assert_eq!(CURRENT_PID.load(Ordering::Relaxed), current);
+            assert_eq!(fixture::raw_pid(), current);
             check_queues();
         }
         assert_eq!(task_diagnostics(current).unwrap().remaining_slice, 1);
@@ -302,7 +263,7 @@ pub fn run() {
     reset();
     let sleeper = create(0, 3);
     wait(sleeper, false);
-    assert_eq!(select_first(), IDLE_PID);
+    assert_eq!(select_first(), fixture::IDLE_PID);
     tick_at(systick::on_tick());
     assert!(pending());
     assert_eq!(switch_if_pending(), sleeper);
@@ -310,7 +271,7 @@ pub fn run() {
     hprintln!(
         "PASS idle-wakeup: next={} idle_state={:?}",
         sleeper,
-        task_diagnostics(IDLE_PID).unwrap().state
+        task_diagnostics(fixture::IDLE_PID).unwrap().state
     );
 
     reset();

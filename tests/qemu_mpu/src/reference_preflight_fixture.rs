@@ -24,7 +24,7 @@ fn attempt(case: usize) -> Result<[usize; 4], task::protection::BootError> {
     let mut health = manifest.health;
     match case {
         0 => images[3] = images[0],
-        1 => images[3].priority = 8,
+        1 => images[3].set_priority(8),
         2 => pids[3] = 7,
         3 => channels[4].depth = 0,
         4 => rpcs[0].server = 0,

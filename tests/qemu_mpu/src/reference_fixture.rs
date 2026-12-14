@@ -172,7 +172,7 @@ pub fn run() -> ! {
                 layout.state.start as u32,
                 layout.state.size as u32,
                 layout.header.start as u32,
-                image.trampoline as u32 | 1,
+                image.trampoline_address() as u32 | 1,
                 layout.stack.start as u32,
             ];
         }

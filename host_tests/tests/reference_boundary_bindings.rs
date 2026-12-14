@@ -4,15 +4,21 @@ fn boundary_modules_bind_production_implementations_without_a_second_kernel() {
     let overlay=include_str!("../../tests/fixtures/app_isolation_probe/src/task_boundary.rs");
     for line in original.lines().map(str::trim).filter_map(|line|line.strip_prefix("pub mod ")) {
         let name=line.strip_suffix(';').expect("single-line task module declaration");
-        if name=="scheduler" {
-            assert_eq!(overlay.matches("include!(\"../../../../src/task/scheduler.rs\")").count(),1);
-        } else {
-            assert!(overlay.contains(&format!("#[path = \"../../../../src/task/{name}.rs\"]")),"missing {name}");
-        }
+        let binding = format!("#[path = \"../../../../src/task/{name}.rs\"] pub mod {name};");
+        assert_eq!(overlay.matches(&binding).count(), 1, "expected one production {name}");
     }
     assert!(overlay.contains("src/task/critical.rs"));
     let sync=include_str!("../../tests/fixtures/app_isolation_probe/src/sync_boundary.rs");
     for name in ["event","semaphore","mutex"] {assert!(sync.contains(&format!("src/sync/{name}.rs")));}
+    assert_eq!(include_str!("../../src/task/scheduler.rs").trim(), "pub use cortexos_core::task::scheduler::*;");
+    assert_eq!(include_str!("../../src/sync/mutex.rs").trim(), "pub use cortexos_core::sync::mutex::*;");
+    assert!(!overlay.contains("include!(") && !sync.contains("include!("));
+    let wrapper = include_str!("../../tests/fixtures/app_isolation_probe/src/trusted_boundary.rs");
+    assert!(wrapper.contains("scheduler::boundary_table_fault(||"));
+    assert!(wrapper.contains("held_then_fault(crate::task::scheduler::boundary_table_held())"));
+    assert_eq!(wrapper.matches("scheduler::boundary_table_held()").count(), 2);
+    assert!(include_str!("../../src/main.rs").contains("assert!(!cortexos_core::FIXTURES_ENABLED"));
+    assert!(!cortexos_core::FIXTURES_ENABLED);
     let log=include_str!("../../tests/fixtures/app_isolation_probe/src/log_boundary.rs");
     assert_eq!(log.matches("include!(\"../../../../src/log.rs\")").count(),1);
     assert!(log.find("record_published(record)").unwrap()<log.find("production::fault_write_record(record,privilege)").unwrap());

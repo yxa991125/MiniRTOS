@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/cortexos-types", "crates/cortexos-arch-cm"]
+members = [".", "crates/cortexos-types", "crates/cortexos-arch-cm", "crates/cortexos-core"]
 resolver = "2"
 exclude = [
     "host_tests",
@@ -20,12 +20,13 @@ edition = "2024"
 default = ["board-f411-nucleo"]
 board-f411-nucleo = ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f411"]
 board-f407vet6-c63a = ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f407"]
-bench = []
-mpu = ["cortexos-arch-cm/mpu"]
-mpu-reference = ["mpu", "cortexos-types/mpu-reference", "cortexos-arch-cm/mpu-reference"]
+bench = ["cortexos-core/bench"]
+mpu = ["cortexos-arch-cm/mpu", "cortexos-core/mpu"]
+mpu-reference = ["mpu", "cortexos-core/mpu-reference", "cortexos-types/mpu-reference", "cortexos-arch-cm/mpu-reference"]
 mpu-bench = ["mpu-reference", "cortexos-types/mpu-bench", "cortexos-arch-cm/mpu-bench"]
 
 [dependencies]
+cortexos-core = { path = "crates/cortexos-core" }
 cortexos-arch-cm = { path = "crates/cortexos-arch-cm" }
 cortexos-types = { path = "crates/cortexos-types" }
 cortex-m = { version = "0.7", features = ["critical-section-single-core"] }

@@ -239,7 +239,7 @@ pub fn register() {
         BootImage::zeroed::<Actor>(F411_DOMAINS[2],4,health).unwrap(),
         BootImage::zeroed::<Actor>(F411_DOMAINS[0],5,peer).unwrap(),
     ]};
-    assert!(images.iter().all(|i|i.domain.permissions==0));
+    assert!(images.iter().all(|i|i.domain().permissions==0));
     let pids=scheduler::preview_boot_images(&images).unwrap();let ids=TaskIds::new(pids).unwrap();
     let m=Manifest::new(ids);let policy=m.policy().unwrap();
     for slot in 0..12 {assert!(policy.kind_at(slot).is_some());}

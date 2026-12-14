@@ -448,7 +448,7 @@ fn reject_one_boot_service(images: &[BootImage; 5], pids: &[usize; 5], case: usi
             BootError::IdentityChanged
         }
         7 => {
-            images[4].priority = scheduler::MAX_PRIORITY as u8;
+            images[4].set_priority(scheduler::MAX_PRIORITY as u8);
             BootError::Images(ImageError::InvalidPriority)
         }
         _ => unreachable!(),

@@ -99,6 +99,8 @@ def geometry(data):
     require(all(a+n<=b for (a,n),(b,_) in zip(ordered,ordered[1:])),"overlapping MSP fields")
     cookie,section=symbol(lambda n:n=="__cortexos_msp_paint_cookie",0)
     require(section.name==".uninit" and section["sh_size"]==4 and section["sh_addr"]==cookie["st_value"],"cookie storage differs")
+    # Match the module suffix across CortexOS and cortexos_core; symbol()
+    # still requires exactly one live owner of each resource, including archives.
     ticks,_=symbol(lambda n:"7systick5TICKS" in n,4)
     idle,_=symbol(lambda n:"9scheduler10IDLE_STACK" in n,512)
     def address(name):

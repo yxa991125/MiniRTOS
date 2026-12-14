@@ -1,0 +1,17 @@
+[package]
+name = "cortexos-core"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+mpu = ["cortexos-arch-cm/mpu"]
+mpu-reference = ["mpu", "cortexos-arch-cm/mpu-reference", "cortexos-types/mpu-reference"]
+bench = []
+boundary-fault-fixture = []
+uart-fixture = ["mpu"]
+qemu-fixture = []
+
+[dependencies]
+cortexos-types = { path = "../cortexos-types" }
+cortexos-arch-cm = { path = "../cortexos-arch-cm" }
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }

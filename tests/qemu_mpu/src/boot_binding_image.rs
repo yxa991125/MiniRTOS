@@ -1,4 +1,6 @@
-// Included only in the QEMU image module, with access to the real private header.
+use core::mem::size_of;
+use cortexos_core::task::image::fixture::{Binding, Bootstrap, initializer, static_trampoline};
+use super::domain::Domain;
 #[derive(Clone, Copy)]
 struct CapturedHeader {
     address: usize,
@@ -11,52 +13,52 @@ static BINDING_CHECKED: core::sync::atomic::AtomicU32 = core::sync::atomic::Atom
 fn unexpected<T>(_: &'static mut T) -> ! { loop { core::hint::spin_loop() } }
 fn unexpected_trampoline(_: usize) -> ! { loop { core::hint::spin_loop() } }
 
-fn description_matches<T: StaticTask>(image: BootImage, domain: Domain, priority: u8,
+fn description_matches<T: StaticTask>(image: Binding, domain: Domain, priority: u8,
                                     worker: fn(&'static mut T) -> !) -> bool {
     image.domain == domain && image.priority == priority
         && ImageLayout::for_state::<T>(domain) == Ok(image.layout)
         && image.entry_address == worker as usize
-        && image.trampoline as usize == enter_static::<T> as usize
+        && image.trampoline == static_trampoline::<T>()
         && T::ENTRY as usize == worker as usize
-        && image.initialize_header as usize == initialize::<T> as usize
+        && image.initialize_header == initializer::<T>()
 }
 
 unsafe fn header_matches<T: 'static>(image: BootImage, worker: fn(&'static mut T) -> !) -> bool {
     // Called only after production registration, before any task can run; the
     // observer checks the fixed trusted domain/ranges before this private read.
-    let header = unsafe { (image.layout.header.start as *const Bootstrap<T>).read() };
-    header.entry as usize == worker as usize && header.state as usize == image.layout.state.start
+    let header = unsafe { (image.layout().header.start as *const Bootstrap<T>).read() };
+    header.entry as usize == worker as usize && header.state as usize == image.layout().state.start
 }
 
 fn check<T: StaticTask>(role: &str, pid: usize, image: BootImage, domain: Domain,
                      priority: u8, worker: fn(&'static mut T) -> !) -> CapturedHeader {
-    assert!(description_matches(image, domain, priority, worker));
-    assert_eq!(image.layout.header.size, 8);
-    assert!(domain.arena.contains(image.layout.header.start, 8));
-    assert!(domain.arena.contains(image.layout.state.start, size_of::<T>()));
-    assert!(image.layout.state.end().unwrap() <= domain.stack.start);
+    assert!(description_matches(image.binding(), domain, priority, worker));
+    assert_eq!(image.layout().header.size, 8);
+    assert!(domain.arena.contains(image.layout().header.start, 8));
+    assert!(domain.arena.contains(image.layout().state.start, size_of::<T>()));
+    assert!(image.layout().state.end().unwrap() <= domain.stack.start);
     assert!(unsafe { header_matches(image, worker) });
-    let state = unsafe { core::slice::from_raw_parts(image.layout.state.start as *const u8, size_of::<T>()) };
+    let state = unsafe { core::slice::from_raw_parts(image.layout().state.start as *const u8, size_of::<T>()) };
     assert!(state.iter().all(|&b| b == 0));
     // Negative controls change expectations or a metadata copy, never the live
     // initialized header/TCB. This is not a kernel rejection of own-arena writes.
-    assert!(!description_matches(image, domain, priority + 1, worker));
-    let mut changed = image;
+    assert!(!description_matches(image.binding(), domain, priority + 1, worker));
+    let mut changed = image.binding();
     changed.layout.state.start += 4;
     assert!(!description_matches(changed, domain, priority, worker));
-    changed = image;
-    changed.trampoline = unexpected_trampoline;
+    changed = image.binding();
+    changed.trampoline = unexpected_trampoline as usize;
     assert!(!description_matches(changed, domain, priority, worker));
-    assert!(!description_matches(image, domain, priority, unexpected::<T>));
+    assert!(!description_matches(image.binding(), domain, priority, unexpected::<T>));
     assert!(!unsafe { header_matches(image, unexpected::<T>) });
     let sp = crate::task::scheduler::assert_initial_binding(pid, image);
     let mut bytes = [0; 8];
-    unsafe { core::ptr::copy_nonoverlapping(image.layout.header.start as *const u8, bytes.as_mut_ptr(), 8) };
+    unsafe { core::ptr::copy_nonoverlapping(image.layout().header.start as *const u8, bytes.as_mut_ptr(), 8) };
     cortex_m_semihosting::hprintln!(
         "BOOT_IMAGE_BINDING role={} pid={} arena={:#x} priority={} header={:#x} state={:#x} worker={:#x} trampoline={:#x} sp={:#x} control=0x3 exc=0xfffffffd valid=true",
-        role, pid, domain.arena.start, priority, image.layout.header.start, image.layout.state.start,
-        worker as usize, image.trampoline as usize, sp);
-    CapturedHeader { address: image.layout.header.start, bytes }
+        role, pid, domain.arena.start, priority, image.layout().header.start, image.layout().state.start,
+        worker as usize, image.trampoline_address(), sp);
+    CapturedHeader { address: image.layout().header.start, bytes }
 }
 
 #[inline(never)]

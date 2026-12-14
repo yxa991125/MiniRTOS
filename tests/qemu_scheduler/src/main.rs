@@ -7,42 +7,15 @@ use cortex_m_rt::entry;
 use cortex_m_semihosting::{debug, hprintln};
 
 mod task {
-    #[path = "../../../../src/task/critical.rs"] pub(crate) mod critical;
-    pub mod domain {
-        include!("../../../src/task/domain.rs");
-    }
-    pub mod tcb {
-        include!("../../../src/task/tcb.rs");
-    }
-    pub mod diagnostics {
-        include!("../../../src/task/diagnostics.rs");
-    }
-    pub mod scheduler {
-        include!("../../../src/task/scheduler.rs");
-        pub mod validation {
-            include!("validation.rs");
-        }
-    }
+    pub use cortexos_core::task::{scheduler, tcb};
     pub mod context {
         include!("../../../src/task/context.rs");
     }
 }
 
-mod timer {
-    pub mod systick {
-        include!("../../../src/timer/systick.rs");
-    }
-    pub mod soft_timer {
-        include!("../../../src/timer/soft_timer.rs");
-    }
-}
-
-mod sync {
-    pub mod semaphore { include!("../../../src/sync/semaphore.rs"); }
-    pub mod mutex { include!("../../../src/sync/mutex.rs"); }
-    pub mod event { include!("../../../src/sync/event.rs"); }
-}
+use cortexos_core::{sync, timer};
 mod trusted_sync;
+mod validation;
 
 // Only logging is replaced; the tested scheduler and exception paths are original.
 mod log {
@@ -167,10 +140,10 @@ fn live_high(arg: usize) -> ! {
         } else {
             "characterize"
         },
-        task::scheduler::validation::DETERMINISTIC_CASES,
-        task::scheduler::validation::gap_count()
+        validation::DETERMINISTIC_CASES,
+        validation::gap_count()
     );
-    finish(!cfg!(feature = "contract") || task::scheduler::validation::gap_count() == 0)
+    finish(!cfg!(feature = "contract") || validation::gap_count() == 0)
 }
 
 fn live_low(arg: usize) -> ! {
@@ -188,7 +161,7 @@ fn live_low(arg: usize) -> ! {
 #[entry]
 fn main() -> ! {
     hprintln!("CortexOS scheduler validation: netduinoplus2");
-    cortex_m::interrupt::free(|_| task::scheduler::validation::run());
+    cortex_m::interrupt::free(|_| validation::run());
     let mut cp = cortex_m::Peripherals::take().unwrap();
     unsafe {
         cp.SCB

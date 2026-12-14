@@ -129,8 +129,8 @@ mod kernel {
         assert_eq!(N, 4);
         assert_eq!(&planned[..], &[2, 3, 4, 5]);
         for (i, image) in images.iter().enumerate() {
-            assert_eq!(image.domain, crate::reference_app_config::DOMAINS[i]);
-            assert_eq!(image.priority, crate::reference_app_config::PRIORITIES[i]);
+            assert_eq!(image.domain(), crate::reference_app_config::DOMAINS[i]);
+            assert_eq!(image.priority(), crate::reference_app_config::PRIORITIES[i]);
         }
         assert_eq!(channels, &crate::reference_app_config::CHANNELS);
         assert_eq!(uarts, &crate::reference_app_config::UARTS);
@@ -182,10 +182,10 @@ fn four_image_descriptions_keep_typed_layouts_and_never_enter_tasks() {
         core::mem::size_of::<app_state::HealthPrivate>(),
     ];
     for (i, image) in images.iter().enumerate() {
-        assert_eq!(image.domain, reference_app_config::DOMAINS[i]);
-        assert_eq!(image.priority, reference_app_config::PRIORITIES[i]);
+        assert_eq!(image.domain(), reference_app_config::DOMAINS[i]);
+        assert_eq!(image.priority(), reference_app_config::PRIORITIES[i]);
         assert_eq!(image.layout().state.size, sizes[i]);
-        assert_eq!(image.domain.permissions, 0);
+        assert_eq!(image.domain().permissions, 0);
     }
 }
 #[test]

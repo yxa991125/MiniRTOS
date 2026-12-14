@@ -30,8 +30,9 @@ mod task{
     #[path="../../../../src/task/tcb.rs"] pub mod tcb;
     #[path="../../../../src/task/image.rs"] pub mod image;
     pub mod scheduler{
-        include!("../../../src/task/scheduler.rs");
-        pub fn data_saved_sp(pid:usize)->usize{free(|cs|TASKS.borrow(cs).borrow()[pid].as_ref().unwrap().sp as usize)}
+        pub use cortexos_core::scheduler::*;
+        use cortexos_arch_cm::critical::free;
+        pub fn data_saved_sp(pid:usize)->usize{free(|cs|fixture::tasks(cs)[pid].as_ref().unwrap().sp as usize)}
     }
     #[path="../../../../src/task/health.rs"] pub mod health;
     #[path="../../../../src/task/stack_sample.rs"] pub mod stack_sample;

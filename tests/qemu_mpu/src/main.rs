@@ -78,9 +78,9 @@ mod production_log {
 #[cfg(cortexos_case = "fault-matrix")]
 mod sync {
     pub mod mutex {
-        include!("../../../src/sync/mutex.rs");
+        pub use cortexos_core::sync::mutex::*;
         pub fn assert_borrowed<T>(lock:&IrqMutex<T>) {
-            free(|cs|assert!(lock.inner.borrow(cs).try_borrow().is_err()));
+            assert!(boundary_held(lock));
         }
     }
 }
@@ -250,7 +250,7 @@ mod task {
     #[path = "../../../../src/task/health.rs"]
     pub mod health;
     pub mod image {
-        include!("../../../src/task/image.rs");
+        pub use cortexos_core::task::image::*;
         #[cfg(any(cortexos_case = "boot-pending", cortexos_case = "protected-startup"))]
         include!("boot_binding_image.rs");
     }
@@ -279,11 +279,19 @@ mod task {
         include!("../../../src/task/diagnostics.rs");
     }
     pub mod scheduler {
-        include!("../../../src/task/scheduler.rs");
+        pub use cortexos_core::scheduler::*;
+        #[cfg(any(cortexos_case = "boot-pending", cortexos_case = "protected-startup",
+                  cortexos_case = "boot-rollback", cortexos_case = "rpc-submit", cortexos_case = "wait-wrap"))]
+        use cortexos_arch_cm::critical::free;
+        #[cfg(any(cortexos_case = "boot-pending", cortexos_case = "protected-startup",
+                  cortexos_case = "boot-rollback"))]
+        use super::domain::TaskPrivilege;
+        #[cfg(any(cortexos_case = "boot-pending", cortexos_case = "protected-startup", cortexos_case = "wait-wrap"))]
+        use super::tcb::TaskState;
         #[cfg(cortexos_case="wait-wrap")]
         pub fn wait_wrap_task()->(TaskState,bool,bool,u32,usize,usize){
             free(|cs|{
-                let tasks=TASKS.borrow(cs).borrow();let wheel=TIMEOUT_WHEEL.borrow(cs).borrow();let ready=READY_QUEUES.borrow(cs).borrow();
+                let tasks=fixture::tasks(cs);let wheel=fixture::wheel(cs);let ready=fixture::ready(cs);
                 let mut timed=0;let mut queued=0;
                 for head in &wheel.heads{
                     let mut cursor=*head;let mut seen=0;
@@ -299,34 +307,31 @@ mod task {
         #[cfg(cortexos_case = "rpc-submit")]
         pub fn assert_submit_initial(stage:u32) {
             let(msp,boundary)=crate::trusted_stack::boundary();
-            let sane=free(|cs|{let tasks=TASKS.borrow(cs).borrow();(1..=4).all(|pid|{
-                match tasks[pid].as_ref(){Some(task)=>stage!=0&&stack_pointer_is_sane(task,task.sp),None=>stage==0}
-            })});
+            let sane = free(|cs| (1..=4).all(|pid| match fixture::saved_stack_sane(cs, pid) {
+                Some(valid) => stage != 0 && valid,
+                None => stage == 0,
+            }));
             cortex_m_semihosting::hprintln!("RPC_SUBMIT_BOOT stage={} msp={} initial_sane={} boundary={}",stage,msp,sane,boundary);
             assert!(sane&&boundary);
         }
         #[cfg(cortexos_case = "fault-matrix")]
         pub fn fault_with_borrowed_tasks()->! {
-            free(|cs| {
-                let tasks=TASKS.borrow(cs).borrow_mut();
-                core::hint::black_box(&*tasks);
-                crate::fault_fixture::trusted_fault()
-            })
+            boundary_table_fault(|| crate::fault_fixture::trusted_fault())
         }
         #[cfg(cortexos_case = "fault-matrix")]
         pub fn assert_fault_table_borrowed() {
-            free(|cs| assert!(TASKS.borrow(cs).try_borrow().is_err()));
+            assert!(boundary_table_held());
         }
         #[cfg(any(cortexos_case = "boot-pending", cortexos_case = "protected-startup"))]
         include!("boot_binding_scheduler.rs");
         #[cfg(cortexos_case = "protected-startup")]
         pub(crate) fn assert_startup_unpublished() {
             free(|cs| {
-                assert_eq!(CURRENT_PID.load(Ordering::Relaxed), INVALID_PID);
-                assert!(!SCHED_STARTED.load(Ordering::Relaxed));
-                assert!(!BOOT_PENDING.load(Ordering::Relaxed));
-                assert_eq!(READY_MASK.load(Ordering::Relaxed), 0);
-                let tasks = TASKS.borrow(cs).borrow();
+                assert_eq!(fixture::raw_pid(), fixture::INVALID_PID);
+                assert!(!fixture::started());
+                assert!(!fixture::boot_pending());
+                assert_eq!(fixture::ready_mask(), 0);
+                let tasks = fixture::tasks(cs);
                 assert!(tasks[0].is_some());
                 assert!(tasks[1..].iter().all(Option::is_none));
                 assert_eq!(tasks[0].as_ref().unwrap().privilege, TaskPrivilege::Trusted);
@@ -335,10 +340,10 @@ mod task {
         #[cfg(cortexos_case = "protected-startup")]
         pub(crate) fn assert_startup_selected_not_armed() {
             free(|cs| {
-                assert_eq!(CURRENT_PID.load(Ordering::Relaxed), 1);
-                assert!(!SCHED_STARTED.load(Ordering::Relaxed));
-                assert!(!BOOT_PENDING.load(Ordering::Relaxed));
-                let tasks = TASKS.borrow(cs).borrow();
+                assert_eq!(fixture::raw_pid(), 1);
+                assert!(!fixture::started());
+                assert!(!fixture::boot_pending());
+                let tasks = fixture::tasks(cs);
                 assert_eq!(tasks[1].as_ref().unwrap().state, super::tcb::TaskState::Running);
                 assert!(tasks[..6].iter().all(Option::is_some));
                 assert!(tasks[6..].iter().all(Option::is_none));
@@ -347,11 +352,11 @@ mod task {
         #[cfg(cortexos_case = "boot-rollback")]
         pub fn assert_unpublished_app() {
             free(|cs| {
-                assert_eq!(CURRENT_PID.load(Ordering::Relaxed), INVALID_PID);
-                assert!(!SCHED_STARTED.load(Ordering::Relaxed));
-                assert!(!BOOT_PENDING.load(Ordering::Relaxed));
-                assert_eq!(READY_MASK.load(Ordering::Relaxed), 1 << 7);
-                let tasks = TASKS.borrow(cs).borrow();
+                assert_eq!(fixture::raw_pid(), fixture::INVALID_PID);
+                assert!(!fixture::started());
+                assert!(!fixture::boot_pending());
+                assert_eq!(fixture::ready_mask(), 1 << 7);
+                let tasks = fixture::tasks(cs);
                 for (pid, task) in tasks.iter().enumerate() {
                     if pid > 1 { assert!(task.is_none()); continue; }
                     let task = task.as_ref().unwrap();
@@ -376,17 +381,17 @@ mod task {
                     assert_eq!(task.heartbeat_last_seen_tick, 0);
                     assert_eq!(task.sp as usize, (task.stack_end as usize & !7) - 18 * 4);
                 }
-                let ready = READY_QUEUES.borrow(cs).borrow();
+                let ready = fixture::ready(cs);
                 for priority in 0..MAX_PRIORITY {
                     assert_eq!(ready.heads[priority], if priority == 7 { Some(1) } else { None });
                     assert_eq!(ready.tails[priority], if priority == 7 { Some(1) } else { None });
                     assert_eq!(ready.counts[priority], if priority == 7 { 1 } else { 0 });
                 }
-                let wheel = TIMEOUT_WHEEL.borrow(cs).borrow();
+                let wheel = fixture::wheel(cs);
                 assert!(wheel.heads.iter().all(Option::is_none));
                 assert!(wheel.tails.iter().all(Option::is_none));
                 assert_eq!(wheel.last_tick, 0);
-                assert!(STACK_SAMPLES.borrow(cs).borrow().iter().all(|s| s.free().is_none()));
+                assert!(fixture::samples(cs).iter().all(|s| s.free().is_none()));
             });
         }
     }
@@ -544,14 +549,16 @@ mod task {
 }
 mod timer {
     pub mod systick {
-        include!("../../../src/timer/systick.rs");
+        pub use cortexos_core::timer::systick::*;
+        #[cfg(any(cortexos_case = "rpc-wrap",cortexos_case = "rpc-accept",cortexos_case = "rpc-submit",cortexos_case="uart-wrap",cortexos_case="queue-wrap",cortexos_case="wait-wrap"))]
+        use core::sync::atomic::{AtomicU32, Ordering};
         #[cfg(any(cortexos_case = "rpc-wrap",cortexos_case = "rpc-accept",cortexos_case = "rpc-submit",cortexos_case="uart-wrap",cortexos_case="queue-wrap",cortexos_case="wait-wrap"))]
         static SEEDS: AtomicU32 = AtomicU32::new(0);
         #[cfg(any(cortexos_case = "rpc-wrap",cortexos_case = "rpc-accept",cortexos_case = "rpc-submit",cortexos_case="uart-wrap",cortexos_case="queue-wrap",cortexos_case="wait-wrap"))]
         pub fn seed_before_init(syst: &mut cortex_m::peripheral::SYST, tick: u32) {
             assert!(!syst.is_counter_enabled() && !syst.is_interrupt_enabled());
             assert_eq!(SEEDS.compare_exchange(0, 1, Ordering::Relaxed, Ordering::Relaxed), Ok(0));
-            assert_eq!(TICKS.compare_exchange(0, tick, Ordering::Relaxed, Ordering::Relaxed), Ok(0));
+            seed_ticks(tick);
         }
         #[cfg(any(cortexos_case = "rpc-wrap",cortexos_case = "rpc-accept",cortexos_case = "rpc-submit",cortexos_case="uart-wrap",cortexos_case="queue-wrap",cortexos_case="wait-wrap"))]
         pub fn seed_count() -> u32 { SEEDS.load(Ordering::Relaxed) }

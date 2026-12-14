@@ -79,6 +79,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cortexos-core"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortexos-arch-cm",
+ "cortexos-types",
+]
+
+[[package]]
 name = "cortexos-qemu-mpu"
 version = "0.1.0"
 dependencies = [
@@ -87,6 +96,7 @@ dependencies = [
  "cortex-m-rt",
  "cortex-m-semihosting",
  "cortexos-arch-cm",
+ "cortexos-core",
  "cortexos-types",
 ]
 

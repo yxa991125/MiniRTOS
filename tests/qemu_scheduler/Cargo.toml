@@ -9,6 +9,7 @@ edition = "2024"
 contract = []
 
 [dependencies]
+cortexos-core = { path = "../../crates/cortexos-core", features = ["qemu-fixture"] }
 cortexos-arch-cm = { path = "../../crates/cortexos-arch-cm" }
 cortexos-types = { path = "../../crates/cortexos-types" }
 cortex-m = { version = "=0.7.7", features = ["critical-section-single-core"] }

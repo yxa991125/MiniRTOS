@@ -34,6 +34,7 @@ ROW_RE = re.compile(
 
 TYPES_SRC = "crates/cortexos-types/src"
 ARCH_CRATE = "crates/cortexos-arch-cm"
+CORE_SRC = "crates/cortexos-core/src"
 TYPES_BUCKETS = {
     "core-sched": {"task_state", "trace"},
     "arch-cm-mpu": {"fault_state", "mpu_region", "msp_state", "startup_config", "task_frame"},
@@ -47,6 +48,11 @@ TYPES_BUCKETS = {
 }
 # LLD may only have a length-prefixed Rust input section, without a child symbol.
 TYPES_MODULE = re.compile(r"cortexos_types(?:::|\.\.|\d+)([a-z_]+)")
+CORE_MODULE = re.compile(r"cortexos_core(?:::|\.\.|\d+)(?:task(?:::|\.\.|\d+))?([a-z_]+)")
+
+
+def core_bucket(module: str) -> str:
+    return {"image": "isolation-svc", "ipc": "services-ipc-wait"}.get(module, "core-sched")
 
 
 def types_bucket(module: str) -> str:
@@ -60,6 +66,8 @@ def classify_symbol(symbol: str, in_desc: str = "", out_sec: str = "") -> str:
         return "arch-cm-mpu"
     if out_sec == ".cortexos.identity":
         return "isolation-svc"
+    if match := CORE_MODULE.search(text):
+        return core_bucket(match[1])
     if "cortexos_arch_cm" in text:
         return "arch-cm-mpu"
     if match := TYPES_MODULE.search(text):
@@ -414,6 +422,9 @@ def parse_lld_map(map_path: Path) -> dict[str, Any]:
 
 
 def classify_src_file(rel_posix: str) -> str:
+    if rel_posix.startswith(CORE_SRC + "/"):
+        module = rel_posix.removeprefix(CORE_SRC + "/").removeprefix("task/").split("/")[0]
+        return core_bucket(Path(module).stem)
     if rel_posix.startswith(TYPES_SRC + "/"):
         return types_bucket(Path(rel_posix).stem)
     if any(

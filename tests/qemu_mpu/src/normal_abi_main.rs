@@ -46,25 +46,29 @@ mod task {
     #[path = "../../../../src/task/tcb.rs"] pub mod tcb;
     #[path = "../../../../src/task/image.rs"] pub mod image;
     pub mod scheduler {
-        include!("../../../src/task/scheduler.rs");
+        pub use cortexos_core::scheduler::*;
+        use core::cell::RefCell;
+        use cortex_m::interrupt::Mutex;
+        use cortexos_arch_cm::critical::free;
+        use super::tcb::{TaskState, Tcb};
         static NORMAL_SAMPLE_BEFORE:Mutex<RefCell<[super::stack_sample::Sample;MAX_TASKS]>>=
             Mutex::new(RefCell::new([super::stack_sample::Sample::new();MAX_TASKS]));
         pub fn normal_sample_capture(){free(|cs|{
-            let samples=STACK_SAMPLES.borrow(cs).borrow();let mut saved=NORMAL_SAMPLE_BEFORE.borrow(cs).borrow_mut();
+            let samples=fixture::samples(cs);let mut saved=NORMAL_SAMPLE_BEFORE.borrow(cs).borrow_mut();
             for(dst,src)in saved.iter_mut().zip(samples.iter()){*dst=*src;}
         });}
         pub fn normal_samples_unchanged(except:Option<usize>)->bool{free(|cs|{
-            let samples=STACK_SAMPLES.borrow(cs).borrow();let saved=NORMAL_SAMPLE_BEFORE.borrow(cs).borrow();
+            let samples=fixture::samples(cs);let saved=NORMAL_SAMPLE_BEFORE.borrow(cs).borrow();
             samples.iter().zip(saved.iter()).enumerate().all(|(pid,(a,b))|Some(pid)==except||a==b)
         })}
         static NORMAL_HEARTBEAT_BEFORE:Mutex<RefCell<[[u32;3];MAX_TASKS]>>=Mutex::new(RefCell::new([[0;3];MAX_TASKS]));
         fn normal_hb(task:Option<&Tcb>)->[u32;3]{task.map(|t|[t.heartbeat_registered as u32,t.heartbeat_timeout_ticks,t.heartbeat_last_seen_tick]).unwrap_or([0;3])}
-        pub fn normal_heartbeat_capture(){free(|cs|{let tasks=TASKS.borrow(cs).borrow();let mut saved=NORMAL_HEARTBEAT_BEFORE.borrow(cs).borrow_mut();for(pid,row)in saved.iter_mut().enumerate(){*row=normal_hb(tasks[pid].as_ref());}});}
+        pub fn normal_heartbeat_capture(){free(|cs|{let tasks=fixture::tasks(cs);let mut saved=NORMAL_HEARTBEAT_BEFORE.borrow(cs).borrow_mut();for(pid,row)in saved.iter_mut().enumerate(){*row=normal_hb(tasks[pid].as_ref());}});}
         pub fn normal_heartbeat_saved(pid:usize)->u32{free(|cs|NORMAL_HEARTBEAT_BEFORE.borrow(cs).borrow()[pid][2])}
-        pub fn normal_heartbeats_unchanged(except:Option<(usize,u32)>)->bool{free(|cs|{let tasks=TASKS.borrow(cs).borrow();let saved=NORMAL_HEARTBEAT_BEFORE.borrow(cs).borrow();saved.iter().enumerate().all(|(pid,row)|{
+        pub fn normal_heartbeats_unchanged(except:Option<(usize,u32)>)->bool{free(|cs|{let tasks=fixture::tasks(cs);let saved=NORMAL_HEARTBEAT_BEFORE.borrow(cs).borrow();saved.iter().enumerate().all(|(pid,row)|{
             let mut expected=*row;if let Some((owner,tick))=except{if pid==owner{expected[2]=tick;}}normal_hb(tasks[pid].as_ref())==expected
         })})}
-        pub fn normal_sleep_state(pid:usize)->(TaskState,u32,bool,bool){free(|cs|{let tasks=TASKS.borrow(cs).borrow();let t=tasks[pid].as_ref().unwrap();(t.state,t.wake_tick,t.has_timeout,t.in_timeout_queue)})}
+        pub fn normal_sleep_state(pid:usize)->(TaskState,u32,bool,bool){free(|cs|{let tasks=fixture::tasks(cs);let t=tasks[pid].as_ref().unwrap();(t.state,t.wake_tick,t.has_timeout,t.in_timeout_queue)})}
     }
     #[path = "../../../../src/task/health.rs"] pub mod health;
     #[path = "../../../../src/task/stack_sample.rs"] pub mod stack_sample;

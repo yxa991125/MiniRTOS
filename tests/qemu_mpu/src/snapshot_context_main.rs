@@ -26,8 +26,9 @@ mod task {
     #[path="../../../../src/task/tcb.rs"] pub mod tcb;
     #[path="../../../../src/task/image.rs"] pub mod image;
     pub mod scheduler {
-        include!("../../../src/task/scheduler.rs");
-        pub fn edge_samples()->[super::stack_sample::Sample;MAX_TASKS]{free(|cs|*STACK_SAMPLES.borrow(cs).borrow())}
+        pub use cortexos_core::scheduler::*;
+        use cortexos_arch_cm::critical::free;
+        pub fn edge_samples()->[super::stack_sample::Sample;MAX_TASKS]{free(|cs|*fixture::samples(cs))}
     }
     #[path="../../../../src/task/health.rs"] pub mod health;
     #[path="../../../../src/task/stack_sample.rs"] pub mod stack_sample;

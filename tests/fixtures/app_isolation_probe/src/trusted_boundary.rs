@@ -24,7 +24,9 @@ pub extern "C" fn __wrap___cortexos_validate_bootstrap() {
     APP_BOUNDARY_STATE[2].store(bootstrap_mask as u32,Ordering::Release);
     APP_BOUNDARY_STATE[3].store(ipsr,Ordering::Release);
     match SPEC.case {
-        8=>crate::task::scheduler::boundary_table_fault(),
+        8=>crate::task::scheduler::boundary_table_fault(|| {
+            held_then_fault(crate::task::scheduler::boundary_table_held())
+        }),
         9=>{
             crate::log::with_logger(|_|held_then_fault(crate::log::boundary_logger_held()));
             panic!("logger fault returned");

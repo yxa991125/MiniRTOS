@@ -6,10 +6,11 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-mpu-reference = ["cortexos-types/mpu-reference"]
+mpu-reference = ["cortexos-types/mpu-reference", "cortexos-core/mpu-reference"]
 
 [dependencies]
+cortexos-core = { path = "../crates/cortexos-core", features = ["mpu"] }
 cortexos-types = { path = "../crates/cortexos-types", features = ["aux-uart-fixture", "rpc-identity-fixture", "message-fixture"] }
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(cortexos_uart_fixture)', 'cfg(cortexos_rpc_identity_fixture)', 'cfg(feature, values("mpu", "mpu-bench", "board-f411-nucleo"))'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(cortexos_uart_fixture)', 'cfg(cortexos_rpc_identity_fixture)', 'cfg(feature, values("mpu", "mpu-bench", "board-f411-nucleo", "qemu-fixture"))'] }

@@ -10,19 +10,7 @@
 #[path = "../../../../src/task/message.rs"] pub mod message;
 #[path = "../../../../src/task/protection.rs"] pub mod protection;
 #[path = "../../../../src/task/rpc.rs"] pub mod rpc;
-pub mod scheduler {
-    include!("../../../../src/task/scheduler.rs");
-    pub(crate) fn boundary_table_held() -> bool {
-        free(|cs| TASKS.borrow(cs).try_borrow().is_err())
-    }
-    pub(crate) fn boundary_table_fault() -> ! {
-        free(|cs| {
-            let tasks=TASKS.borrow(cs).borrow_mut();
-            core::hint::black_box(&*tasks);
-            crate::trusted_boundary::held_then_fault(boundary_table_held())
-        })
-    }
-}
+#[path = "../../../../src/task/scheduler.rs"] pub mod scheduler;
 #[path = "../../../../src/task/service_policy.rs"] pub mod service_policy;
 #[path = "../../../../src/task/syscall_abi.rs"] pub mod syscall_abi;
 #[path = "../../../../src/task/tcb.rs"] pub mod tcb;

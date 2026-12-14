@@ -1,6 +1,8 @@
 #![no_std]
 #![no_main]
 
+const _: () = assert!(!cortexos_core::FIXTURES_ENABLED, "kernel fixtures forbidden in firmware");
+
 #[cfg(context_native_irq)]
 compile_error!("native IRQ stimulus must never be enabled in product firmware");
 use cortex_m_rt::entry;

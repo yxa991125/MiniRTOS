@@ -76,6 +76,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cortexos-core"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortexos-arch-cm",
+ "cortexos-types",
+]
+
+[[package]]
 name = "cortexos-types"
 version = "0.1.0"
 
@@ -86,6 +95,7 @@ dependencies = [
  "cortex-m",
  "cortex-m-rt",
  "cortexos-arch-cm",
+ "cortexos-core",
  "cortexos-types",
  "embedded-hal 1.0.0",
  "fugit",

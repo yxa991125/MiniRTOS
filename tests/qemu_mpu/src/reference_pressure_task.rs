@@ -24,7 +24,7 @@ pub mod protection{
 }
 #[path="../../../src/task/rpc.rs"] pub mod rpc;
 pub mod scheduler {
-    include!("../../../src/task/scheduler.rs");
+    pub use cortexos_core::scheduler::*;
     #[cfg(feature="reference-authorization")]
     include!("svc_frame_lookup_fixture.rs");
 }

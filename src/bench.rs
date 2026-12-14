@@ -545,12 +545,14 @@ pub fn task_a(_arg: usize) -> ! {
 
     repark_helper();
 
+    cortexos_core::scheduler::set_idle_wfi_enabled(false);
     STAGE.store(STAGE_SLEEP, Ordering::Relaxed);
     log::log_line("bench: sleep-wakeup start");
     let sleep_stats = run_sleep_bench();
     print_stats("sleep_1tick_extra", sleep_stats);
 
     STAGE.store(STAGE_IRQ, Ordering::Relaxed);
+    cortexos_core::scheduler::set_idle_wfi_enabled(true);
     log::log_line("bench: irq-to-task start");
     let irq_stats = run_irq_bench();
     print_stats("tim2_irq_to_task", irq_stats.stats);
@@ -1821,11 +1823,6 @@ fn log_sample_timeout(stage: &str, sample: u32) {
     log::with_logger(|tx| {
         let _ = writeln!(tx, "bench:{} timeout sample={}", stage, sample);
     });
-}
-
-#[cfg(feature = "bench")]
-pub fn idle_allows_wfi() -> bool {
-    STAGE.load(Ordering::Relaxed) != STAGE_SLEEP
 }
 
 #[cfg(feature = "bench")]

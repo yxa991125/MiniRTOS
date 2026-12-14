@@ -1,6 +1,9 @@
+use cortexos_arch_cm::critical::free;
+use super::domain::TaskPrivilege;
+
 pub(crate) fn reference_frame_lookup(sp: usize, role: usize) {
     free(|cs| {
-        let pid = CURRENT_PID.load(Ordering::Relaxed);
+        let pid = fixture::raw_pid();
         let before = (
             cortex_m::register::basepri::read(),
             cortex_m::register::primask::read().is_active(),
@@ -9,7 +12,7 @@ pub(crate) fn reference_frame_lookup(sp: usize, role: usize) {
         let domain = crate::reference_app_config::DOMAINS[role];
         assert_eq!(pid, role + 1);
         let (start, end) = {
-            let tasks = TASKS.borrow(cs).borrow();
+            let tasks = fixture::tasks(cs);
             let task = tasks[pid].as_ref().unwrap();
             (task.stack_start as usize, task.stack_end as usize)
         };
@@ -39,27 +42,25 @@ pub(crate) fn reference_frame_lookup(sp: usize, role: usize) {
             assert_eq!(current_frame_privilege(cs, address, len), result);
         }
         {
-            let shared = TASKS.borrow(cs).borrow();
+            let shared = fixture::tasks(cs);
             assert_eq!(current_frame_privilege(cs, sp, 32), expected);
             core::hint::black_box(&*shared);
         }
-        {
-            let exclusive = TASKS.borrow(cs).borrow_mut();
+        fixture::with_exclusive_table(cs, || {
             assert!(!current_stack_contains(sp, 32));
             assert_eq!(current_frame_privilege(cs, sp, 32), None);
-            core::hint::black_box(&*exclusive);
-        }
-        CURRENT_PID.store(INVALID_PID, Ordering::Relaxed);
+        });
+        fixture::set_raw_pid(fixture::INVALID_PID);
         assert_eq!(current_frame_privilege(cs, sp, 32), None);
-        let empty = TASKS.borrow(cs).borrow().iter().position(Option::is_none).unwrap();
-        CURRENT_PID.store(empty, Ordering::Relaxed);
+        let empty = fixture::tasks(cs).iter().position(Option::is_none).unwrap();
+        fixture::set_raw_pid(empty);
         assert_eq!(current_frame_privilege(cs, sp, 32), None);
-        CURRENT_PID.store(IDLE_PID, Ordering::Relaxed);
-        let idle_start = TASKS.borrow(cs).borrow()[IDLE_PID].as_ref().unwrap().stack_start as usize;
+        fixture::set_raw_pid(fixture::IDLE_PID);
+        let idle_start = fixture::tasks(cs)[fixture::IDLE_PID].as_ref().unwrap().stack_start as usize;
         assert_eq!(current_frame_privilege(cs, idle_start, 32), Some(TaskPrivilege::Trusted));
-        CURRENT_PID.store(pid, Ordering::Relaxed);
+        fixture::set_raw_pid(pid);
         assert_eq!(current_frame_privilege(cs, sp, 32), expected);
-        assert!(TASKS.borrow(cs).try_borrow_mut().is_ok());
+        assert!(fixture::table_available(cs));
         assert_eq!(before, (
             cortex_m::register::basepri::read(),
             cortex_m::register::primask::read().is_active(),

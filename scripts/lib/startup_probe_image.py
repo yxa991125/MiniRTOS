@@ -19,7 +19,7 @@ def expected_sources(root):
     names={'Cargo.toml','Cargo.lock','build.rs','.cargo/config.toml','scripts/config/board_profiles.json',
         'scripts/lib/board_profiles.ps1','scripts/build/build_board.ps1',
         'scripts/lib/stack_audit.py','scripts/lib/stack_audit_requirements.txt','scripts/lib/firmware_identity.ps1'}
-    for directory in ('src','tests/fixtures/startup_probe'):
+    for directory in ('src','crates','tests/fixtures/startup_probe'):
         names.update(p.relative_to(root).as_posix() for p in (root/directory).rglob('*') if p.is_file())
     names.update(p.relative_to(root).as_posix() for p in (root/'memory').iterdir() if p.is_file())
     return names

@@ -7,8 +7,8 @@ edition = "2024"
 
 [features]
 default = ["mpu", "mpu-probe"]
-mpu = ["cortexos-arch-cm/mpu"]
-mpu-reference = ["mpu", "cortexos-types/mpu-reference", "cortexos-arch-cm/mpu-reference"]
+mpu = ["cortexos-arch-cm/mpu", "cortexos-core/mpu"]
+mpu-reference = ["mpu", "cortexos-core/mpu-reference", "cortexos-types/mpu-reference", "cortexos-arch-cm/mpu-reference"]
 mpu-probe = ["mpu"]
 normal-abi = ["mpu"]
 uart-pressure = ["mpu"]
@@ -55,6 +55,7 @@ test = false
 bench = false
 
 [dependencies]
+cortexos-core = { path = "../../crates/cortexos-core", features = ["qemu-fixture", "boundary-fault-fixture", "uart-fixture"] }
 cortexos-arch-cm = { path = "../../crates/cortexos-arch-cm" }
 cortexos-types = { path = "../../crates/cortexos-types", features = ["aux-uart-fixture", "rpc-identity-fixture"] }
 cortex-m = { version = "=0.7.7", features = ["critical-section-single-core"] }

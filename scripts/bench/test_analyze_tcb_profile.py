@@ -92,6 +92,21 @@ class AnalyzeTcbProfileTest(unittest.TestCase):
             self.assertEqual(classify_symbol(symbol), "arch-cm-mpu")
         self.assertEqual(classify_symbol("", ".text._ZN16cortexos_arch_cm3msp4step"), "arch-cm-mpu")
 
+    def test_core_ownership(self) -> None:
+        for module, bucket in (
+            ("task/scheduler", "core-sched"), ("task/tcb", "core-sched"),
+            ("task/image", "isolation-svc"), ("timer/soft_timer", "core-sched"),
+            ("sync/mutex", "core-sched"), ("mem/layout", "core-sched"),
+            ("ipc/ringbuf", "services-ipc-wait"),
+        ):
+            self.assertEqual(classify_src_file(f"crates/cortexos-core/src/{module}.rs"), bucket)
+            for separator in ("::", ".."):
+                symbol = separator.join(["cortexos_core", *module.split("/"), "item"])
+                self.assertEqual(classify_symbol(symbol), bucket)
+        self.assertEqual(classify_symbol("", ".data._ZN13cortexos_core4task9scheduler5TASKS"), "core-sched")
+        self.assertEqual(classify_symbol("", ".text._ZN13cortexos_core4task5image10initialize"), "isolation-svc")
+        self.assertEqual(classify_symbol("", ".text._ZN13cortexos_core3ipc7ringbuf"), "services-ipc-wait")
+
     def test_unsafe_and_feature_scanners_on_repo(self) -> None:
         repo = Path(__file__).resolve().parents[2]
         u = scan_unsafe(repo / "src")
@@ -100,6 +115,7 @@ class AnalyzeTcbProfileTest(unittest.TestCase):
         self.assertIn("#![forbid(unsafe_code)]", (types / "lib.rs").read_text(encoding="utf-8"))
         sources.extend(types.rglob("*.rs"))
         sources.extend((repo / "crates" / "cortexos-arch-cm" / "src").rglob("*.rs"))
+        sources.extend((repo / "crates" / "cortexos-core" / "src").rglob("*.rs"))
         self.assertEqual(u["totals"]["rs_files"], len(sources))
         self.assertEqual(u["totals"]["forbid_unsafe_files"], sum(
             "#![forbid(unsafe_code)]" in path.read_text(encoding="utf-8") for path in sources
@@ -115,8 +131,8 @@ class AnalyzeTcbProfileTest(unittest.TestCase):
             "default": ["board-f411-nucleo"],
             "board-f411-nucleo": ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f411"],
             "board-f407vet6-c63a": ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f407"],
-            "bench": [], "mpu": ["cortexos-arch-cm/mpu"],
-            "mpu-reference": ["mpu", "cortexos-types/mpu-reference", "cortexos-arch-cm/mpu-reference"],
+            "bench": ["cortexos-core/bench"], "mpu": ["cortexos-arch-cm/mpu", "cortexos-core/mpu"],
+            "mpu-reference": ["mpu", "cortexos-core/mpu-reference", "cortexos-types/mpu-reference", "cortexos-arch-cm/mpu-reference"],
             "mpu-bench": ["mpu-reference", "cortexos-types/mpu-bench", "cortexos-arch-cm/mpu-bench"],
         })
         self.assertEqual(f["cfg_gated_mod_count"], 16)

@@ -254,7 +254,7 @@ pub fn before_start(prepared: &kernel::PreparedStart) {
     } else { crate::task::image::assert_headers_unchanged(); }
 }
 #[inline(never)]
-fn first_entry() -> u32 { crate::fixture_boot::images().unwrap()[0].trampoline as usize as u32 }
+fn first_entry() -> u32 { crate::fixture_boot::images().unwrap()[0].trampoline_address() as u32 }
 fn trace(event: TraceEvent) {
     crate::slow_tx_fixture::trace(event);
     if event.kind == TraceEventKind::TaskCreate {

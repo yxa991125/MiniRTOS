@@ -65,7 +65,8 @@ mod reference_boot {
         ] };
         let pids = kernel::plan_protected_images(&images).unwrap();
         let mut manifest = Manifest::new(TaskIds::new(pids).unwrap());
-        if timeout == 0 { manifest.health.watchdog_ms = None; }
+        // Keep the real disabled watchdog state observable to the ELF audit under LTO.
+        if timeout == 0 { manifest.health.watchdog_ms = core::hint::black_box(None); }
         else { assert_eq!(manifest.health.watchdog_ms, Some(timeout)); }
         kernel::create_protected_health_system(&images, &pids, manifest.policy().unwrap(), &CHANNELS,
             &manifest.rpcs, &UARTS, manifest.health)?;

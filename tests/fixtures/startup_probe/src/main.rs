@@ -36,7 +36,9 @@ mod kernel {
     pub(crate) fn __startup_probe_registration<const N:usize>(images:&[BootImage;N],pids:&[TaskId;N],policy:ServicePolicy,
         channels:&[ChannelSpec],rpcs:&[RpcSpec],uarts:&[UartSpec],mut health:HealthSpec)->Result<[TaskId;N],BootError> {
         crate::stimulus::watchdog_override(health.watchdog_ms);
-        health.watchdog_ms=None;
+        // Keep the disabled watchdog observable in release ELF/DWARF. Otherwise
+        // LTO folds the enable flag and feed count to constants before the audit.
+        health.watchdog_ms=core::hint::black_box(None);
         crate::kernel_impl::create_protected_health_system(images,pids,policy,channels,rpcs,uarts,health)
     }
     pub(crate) use __startup_probe_registration as create_protected_health_system;

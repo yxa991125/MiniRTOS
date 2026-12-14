@@ -25,17 +25,19 @@ pub mod protection {
 }
 #[path="../../../src/task/rpc.rs"] pub mod rpc;
 pub mod scheduler {
-    include!("../../../src/task/scheduler.rs");
+    pub use cortexos_core::scheduler::*;
+    use cortexos_arch_cm::critical::free;
+    use super::domain::TaskPrivilege;
     pub fn reference_unpublished() {
         free(|cs| {
-            assert_eq!(CURRENT_PID.load(Ordering::Relaxed), INVALID_PID);
-            assert!(!SCHED_STARTED.load(Ordering::Relaxed));
-            assert!(!BOOT_PENDING.load(Ordering::Relaxed));
-            assert_eq!(READY_MASK.load(Ordering::Relaxed), 0);
-            let queues = READY_QUEUES.borrow(cs).borrow();
+            assert_eq!(fixture::raw_pid(), fixture::INVALID_PID);
+            assert!(!fixture::started());
+            assert!(!fixture::boot_pending());
+            assert_eq!(fixture::ready_mask(), 0);
+            let queues = fixture::ready(cs);
             assert!(queues.heads.iter().chain(queues.tails.iter()).all(Option::is_none));
             assert!(queues.counts.iter().all(|&n| n == 0));
-            let tasks = TASKS.borrow(cs).borrow();
+            let tasks = fixture::tasks(cs);
             assert!(tasks[1..].iter().all(Option::is_none));
             let idle = tasks[0].as_ref().unwrap();
             assert_eq!(idle.state, super::tcb::TaskState::Ready);

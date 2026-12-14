@@ -388,7 +388,7 @@ fn boot_trace(event: crate::task::diagnostics::TraceEvent) {
 }
 #[inline(never)]
 fn first_entry() -> u32 {
-    crate::fixture_boot::images().unwrap()[0].trampoline as usize as u32
+    crate::fixture_boot::images().unwrap()[0].trampoline_address() as u32
 }
 fn configuration_preflight(scb: &mut cortex_m::peripheral::SCB, syst: &mut cortex_m::peripheral::SYST) {
     use startup::TickConfig;

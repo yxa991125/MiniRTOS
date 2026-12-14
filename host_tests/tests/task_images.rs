@@ -5,7 +5,8 @@ mod app_protocol;
 mod app_state;
 #[path = "../../src/task/domain.rs"]
 mod domain;
-#[path = "../../src/task/image.rs"]
+// Exercise private arena initialization without exporting it from the kernel.
+#[path = "../../crates/cortexos-core/src/task/image.rs"]
 mod image;
 
 use app_state::{CommandPrivate, HealthPrivate, RxPrivate, TxPrivate};

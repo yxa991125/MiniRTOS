@@ -26,7 +26,6 @@ pub use super::uart::{Port as UartPort, UartSnapshot, UartSpec};
 mod hardware;
 use cortexos_types::policy::IsolationPolicy;
 pub use hardware::{available, init};
-pub(super) use hardware::validate_privilege;
 pub fn flash() -> Region {
     hardware::FLASH
 }

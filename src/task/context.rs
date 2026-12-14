@@ -75,7 +75,11 @@ fn SysTick() {
 // 这个函数将来给 PendSV 的汇编入口调用
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __cortexos_switch_context(sp: *mut u32) -> *mut u32 {
-    scheduler::context_switch(sp)
+    scheduler::context_switch(
+        sp,
+        #[cfg(any(feature = "bench", cortexos_uart_fixture))]
+        crate::log::emergency_write_fmt,
+    )
 }
 
 /// Internal assembly ABI: 0 rejects, 1 saves, 2 discards an already-deleted trusted task.

@@ -43,7 +43,7 @@ mod timer {
         pub fn now() -> u32 { crate::NOW.load(crate::Ordering::Relaxed) }
         pub fn ms_to_ticks(ms: u32) -> u32 { ms }
     }
-    pub mod soft_timer { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/timer/soft_timer.rs")); }
+    pub mod soft_timer { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/cortexos-core/src/timer/soft_timer.rs")); }
 }
 use timer::soft_timer as timers;
 
