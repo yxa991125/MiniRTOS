@@ -1,6 +1,6 @@
 #[test]
 fn boundary_modules_bind_production_implementations_without_a_second_kernel() {
-    let original=include_str!("../../apps/shared/task.rs");
+    let original=include_str!("../../apps/shared/task.rs").replace("\r\n", "\n");
     let overlay=include_str!("../../tests/fixtures/app_isolation_probe/src/task_boundary.rs");
     for name in ["context", "protection"] {
         let direct = format!("#[path = \"{name}.rs\"]\npub mod {name};");
