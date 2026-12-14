@@ -16,6 +16,9 @@ use cortexos_types::{
 };
 static SPEC: Mutex<RefCell<Slot<HealthSpec>>> = Mutex::new(RefCell::new(Slot::Empty));
 
+#[cfg(all(feature = "mpu-bench", feature = "trace-counters"))]
+pub(super) const BENCH_TRACE: u32 = 2;
+
 pub(super) fn preflight<C: ControlsBackend, W: WatchdogBackend>(
     policy: &super::ServicePolicy,
     spec: Option<HealthSpec>,
@@ -106,6 +109,8 @@ pub(super) fn read<U: UartBackend>(
     let len = match kind {
         0 => health::HEALTH_BYTES,
         1 => health::TRACE_BYTES,
+        #[cfg(all(feature = "mpu-bench", feature = "trace-counters"))]
+        BENCH_TRACE => cortexos_types::trace::TraceSnapshot::WIRE_BYTES,
         _ => return Err(Error::new(ErrorCode::InvalidArgument)),
     };
     let destination = channels::Output::new(domain, live, address, len)?;
@@ -154,6 +159,12 @@ pub(super) fn read<U: UartBackend>(
                 c.priority_updates,
                 c.pendsv_requests,
             ]);
+            destination.copy(&[], &bytes);
+            Ok(bytes.len() as u32)
+        }
+        #[cfg(all(feature = "mpu-bench", feature = "trace-counters"))]
+        BENCH_TRACE => {
+            let bytes = cortexos_types::trace::ActiveTrace::snapshot().encode();
             destination.copy(&[], &bytes);
             Ok(bytes.len() as u32)
         }

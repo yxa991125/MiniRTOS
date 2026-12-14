@@ -10,8 +10,9 @@ use cortexos_types::{
     service_policy::{Handle, MAX_SERVICE_OBJECTS, Operation, Policy, PolicyError},
     slot::Slot,
     syscall_abi::{self as abi, Error, ErrorCode, Reply, Request},
+    trace::{ActiveTrace, TraceSink, WaitTraceKind},
     user_buffer,
-    wait::{Completion, Outcome, Wait, WaitError, WaitKey, WaitKind, WaitTable},
+    wait::{Completion, Outcome, Ticket, Wait, WaitError, WaitKey, WaitKind, WaitTable},
 };
 pub use hardware::{available, flash, init, user_ram};
 #[inline]
@@ -317,6 +318,23 @@ pub const VERSIONED_CONTEXT: usize = 1;
 
 pub type Waits = WaitTable<{ scheduler::MAX_TASKS }>;
 
+/// Only successful registrations have a matching delivery; polls never enter the table.
+#[inline(always)]
+pub fn begin_wait(
+    waits: &mut Waits,
+    pid: usize,
+    key: WaitKey,
+    wait: Wait,
+    now: u32,
+    context: usize,
+) -> Result<Ticket, WaitError> {
+    let result = waits.begin(pid, key, wait, now, context);
+    if result.is_ok() {
+        ActiveTrace::on_wait_event(pid, key, WaitTraceKind::Begin);
+    }
+    result
+}
+
 /// Called synchronously with the existing wait-table mask held.
 pub trait WaitServices {
     fn discard(cs: &CriticalSection, completion: &Completion) -> Option<Reply>;
@@ -403,6 +421,11 @@ pub fn deliver(cs: &CriticalSection, completion: Completion, reply_override: Opt
             (frame as *mut u32).write(value);
         }
     }
+    ActiveTrace::on_wait_event(
+        pid,
+        completion.key(),
+        WaitTraceKind::Complete(completion.outcome()),
+    );
     scheduler::unblock_deferred_in(cs, pid);
 }
 
@@ -480,8 +503,7 @@ pub fn wait_on_signal<H: WaitServices>(
             signals.tokens[slot] = false;
             return Ok(());
         }
-        waits
-            .begin(pid, signal_key(slot), wait, now, context)
+        begin_wait(&mut waits, pid, signal_key(slot), wait, now, context)
             .map_err(native_wait_error)?;
         scheduler::block_current_in(cs, None);
         Ok(())
@@ -633,7 +655,9 @@ pub unsafe extern "C" fn dispatch_with<H: Handler>(sp: *mut u32, exc_return: u32
         // The integer frame is at the lowest address in BOTH frame formats;
         // S0-S15/FPSCR follow it at higher addresses in an extended frame.
         let frame = unsafe { &mut *sp.cast::<BasicFrame>() };
-        let operation = abi::operation(frame.r0);
+        let selector = frame.r0;
+        ActiveTrace::on_svc_enter(selector);
+        let operation = abi::operation(selector);
         let TaskPrivilege::Protected(domain) = privilege else {
             if abi::is_versioned(frame.r0) {
                 let reply = Reply::error(Error::new(ErrorCode::WrongContext));
@@ -642,6 +666,7 @@ pub unsafe extern "C" fn dispatch_with<H: Handler>(sp: *mut u32, exc_return: u32
             } else {
                 frame.r0 = DENIED;
             }
+            ActiveTrace::on_svc_exit(selector, frame.r0);
             return;
         };
         let expected_return = if domain.allows_fpu() {
@@ -662,6 +687,7 @@ pub unsafe extern "C" fn dispatch_with<H: Handler>(sp: *mut u32, exc_return: u32
             flash().contains(pc, 2) && pc & 1 == 0 && unsafe { (pc as *const u16).read() } == 0xDF01
         }) {
             frame.r0 = DENIED;
+            ActiveTrace::on_svc_exit(selector, frame.r0);
             return;
         }
         if abi::is_versioned(frame.r0) {
@@ -680,19 +706,20 @@ pub unsafe extern "C" fn dispatch_with<H: Handler>(sp: *mut u32, exc_return: u32
             );
             frame.r0 = reply.status;
             frame.r1 = reply.value;
+            ActiveTrace::on_svc_exit(selector, reply.status);
             return;
         }
         #[cfg(not(feature = "mpu-probe-fixture"))]
         {
             frame.r0 = DENIED;
             frame.r1 = 0;
+            ActiveTrace::on_svc_exit(selector, DENIED);
         }
         // Prototype operations are acceptance adapters only, never a second route
         // around the installed object grants in the normal protected runtime.
         #[cfg(feature = "mpu-probe-fixture")]
         {
-            let operation = frame.r0;
-            frame.r0 = match operation {
+            frame.r0 = (|| match selector {
                 YIELD if domain.permissions & Domain::CLOCK != 0 => {
                     scheduler::request_context_switch();
                     0
@@ -741,17 +768,11 @@ pub unsafe extern "C" fn dispatch_with<H: Handler>(sp: *mut u32, exc_return: u32
                 SIGNAL_WAIT if domain.permissions & Domain::SIGNAL != 0 => {
                     let slot = match signal_slot(cs, frame.r1, Operation::SignalWait) {
                         Ok(slot) => slot,
-                        Err(error) => {
-                            frame.r0 = error;
-                            return;
-                        }
+                        Err(error) => return error,
                     };
                     let wait = match Wait::from_raw(frame.r2) {
                         Ok(wait) => wait,
-                        Err(error) => {
-                            frame.r0 = legacy_error(native_wait_error(error));
-                            return;
-                        }
+                        Err(error) => return legacy_error(native_wait_error(error)),
                     };
                     wait_on_signal::<H>(cs, slot, wait, frame as *mut _ as usize)
                         .map_or_else(legacy_error, |_| 0)
@@ -759,10 +780,7 @@ pub unsafe extern "C" fn dispatch_with<H: Handler>(sp: *mut u32, exc_return: u32
                 SIGNAL_GIVE if domain.permissions & Domain::SIGNAL != 0 => {
                     let slot = match signal_slot(cs, frame.r1, Operation::SignalGive) {
                         Ok(slot) => slot,
-                        Err(error) => {
-                            frame.r0 = error;
-                            return;
-                        }
+                        Err(error) => return error,
                     };
                     give_to_signal_in::<H>(cs, slot);
                     0
@@ -774,7 +792,7 @@ pub unsafe extern "C" fn dispatch_with<H: Handler>(sp: *mut u32, exc_return: u32
                 | PROBE_RESULT
                     if domain.permissions & Domain::PROBE != 0 =>
                 {
-                    H::probe(cs, operation, frame.r1)
+                    H::probe(cs, selector, frame.r1)
                 }
                 #[cfg(feature = "mpu-probe-fixture")]
                 PROBE_START if domain.permissions & Domain::PROBE != 0 => {
@@ -784,7 +802,9 @@ pub unsafe extern "C" fn dispatch_with<H: Handler>(sp: *mut u32, exc_return: u32
                     0
                 }
                 _ => DENIED,
-            };
+            })();
+            // The fixture ABI returns values in R0, with errors encoded as sentinels.
+            ActiveTrace::on_svc_exit(selector, if frame.r0 >= CANCELLED { frame.r0 } else { 0 });
         }
     });
 }

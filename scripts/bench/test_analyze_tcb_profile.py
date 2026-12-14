@@ -158,8 +158,14 @@ class AnalyzeTcbProfileTest(unittest.TestCase):
 
         f = scan_feature_coupling(repo / "Cargo.toml")
         self.assertEqual(len(f["features"]), 10)
-        self.assertEqual(f["feature_count"], 55)
+        self.assertEqual(f["feature_count"], 63)
+        self.assertEqual(f["features"]["cortexos-types"]["trace-counters"], [])
+        parent = "cortexos-types"
+        for crate in ("cortexos-arch-cm", "cortexos-core", "cortexos-isolation", "cortexos-services"):
+            self.assertEqual(f["features"][crate]["trace-counters"], [f"{parent}/trace-counters"])
+            parent = crate
         self.assertEqual(f["features"]["cortexos-bsp"], {
+            "trace-counters": ["cortexos-services/trace-counters"],
             "default": [],
             "f411": ["stm32f4xx-hal/stm32f411"],
             "f407": ["stm32f4xx-hal/stm32f407"],
@@ -173,6 +179,10 @@ class AnalyzeTcbProfileTest(unittest.TestCase):
         for app, mode in [("app-default", None), ("app-bench", "bench"),
                           ("app-protected-ref", "mpu"), ("app-protected-bench", None)]:
             expected = {"default": ["f411"], "f407-168mhz": ["f407", "cortexos-bsp/f407-168mhz"]}
+            if app == "app-protected-ref":
+                expected["trace-counters"] = ["cortexos-bsp/trace-counters"]
+            if app == "app-protected-bench":
+                expected["trace-counters"] = ["app-protected-ref/trace-counters"]
             if mode:
                 expected[mode] = ["cortexos-bsp/bench" if mode == "bench" else "cortexos-bsp/mpu-reference"]
             for board in ("f411", "f407"):

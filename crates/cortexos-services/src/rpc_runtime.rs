@@ -115,7 +115,8 @@ pub(crate) fn submit<B: PlatformBackend>(
                 Ok(id.raw())
             }
             Err(MessageError::Full) => {
-                let ticket = match waits.begin(
+                let ticket = match gate::begin_wait(
+                    waits,
                     pid,
                     key(slot, WaitKind::QueueSend),
                     wait,
@@ -191,15 +192,15 @@ pub(crate) fn accept<B: PlatformBackend>(
                 Ok(len as u32)
             }
             Err(MessageError::Empty) => {
-                let ticket = waits
-                    .begin(
-                        pid,
-                        key(slot, WaitKind::RpcAccept),
-                        wait,
-                        now,
-                        live.start | VERSIONED_CONTEXT,
-                    )
-                    .map_err(native_wait_error)?;
+                let ticket = gate::begin_wait(
+                    waits,
+                    pid,
+                    key(slot, WaitKind::RpcAccept),
+                    wait,
+                    now,
+                    live.start | VERSIONED_CONTEXT,
+                )
+                .map_err(native_wait_error)?;
                 state.receiving[pid] = Slot::Occupied(Receiving {
                     ticket,
                     address,
@@ -366,15 +367,15 @@ pub(crate) fn wait_reply<B: PlatformBackend>(
         if matches!(wait, Wait::Poll | Wait::For(0)) {
             return Err(Error::new(ErrorCode::NotReady));
         }
-        let ticket = waits
-            .begin(
-                pid,
-                key(slot, WaitKind::Reply),
-                wait,
-                now,
-                live.start | VERSIONED_CONTEXT,
-            )
-            .map_err(native_wait_error)?;
+        let ticket = gate::begin_wait(
+            waits,
+            pid,
+            key(slot, WaitKind::Reply),
+            wait,
+            now,
+            live.start | VERSIONED_CONTEXT,
+        )
+        .map_err(native_wait_error)?;
         state.receiving[pid] = Slot::Occupied(Receiving {
             ticket,
             address,

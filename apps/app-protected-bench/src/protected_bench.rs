@@ -36,6 +36,8 @@ const Q_COPY: Handle = Handle::from_raw(0xC001_0204);
 const Q_META: Handle = Handle::from_raw(0xC001_0205);
 const RPC_REQ: Handle = Handle::from_raw(0xC001_0206);
 const RPC_REP: Handle = Handle::from_raw(0xC001_0207);
+#[cfg(feature = "trace-counters")]
+const HEALTH: Handle = Handle::from_raw(0xC001_0508);
 
 const CHANNELS: [ChannelSpec; 4] = [
     ChannelSpec { slot: 4, depth: 4, max_payload: 512 },
@@ -325,8 +327,31 @@ pub(crate) fn register() -> Result<(), Error> {
         server: peer,
         clients: 1 << driver,
     }];
+    #[cfg(not(feature = "trace-counters"))]
     kernel::create_protected_device_system(&images, &planned, b.finish(), &CHANNELS, &rpcs, &UARTS)
         .map_err(Error::Boot)?;
+    #[cfg(feature = "trace-counters")]
+    {
+        // The driver cannot load kernel RAM. Use the existing HealthRead grant
+        // and validated output buffer, with no watchdog running in the bench.
+        assert_eq!(b.define(8, Kind::Health).map_err(err)?, HEALTH);
+        for pid in planned {
+            b.grant(pid, HEALTH, Op::HeartbeatOwn).map_err(err)?;
+        }
+        b.grant(driver, HEALTH, Op::WatchdogFeed).map_err(err)?;
+        b.grant(driver, HEALTH, Op::HealthRead).map_err(err)?;
+        let health = kernel::HealthSpec {
+            slot: 8,
+            members: (1 << driver) | (1 << peer),
+            manager: driver,
+            heartbeat_ms: cortexos_types::health::HEARTBEAT_MS,
+            watchdog_ms: None,
+        };
+        kernel::create_protected_health_system(
+            &images, &planned, b.finish(), &CHANNELS, &rpcs, &UARTS, health,
+        )
+        .map_err(Error::Boot)?;
+    }
 
     // Arm TIM2 CC1 compare interrupt 5 ms ahead so M4 runs first, then auto-disables.
     let tim2 = unsafe { &*pac::TIM2::ptr() };
@@ -576,6 +601,19 @@ fn driver_task(state: &'static mut DriverPrivate) -> ! {
     }
     report_samples(&mut state.line, "m5_rpc_rtt_64b", &mut state.samples);
 
+    #[cfg(feature = "trace-counters")]
+    {
+        let t = cortexos_services::protection::bench_trace(HEALTH).expect("bench trace read");
+        write_line(
+            &mut state.line,
+            format_args!(
+                "bench:trace basepri={} primask={} svc_in={} svc_out={} errors={} switches={} begin={} granted={} timeout={} cancelled={} failed={}",
+                t.irq_mask_basepri, t.irq_mask_primask, t.svc_enter, t.svc_exit, t.svc_errors,
+                t.context_switches, t.wait_begin, t.wait_granted, t.wait_timed_out,
+                t.wait_cancelled, t.wait_failed,
+            ),
+        );
+    }
     write_line(&mut state.line, format_args!("bench complete"));
     let _ = kernel::clock_sleep(CLOCK, 100);
     loop {

@@ -444,15 +444,15 @@ fn send_inner<B: PlatformBackend>(
                 if matches!(wait, Wait::Poll | Wait::For(0)) {
                     return Err(Error::new(ErrorCode::TimeoutNotSubmitted));
                 }
-                let ticket = waits
-                    .begin(
-                        pid,
-                        key(slot, WaitKind::QueueSend),
-                        wait,
-                        now,
-                        live.start | VERSIONED_CONTEXT,
-                    )
-                    .map_err(native_wait_error)?;
+                let ticket = gate::begin_wait(
+                    waits,
+                    pid,
+                    key(slot, WaitKind::QueueSend),
+                    wait,
+                    now,
+                    live.start | VERSIONED_CONTEXT,
+                )
+                .map_err(native_wait_error)?;
                 COPIES.borrow(cs).borrow_mut()[pid][..len].copy_from_slice(user_bytes);
                 state.sending[pid] = Slot::Occupied(Sending {
                     ticket,
@@ -544,15 +544,15 @@ fn receive_format<B: PlatformBackend>(
                 Ok(len as u32)
             }
             Err(MessageError::Empty) => {
-                let ticket = waits
-                    .begin(
-                        pid,
-                        key(slot, WaitKind::QueueReceive),
-                        wait,
-                        now,
-                        live.start | VERSIONED_CONTEXT,
-                    )
-                    .map_err(native_wait_error)?;
+                let ticket = gate::begin_wait(
+                    waits,
+                    pid,
+                    key(slot, WaitKind::QueueReceive),
+                    wait,
+                    now,
+                    live.start | VERSIONED_CONTEXT,
+                )
+                .map_err(native_wait_error)?;
                 state.receiving[pid] = Slot::Occupied(Receiving {
                     ticket,
                     address,

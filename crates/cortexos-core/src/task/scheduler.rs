@@ -11,6 +11,7 @@ use cortexos_types::diagnostics::{
 use cortexos_types::domain::{CreateError, TaskPrivilege, TaskSpec};
 use cortexos_types::slot::Slot;
 use cortexos_types::task_frame;
+use cortexos_types::trace::{ActiveTrace, TraceSink};
 use cortexos_arch_cm::startup;
 #[cfg(feature = "mpu")]
 use cortexos_arch_cm::mpu::{self, StaticMpuPolicy};
@@ -1112,6 +1113,9 @@ pub fn context_switch(
         ));
     }
 
+    if switched_from != switched_to {
+        ActiveTrace::on_context_switch(switched_from, switched_to);
+    }
     emit_trace(TraceEventKind::ContextSwitch, switched_to, switched_from);
 
     {

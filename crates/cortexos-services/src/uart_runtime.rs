@@ -344,15 +344,15 @@ fn begin<U: UartBackend>(
         if let Some(n) = attempt::<U>(cs, pid, port, action, immediate)? {
             return Ok(n);
         }
-        let ticket = waits
-            .begin(
-                pid,
-                key(slot, action),
-                wait,
-                now,
-                live.start | VERSIONED_CONTEXT,
-            )
-            .map_err(native_wait_error)?;
+        let ticket = gate::begin_wait(
+            waits,
+            pid,
+            key(slot, action),
+            wait,
+            now,
+            live.start | VERSIONED_CONTEXT,
+        )
+        .map_err(native_wait_error)?;
         state.pending[pid] = Slot::Occupied(Pending { ticket, action });
         scheduler::block_current_in(cs, None);
         Ok(0)
@@ -426,21 +426,21 @@ pub(super) fn write<U: UartBackend>(
             return Ok(len as u32);
         }
         let action = Action::Write { len };
-        let ticket = waits
-            .begin(
-                pid,
-                key(slot, action),
-                wait,
-                now,
-                live.start | VERSIONED_CONTEXT,
-            )
-            .map_err(|e| {
-                if e == WaitError::WouldBlock {
-                    Error::new(ErrorCode::TimeoutNotSubmitted)
-                } else {
-                    native_wait_error(e)
-                }
-            })?;
+        let ticket = gate::begin_wait(
+            waits,
+            pid,
+            key(slot, action),
+            wait,
+            now,
+            live.start | VERSIONED_CONTEXT,
+        )
+        .map_err(|e| {
+            if e == WaitError::WouldBlock {
+                Error::new(ErrorCode::TimeoutNotSubmitted)
+            } else {
+                native_wait_error(e)
+            }
+        })?;
         COPIES.borrow(cs).borrow_mut()[pid][..len].copy_from_slice(user_bytes);
         state.pending[pid] = Slot::Occupied(Pending { ticket, action });
         scheduler::block_current_in(cs, None);

@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
+trace-counters = ["cortexos-services/trace-counters"]
 default = []
 f411 = ["stm32f4xx-hal/stm32f411"]
 f407 = ["stm32f4xx-hal/stm32f407"]

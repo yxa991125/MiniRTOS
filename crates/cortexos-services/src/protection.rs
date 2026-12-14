@@ -218,6 +218,22 @@ pub fn health_trace(handle: Handle) -> Result<[u32; 9], Error> {
     }
     cortexos_types::health::decode(&bytes).ok_or(Error::new(ErrorCode::Protocol))
 }
+#[cfg(all(feature = "mpu-bench", feature = "trace-counters"))]
+pub fn bench_trace(handle: Handle) -> Result<cortexos_types::trace::TraceSnapshot, Error> {
+    use cortexos_types::trace::TraceSnapshot;
+    let mut bytes = [0; TraceSnapshot::WIRE_BYTES];
+    if health_copy(
+        abi::Operation::HealthRead,
+        handle,
+        health::BENCH_TRACE,
+        &mut bytes,
+    )? != bytes.len() as u32
+    {
+        return Err(Error::new(ErrorCode::Protocol));
+    }
+    TraceSnapshot::decode(&bytes).ok_or(Error::new(ErrorCode::Protocol))
+}
+
 pub fn health_task_info(handle: Handle, pid: u32) -> Result<TaskInfo, Error> {
     if pid == cortexos_types::health::LIST_TASKS {
         return Err(Error::new(ErrorCode::InvalidArgument));

@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
+trace-counters = ["cortexos-arch-cm/trace-counters"]
 mpu = ["cortexos-arch-cm/mpu"]
 mpu-reference = ["mpu", "cortexos-arch-cm/mpu-reference", "cortexos-types/mpu-reference"]
 bench = []
