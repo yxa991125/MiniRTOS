@@ -2,6 +2,8 @@
 #![no_main]
 #![allow(dead_code, unexpected_cfgs)]
 use cortex_m_rt::entry;
+#[path = "../../f411_memory.rs"]
+mod test_memory;
 use panic_halt as _;
 use core::{arch::naked_asm, ptr, sync::atomic::{AtomicU32, Ordering}};
 mod contract;
@@ -27,7 +29,8 @@ use cortexos_bsp::platform;
 use cortexos_core::sync;
 #[path = "../../../../apps/shared/task.rs"] mod task;
 use cortexos_core::timer;
-use task::{domain::{Domain, F411_DOMAINS, TaskSpec}, protection as gate, scheduler,
+use test_memory::F411_DOMAINS;
+use task::{domain::{Domain, TaskSpec}, protection as gate, scheduler,
     service_policy::{Handle, MAX_SERVICE_OBJECTS, ObjectKind, Operation, PolicyBuilder}};
 
 #[used]
@@ -88,7 +91,9 @@ fn main()->! {
     let tick=kernel::TickConfig::for_frequency(board.sysclk_hz(),kernel::TICK_HZ).unwrap();
     kernel::configure_systick(&mut cp.SCB,&mut cp.SYST,tick).unwrap();
     log::init();kernel::init();kernel::set_reset_reason(board.reset_reason());
-    kernel::init_protection().unwrap();
+    assert_eq!(kernel::linked_topology(), test_memory::TOPOLOGY);
+    assert_eq!(board.memory_topology(), test_memory::TOPOLOGY);
+    kernel::init_protection(test_memory::TOPOLOGY).unwrap();
     #[cfg(context_native_boundary)] boundary::run();
     #[cfg(context_native_irq)] irq::run();
     if VARIANT==4 {policy::check();}

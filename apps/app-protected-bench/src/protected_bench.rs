@@ -9,7 +9,7 @@ use cortexos_bsp::pac;
 
 use app_protected_ref::{
     kernel::{
-        self, BootError, BootImage, ChannelSpec, F411_DOMAINS, Handle, ImageError, RpcSpec,
+        self, BootError, BootImage, ChannelSpec, Handle, ImageError, PROTECTED_DOMAINS, RpcSpec,
         ServiceObjectKind as Kind, ServiceOperation as Op, ServicePolicyBuilder,
         ServicePolicyError, StaticTask, TaskPrivilege, UartPort, UartSpec, Wait,
     },
@@ -18,7 +18,7 @@ use app_protected_ref::{
 
 const SAMPLES: usize = 500;
 const WARMUP: usize = 16;
-const TIM2_BASE: usize = 0x4000_0000;
+const TIM2_BASE: usize = cortexos_bsp::BENCH_TIMER_REGION.start;
 const TIM2_CNT_ADDR: usize = TIM2_BASE + 0x24;
 const TIM2_CCR1_ADDR: usize = TIM2_BASE + 0x34;
 const TIM2_CCR2_ADDR: usize = TIM2_BASE + 0x38;
@@ -219,7 +219,7 @@ fn run_privileged_pre_bench() {
     ));
 
     // M1a / M1b: standalone MPU activate cost (production 3-region vs bench 4-region)
-    let dom = TaskPrivilege::Protected(F411_DOMAINS[1]);
+    let dom = TaskPrivilege::Protected(PROTECTED_DOMAINS[1]);
     let mut m1a = StreamStats::new();
     let mut m1b = StreamStats::new();
     for i in 0..(WARMUP + SAMPLES) {
@@ -280,8 +280,8 @@ pub(crate) fn register() -> Result<(), Error> {
     run_privileged_pre_bench();
     let images = unsafe {
         [
-            BootImage::zeroed_static::<DriverPrivate>(F411_DOMAINS[1], 2).map_err(Error::Image)?,
-            BootImage::zeroed_static::<PeerPrivate>(F411_DOMAINS[2], 1).map_err(Error::Image)?,
+            BootImage::zeroed_static::<DriverPrivate>(PROTECTED_DOMAINS[1], 2).map_err(Error::Image)?,
+            BootImage::zeroed_static::<PeerPrivate>(PROTECTED_DOMAINS[2], 1).map_err(Error::Image)?,
         ]
     };
     let planned = kernel::plan_protected_images(&images).map_err(Error::Image)?;

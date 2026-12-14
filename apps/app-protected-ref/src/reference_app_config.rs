@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 use crate::kernel::{
-    ChannelSpec, Domain, F411_DOMAINS, Handle, HealthSpec, MAX_SERVICE_OBJECTS, MAX_TASKS, RpcSpec,
+    ChannelSpec, Domain, Handle, HealthSpec, MAX_SERVICE_OBJECTS, MAX_TASKS, PROTECTED_DOMAINS, RpcSpec,
     ServiceObjectKind as Kind, ServiceOperation as Op, ServicePolicy, ServicePolicyBuilder,
     ServicePolicyError, UartPort, UartSpec,
 };
@@ -19,10 +19,10 @@ pub const RREP: Handle = Handle::from_raw(0xC001_020B);
 
 // Command, RX, TX, health. Keep the existing physical partitions and guards.
 pub const DOMAINS: [Domain; 4] = [
-    F411_DOMAINS[1],
-    F411_DOMAINS[3],
-    F411_DOMAINS[4],
-    F411_DOMAINS[2],
+    PROTECTED_DOMAINS[1],
+    PROTECTED_DOMAINS[3],
+    PROTECTED_DOMAINS[4],
+    PROTECTED_DOMAINS[2],
 ];
 pub const PRIORITIES: [u8; 4] = [1, 2, 3, 4];
 

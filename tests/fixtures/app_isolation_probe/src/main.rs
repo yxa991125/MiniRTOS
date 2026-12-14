@@ -3,6 +3,8 @@
 #![allow(dead_code, unexpected_cfgs)]
 
 use cortex_m_rt::entry;
+#[path = "../../f411_memory.rs"]
+mod test_memory;
 use panic_halt as _;
 mod contract;
 mod stimulus;

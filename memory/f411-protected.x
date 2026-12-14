@@ -8,5 +8,13 @@ MEMORY
 }
 _stack_start = ORIGIN(MSP) + LENGTH(MSP);
 _stack_end = ORIGIN(MSP);
+__cortexos_flash_start = ORIGIN(FLASH);
+__cortexos_flash_size = LENGTH(FLASH);
+__cortexos_ram_start = ORIGIN(RAM);
+__cortexos_ram_size = LENGTH(RAM);
+__cortexos_user_start = ORIGIN(USER);
+__cortexos_user_size = LENGTH(USER);
+__cortexos_msp_size = LENGTH(MSP);
+__cortexos_board_id = 1;
 ASSERT(ORIGIN(RAM) + LENGTH(RAM) <= ORIGIN(USER), "kernel and task memory overlap");
 ASSERT(ORIGIN(USER) + LENGTH(USER) == ORIGIN(MSP), "invalid protected memory budget");

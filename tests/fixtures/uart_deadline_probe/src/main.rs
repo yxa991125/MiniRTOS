@@ -6,6 +6,8 @@ use core::{
     sync::atomic::{AtomicU32, Ordering},
 };
 use cortex_m_rt::entry;
+#[path = "../../f411_memory.rs"]
+mod test_memory;
 mod contract;
 mod output;
 use contract::{Case, Kind, WAIT_TICKS, WORDS};
@@ -32,14 +34,14 @@ use cortexos_core::timer;
 use platform::uart::UartRole;
 use task::{
     diagnostics::{TraceEvent, TraceEventKind},
-    domain::{Domain, F411_DOMAINS, reached},
+    domain::{Domain, reached},
     protection as gate, scheduler,
     service_policy::{Handle, ObjectKind, Operation, PolicyBuilder},
     syscall_abi,
     wait::Wait,
 };
 
-const DOMAIN: Domain = F411_DOMAINS[1];
+const DOMAIN: Domain = test_memory::F411_DOMAINS[1];
 const APP: Handle = Handle::from_raw(0xC001_0301);
 const CLOCK: Handle = Handle::from_raw(0xC001_0700);
 const UNKNOWN: u32 = u32::MAX;
@@ -190,7 +192,9 @@ fn main() -> ! {
     log::init();
     kernel::init();
     kernel::set_reset_reason(board.reset_reason());
-    kernel::init_protection().unwrap();
+    assert_eq!(kernel::linked_topology(), test_memory::TOPOLOGY);
+    assert_eq!(board.memory_topology(), test_memory::TOPOLOGY);
+    kernel::init_protection(test_memory::TOPOLOGY).unwrap();
     let mut policy = PolicyBuilder::<{ task::service_policy::MAX_SERVICE_OBJECTS }, 8>::new();
     policy.define(0, ObjectKind::Clock).unwrap();
     policy.define(1, ObjectKind::Uart).unwrap();

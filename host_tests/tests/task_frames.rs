@@ -1,5 +1,6 @@
 #![allow(dead_code)]
-use cortexos_types::domain;
+#[path = "../../tests/fixtures/f411_memory.rs"]
+mod domain;
 use cortexos_types::task_frame;
 use task_frame::Layout;
 

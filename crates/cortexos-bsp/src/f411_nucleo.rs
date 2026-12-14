@@ -26,6 +26,7 @@ use crate::device::{gpio::GpioOutput, pwm::PwmChannel};
 #[path = "f411_boot_banner.rs"]
 mod boot_banner;
 
+pub use crate::f4_memory::{BENCH_TIMER_REGION, PROTECTED_DOMAINS, PROTECTED_TOPOLOGY};
 pub use crate::{BoardContext, uart};
 #[cfg(feature = "mpu")]
 use cortexos_arch_cm::startup::{InterruptPolicy, configure_irqs};

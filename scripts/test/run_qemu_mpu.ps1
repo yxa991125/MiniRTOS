@@ -829,6 +829,7 @@ try {
     $metadata.sources = @(
         'tests/qemu_mpu/Cargo.toml', 'tests/qemu_mpu/Cargo.lock', 'tests/qemu_mpu/build.rs'
         'memory/f411-protected.x', '.cargo/config.toml', 'scripts/test/run_qemu_mpu.ps1'
+        'tests/fixtures/f411_memory.rs'
         'scripts/lib/reference_pressure.ps1'
         'scripts/lib/reference_isolation.ps1'
         'scripts/lib/reference_preflight.ps1'

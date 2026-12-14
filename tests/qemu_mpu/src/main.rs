@@ -2,6 +2,8 @@
 #![no_main]
 #![allow(dead_code)]
 use cortex_m_rt::entry;
+#[path = "../../fixtures/f411_memory.rs"]
+pub mod test_memory;
 use cortex_m_semihosting::{debug, hprintln};
 
 #[path = "../../../apps/app-protected-ref/src/app_protocol.rs"]
@@ -165,8 +167,9 @@ mod kernel {
         #[cfg(cortexos_case = "protected-startup")]
         crate::protected_startup_fixture::reset_installed();
     }
-    pub fn init_protection() -> Result<(), crate::task::domain::CreateError> {
-        let result = crate::task::protection::init();
+    pub(crate) use cortexos_core::mem::layout::protected_topology as linked_topology;
+    pub fn init_protection(map: crate::test_memory::MemoryTopology) -> Result<(), crate::task::domain::CreateError> {
+        let result = crate::task::protection::init(map);
         #[cfg(cortexos_case = "protected-startup")]
         crate::protected_startup_fixture::protection_initialized(result.is_ok());
         result
@@ -251,9 +254,7 @@ mod task {
     pub use cortexos_types::uart;
     pub use cortexos_types::user_buffer;
     pub use cortexos_types::wait;
-    pub mod domain {
-        pub use cortexos_types::domain::*;
-    }
+    pub use crate::test_memory as domain;
     pub mod tcb {
         pub use cortexos_core::task::tcb::*;
     }
@@ -802,7 +803,17 @@ fn main() -> ! {
     task::probe::reject_before_protection_init();
     #[cfg(cortexos_case = "boot-rollback")]
     boot_rollback::before_mpu();
-    task::protection::init().unwrap();
+    let map = test_memory::TOPOLOGY;
+    assert_eq!(kernel::linked_topology(), map);
+    let invalid = test_memory::MemoryTopology { msp: map.user_ram, ..map };
+    assert_eq!(task::protection::init(invalid), Err(test_memory::CreateError::InvalidMemory));
+    assert_eq!(cortexos_arch_cm::mpu::topology(), None);
+    task::protection::init(map).unwrap();
+    let other = map.with_extra_ro_device(test_memory::Region { start: 0x4000_0000, size: 1024 });
+    assert_eq!(task::protection::init(other), Err(test_memory::CreateError::PermissionDenied));
+    assert_eq!(cortexos_arch_cm::mpu::topology(), Some(map));
+    assert_eq!(task::protection::flash(), map.flash);
+    assert_eq!(task::protection::user_ram(), map.user_ram);
     #[cfg(cortexos_rpc_identity_fixture)]
     rpc_identity_fixture::run();
     #[cfg(any(cortexos_rpc_deadline_fixture,cortexos_case = "rpc-accept",cortexos_case = "rpc-submit",cortexos_case="uart-wrap",cortexos_case="queue-wrap",cortexos_case="wait-wrap",cortexos_case = "uart-multi"))]

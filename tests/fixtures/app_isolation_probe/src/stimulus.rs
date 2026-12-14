@@ -20,7 +20,7 @@ fn check(value: bool) {
 #[inline(never)]
 fn before(actor: usize, scratch: &mut [u8]) {
     if actor != SPEC.actor { return; }
-    let domain = kernel::F411_DOMAINS[SPEC.domain()];
+    let domain = crate::test_memory::F411_DOMAINS[SPEC.domain()];
     let control: u32;
     let ipsr: u32;
     let psp: usize;
@@ -53,7 +53,7 @@ fn before(actor: usize, scratch: &mut [u8]) {
     } else { kernel::watchdog_feed(HEALTH) };
     check(denied.is_err_and(|e| e.code == kernel::ServiceErrorCode::Denied));
     let target = match SPEC.case {
-        0 | 1 => kernel::F411_DOMAINS[SPEC.peer_domain()].arena.start,
+        0 | 1 => crate::test_memory::F411_DOMAINS[SPEC.peer_domain()].arena.start,
         2 => 0x2000_0000,
         3 => 0x4000_0000,
         4 => domain.guard().start,

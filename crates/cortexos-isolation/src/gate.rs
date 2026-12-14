@@ -12,13 +12,7 @@ use cortexos_types::{
     user_buffer,
     wait::{Completion, Outcome, Wait, WaitError, WaitKey, WaitKind, WaitTable},
 };
-pub use hardware::{available, init};
-pub fn flash() -> Region {
-    hardware::FLASH
-}
-pub fn user_ram() -> Region {
-    hardware::USER_RAM
-}
+pub use hardware::{available, flash, init, user_ram};
 #[inline]
 pub fn is_unprivileged_thread() -> bool {
     hardware::StaticMpuPolicy::is_unprivileged_thread()
@@ -138,7 +132,7 @@ pub fn commit(policy: &mut Option<ServicePolicy>, install: impl FnOnce()) {
 pub fn input(domain: Domain, live: Region, address: usize, len: usize) -> Result<(), Error> {
     user_buffer::validate(
         domain,
-        hardware::FLASH,
+        flash(),
         live,
         address,
         len,
@@ -151,7 +145,7 @@ pub fn input(domain: Domain, live: Region, address: usize, len: usize) -> Result
 pub fn output(domain: Domain, live: Region, address: usize, len: usize) -> Result<(), Error> {
     user_buffer::validate(
         domain,
-        hardware::FLASH,
+        flash(),
         live,
         address,
         len,
@@ -529,7 +523,7 @@ fn dispatch_versioned<H: Handler>(
         if len != 0 {
             user_buffer::validate(
                 domain,
-                hardware::FLASH,
+                flash(),
                 live,
                 frame.r2 as usize,
                 len,
@@ -601,7 +595,7 @@ pub unsafe extern "C" fn dispatch_with<H: Handler>(sp: *mut u32, exc_return: u32
         // A forged startup svc is never interpreted as a normal operation.
         let instruction = (frame.pc as usize).checked_sub(2);
         if !instruction.is_some_and(|pc| {
-            hardware::FLASH.contains(pc, 2)
+            flash().contains(pc, 2)
                 && pc & 1 == 0
                 && unsafe { (pc as *const u16).read() } == 0xDF01
         }) {

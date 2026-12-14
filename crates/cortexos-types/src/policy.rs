@@ -36,7 +36,7 @@ impl IsolationPolicy for TrustedPolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::F411_DOMAINS;
+    use crate::domain::Domain;
 
     #[test]
     fn trusted_policy_rejects_protection_instead_of_downgrading() {
@@ -49,7 +49,9 @@ mod tests {
         TrustedPolicy::activate(TaskPrivilege::Trusted);
         assert!(!TrustedPolicy::is_unprivileged_thread());
         assert_eq!(
-            TrustedPolicy::validate_privilege(TaskPrivilege::Protected(F411_DOMAINS[0])),
+            TrustedPolicy::validate_privilege(TaskPrivilege::Protected(
+                Domain::from_arena(0, 4096, 1024).unwrap()
+            )),
             Err(CreateError::UnsupportedProtection)
         );
     }

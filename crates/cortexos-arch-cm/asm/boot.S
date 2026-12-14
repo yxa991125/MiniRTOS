@@ -38,7 +38,7 @@ SVCall:
     bl __cortexos_validate_bootstrap
     pop {r3, lr}
     /* --- 兜底修正 MSP：从向量表首项读取初始 MSP --- */
-    ldr r1, =0x08000000     /* 向量表基址在 Flash */
+    ldr r1, =__cortexos_flash_start
     ldr r1, [r1]            /* 取 vector[0] = 初始 MSP */
     msr msp, r1
     isb

@@ -7,7 +7,7 @@ mod cases;
 const PAINT: u32 = 0xB007_C0DE;
 
 fn untouched() {
-    for domain in kernel::F411_DOMAINS {
+    for domain in kernel::PROTECTED_DOMAINS {
         for offset in (0..domain.arena.size).step_by(4) {
             assert_eq!(unsafe { ((domain.arena.start + offset) as *const u32).read_volatile() }, PAINT);
         }
@@ -78,8 +78,8 @@ fn committed(ids: config::TaskIds) {
 }
 
 pub fn run() -> ! {
-    let policy = crate::protected_startup::initialize();
-    kernel::init_protection().expect("real MPU required");
+    let (policy, map) = crate::protected_startup::initialize();
+    kernel::init_protection(map).expect("real MPU required");
     let prepared = kernel::prepare_start_with_interrupts(policy).unwrap();
     refusals();
     let ids = crate::reference_boot::register().unwrap();

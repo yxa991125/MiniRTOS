@@ -1,5 +1,8 @@
 // Architecture-independent protection descriptors and validation.
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Region {
     pub start: usize,
@@ -42,6 +45,47 @@ impl Region {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MemoryTopology {
+    pub flash: Region,
+    pub kernel_ram: Region,
+    pub user_ram: Region,
+    pub msp: Region,
+    pub extra_ro_device: Option<Region>,
+}
+
+impl MemoryTopology {
+    pub const fn valid(self) -> bool {
+        // RAM partitions are bounds, not MPU regions; they need not be
+        // powers of two or adjacent. Region::overlaps fails closed on overflow.
+        self.flash.valid()
+            && self.kernel_ram.size != 0
+            && self.user_ram.size != 0
+            && self.msp.size != 0
+            && !self.kernel_ram.overlaps(self.user_ram)
+            && !self.kernel_ram.overlaps(self.msp)
+            && !self.user_ram.overlaps(self.msp)
+            && self.outside_ram(self.flash)
+            && match self.extra_ro_device {
+                None => true,
+                Some(dev) => dev.valid() && !dev.overlaps(self.flash) && self.outside_ram(dev),
+            }
+    }
+
+    const fn outside_ram(self, region: Region) -> bool {
+        !region.overlaps(self.kernel_ram)
+            && !region.overlaps(self.user_ram)
+            && !region.overlaps(self.msp)
+    }
+
+    pub const fn with_extra_ro_device(self, dev: Region) -> Self {
+        Self {
+            extra_ro_device: Some(dev),
+            ..self
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Domain {
     pub arena: Region,
     pub stack: Region,
@@ -56,6 +100,24 @@ impl Domain {
     pub const PROBE: u32 = 8;
     /// Static hardware capability, independent of service/probe operation grants.
     pub const FPU: u32 = 16;
+
+    /// Place the stack (including its guard) at the high end of the arena.
+    pub const fn from_arena(start: usize, size: usize, stack_size: usize) -> Option<Self> {
+        let arena = Region { start, size };
+        let Some(end) = arena.end() else { return None };
+        if stack_size > size {
+            return None;
+        }
+        let domain = Self {
+            arena,
+            stack: Region {
+                start: end - stack_size,
+                size: stack_size,
+            },
+            permissions: 0,
+        };
+        if domain.valid() { Some(domain) } else { None }
+    }
 
     pub const fn allows_fpu(self) -> bool {
         self.permissions & Self::FPU != 0
@@ -108,66 +170,6 @@ pub enum CreateError {
     OverlappingMemory,
     Capacity,
 }
-
-/// Static F411 migration budget, ordered reserved, command, health, RX, TX.
-/// Stack reservations include the 32-byte no-access guard.
-pub const F411_DOMAINS: [Domain; 5] = [
-    Domain {
-        arena: Region {
-            start: 0x2001_0000,
-            size: 32 * 1024,
-        },
-        stack: Region {
-            start: 0x2001_6000,
-            size: 8 * 1024,
-        },
-        permissions: 0,
-    },
-    Domain {
-        arena: Region {
-            start: 0x2001_8000,
-            size: 8 * 1024,
-        },
-        stack: Region {
-            start: 0x2001_9000,
-            size: 4 * 1024,
-        },
-        permissions: 0,
-    },
-    Domain {
-        arena: Region {
-            start: 0x2001_A000,
-            size: 8 * 1024,
-        },
-        stack: Region {
-            start: 0x2001_B000,
-            size: 4 * 1024,
-        },
-        permissions: 0,
-    },
-    Domain {
-        arena: Region {
-            start: 0x2001_C000,
-            size: 4 * 1024,
-        },
-        stack: Region {
-            start: 0x2001_C800,
-            size: 2 * 1024,
-        },
-        permissions: 0,
-    },
-    Domain {
-        arena: Region {
-            start: 0x2001_D000,
-            size: 4 * 1024,
-        },
-        stack: Region {
-            start: 0x2001_D800,
-            size: 2 * 1024,
-        },
-        permissions: 0,
-    },
-];
 
 pub struct TaskSpec {
     pub entry: fn(usize) -> !,

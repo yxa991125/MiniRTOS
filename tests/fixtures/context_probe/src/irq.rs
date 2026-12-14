@@ -1,7 +1,8 @@
 //! Native stimulus for the existing QEMU IRQ frame/actor contract.
 use crate::{board_policy, kernel, log, monitor, task::{context::startup,
-    domain::{Domain, F411_DOMAINS, TaskSpec}, protection as gate, scheduler,
+    domain::{Domain, TaskSpec}, protection as gate, scheduler,
     service_policy::{Handle, MAX_SERVICE_OBJECTS, ObjectKind, Operation, PolicyBuilder}}, VARIANT};
+use crate::test_memory::F411_DOMAINS;
 use core::{cell::UnsafeCell, ptr, sync::atomic::{AtomicU32, Ordering}};
 #[path = "../../../qemu_mpu/src/irq_case.rs"]
 pub mod layout;

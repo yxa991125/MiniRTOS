@@ -121,6 +121,9 @@ pub fn run() -> ! {
 
 pub struct BoardContext;
 impl BoardContext {
+    pub fn memory_topology(&self) -> crate::test_memory::MemoryTopology {
+        crate::test_memory::TOPOLOGY
+    }
     pub fn take() -> Option<Self> {
         step(1, 2);
         assert_eq!(task_count(), 0);

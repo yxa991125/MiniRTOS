@@ -174,7 +174,7 @@ pub fn run() -> ! {
             ];
         }
     });
-    for domain in kernel::F411_DOMAINS {
+    for domain in kernel::PROTECTED_DOMAINS {
         for word in 0..domain.arena.size / 4 {
             unsafe {
                 (domain.arena.start as *mut u32)
@@ -195,6 +195,9 @@ pub fn run() -> ! {
 
 pub struct BoardContext;
 impl BoardContext {
+    pub fn memory_topology(&self) -> crate::test_memory::MemoryTopology {
+        crate::test_memory::TOPOLOGY
+    }
     pub fn take() -> Option<Self> {
         let at = (0xE000_E400usize + 38) as *mut u8;
         unsafe {
@@ -606,8 +609,8 @@ fn receipt(now: u32) {
             t.stack_free_low_water_words
         );
     }
-    for word in 0..kernel::F411_DOMAINS[0].arena.size / 4 {
-        assert_eq!(read(kernel::F411_DOMAINS[0].arena.start + word * 4), PAINT);
+    for word in 0..kernel::PROTECTED_DOMAINS[0].arena.size / 4 {
+        assert_eq!(read(kernel::PROTECTED_DOMAINS[0].arena.start + word * 4), PAINT);
     }
     for r in [0, 3] {
         let submit = CALLS[r][9].load(Ordering::Relaxed);

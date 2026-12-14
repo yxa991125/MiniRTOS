@@ -1,5 +1,6 @@
 #![allow(dead_code)]
-use cortexos_types::domain;
+#[path = "../../tests/fixtures/f411_memory.rs"]
+mod domain;
 use cortexos_types::mpu_region;
 use domain::{Domain, Region, reached};
 

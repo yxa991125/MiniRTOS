@@ -16,7 +16,7 @@ pub use crate::task::domain::{CreateError, Domain, Region, TaskPrivilege, TaskSp
 #[cfg(feature = "mpu")]
 pub use crate::task::image::{BootImage, ImageError, StaticTask};
 #[cfg(feature = "mpu")]
-pub use crate::task::domain::F411_DOMAINS;
+pub use crate::bsp::current::PROTECTED_DOMAINS;
 #[cfg(feature = "mpu")]
 pub use crate::task::{
     protection::{
@@ -145,6 +145,8 @@ pub(crate) use crate::task::context::startup::{TickConfig, configure_systick};
 pub use crate::task::context::startup::{InterruptPolicy, IrqPriority, configure_irqs};
 #[cfg(feature = "mpu")]
 pub(crate) use crate::task::protection::init as init_protection;
+#[cfg(feature = "mpu")]
+pub(crate) use cortexos_core::mem::layout::protected_topology as linked_topology;
 
 /// Validate the clock handoff before publishing APP images and resources.
 pub fn prepare_start_with_systick() -> Result<PreparedStart, StartError> {

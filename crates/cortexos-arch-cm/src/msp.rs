@@ -3,12 +3,13 @@ use core::cell::RefCell;
 use cortex_m::interrupt::Mutex;
 use crate::critical::free;
 pub use cortexos_types::msp_state::Error;
-use cortexos_types::msp_state::{COOKIE, Layout, SENTINEL, STACK_BYTES};
+use cortexos_types::msp_state::{COOKIE, Layout, SENTINEL};
 use cortexos_types::stack_sample::{self, ReadWords, Sample};
 
 unsafe extern "C" {
     static _stack_start: u8;
     static _stack_end: u8;
+    static __cortexos_msp_size: u8;
     static __cortexos_msp_paint_cookie: u32;
 }
 
@@ -44,7 +45,8 @@ fn check_context() -> Result<(), Error> {
 }
 fn layout() -> Result<Layout, Error> {
     let layout = Layout::new(core::ptr::addr_of!(_stack_end) as usize,
-        core::ptr::addr_of!(_stack_start) as usize)?;
+        core::ptr::addr_of!(_stack_start) as usize,
+        core::ptr::addr_of!(__cortexos_msp_size) as usize)?;
     let cookie = unsafe { core::ptr::addr_of!(__cortexos_msp_paint_cookie).read_volatile() };
     if cookie != COOKIE { return Err(Error::NotPainted); }
     if !layout.contains_sp(cortex_m::register::msp::read() as usize) { return Err(Error::InvalidStack); }
@@ -55,7 +57,7 @@ struct Reader {
     clipped: bool,
 }
 impl ReadWords for Reader {
-    fn len(&self) -> usize { STACK_BYTES / 4 }
+    fn len(&self) -> usize { self.layout.words() }
     fn word(&mut self, index: usize) -> u32 {
         let address = self.layout.word_address(index).expect("MSP sample index");
         let (value, sp, loaded): (u32, u32, u32);

@@ -1,5 +1,6 @@
 #![allow(dead_code)]
-use cortexos_types::domain;
+#[path = "../../tests/fixtures/f411_memory.rs"]
+mod domain;
 use cortexos_types::service_policy;
 use cortexos_types::syscall_abi;
 use cortexos_types::user_buffer;

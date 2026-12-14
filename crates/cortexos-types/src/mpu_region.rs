@@ -4,7 +4,6 @@ pub enum Access {
     ReadExecute,
     ReadWrite,
     NoAccess,
-    #[cfg(feature = "mpu-bench")]
     PrivRwUnprivRoDevice,
 }
 
@@ -20,7 +19,6 @@ pub fn encode(start: u32, size: u32, access: Access) -> Option<(u32, u32)> {
         Access::ReadExecute => (6 << 24) | (1 << 19),
         Access::ReadWrite => (1 << 28) | (3 << 24) | (1 << 19),
         Access::NoAccess => 1 << 28,
-        #[cfg(feature = "mpu-bench")]
         Access::PrivRwUnprivRoDevice => (1 << 28) | (2 << 24) | (1 << 16),
     };
     Some((start, attributes | ((size.trailing_zeros() - 1) << 1) | 1))

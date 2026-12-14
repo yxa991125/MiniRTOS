@@ -5,6 +5,10 @@ extern crate self as cortex_m;
 use std::cell::RefCell;
 
 use cortexos_types::startup_config;
+#[path = "../../tests/fixtures/f411_memory.rs"]
+mod memory;
+#[path = "../../crates/cortexos-bsp/src/f4_memory.rs"]
+mod board_memory;
 #[path = "../../crates/cortexos-bsp/src/f411_interrupt_policy.rs"]
 mod board_policy;
 #[path = "../../apps/app-protected-ref/src/protected_startup.rs"]
@@ -49,6 +53,9 @@ mod bsp {
     pub mod current {
         pub struct BoardContext;
         impl BoardContext {
+            pub fn memory_topology(&self) -> crate::memory::MemoryTopology {
+                crate::board_memory::PROTECTED_TOPOLOGY
+            }
             pub fn take() -> Option<Self> {
                 if crate::call("board") { None } else { Some(Self) }
             }
@@ -92,7 +99,15 @@ mod kernel {
         assert_eq!(reason, 42);
         crate::call("reset-install");
     }
-    pub fn init_protection() -> Result<(), crate::Injected> {
+    pub fn linked_topology() -> crate::memory::MemoryTopology {
+        let mut map = crate::memory::TOPOLOGY;
+        if crate::STATE.with(|state| state.borrow().fail == Some("linker")) {
+            map.msp.start = 0x1000_0000;
+        }
+        map
+    }
+    pub fn init_protection(map: crate::memory::MemoryTopology) -> Result<(), crate::Injected> {
+        assert_eq!(map, crate::memory::TOPOLOGY);
         assert!(crate::calls().contains(&"drop-core"));
         assert!(crate::calls().contains(&"drop-board"));
         if crate::call("mpu") { Err(crate::Injected) } else { Ok(()) }
@@ -132,7 +147,8 @@ fn real_startup_orders_all_phases_and_commits_without_post_register_work() {
 #[test]
 fn board_core_phase_returns_static_policy_before_protection_or_publication() {
     reset(None);
-    let policy = protected_startup::initialize();
+    let (policy, map) = protected_startup::initialize();
+    assert_eq!(map, memory::TOPOLOGY);
     STATE.with(|state| assert_eq!(policy as *const _ as usize, state.borrow().policy_address));
     assert_eq!(policy.implemented_bits, board_policy::POLICY.implemented_bits);
     assert_eq!(policy.irqs, board_policy::POLICY.irqs);
@@ -164,6 +180,19 @@ fn rejects(failure: &'static str, last: &'static str) {
 
 #[test]
 fn unavailable_core_never_takes_board() { rejects("core", "core"); }
+#[test]
+fn linker_mismatch_stops_before_core_configuration() { rejects("linker", "banner"); }
+#[test]
+fn bench_maps_only_the_timer_and_keeps_the_f411_partition_contract() {
+    reset(None);
+    assert_eq!(board_memory::PROTECTED_DOMAINS, memory::F411_DOMAINS);
+    let (_, map) = protected_startup::initialize_with(|board, _| {
+        board.memory_topology().with_extra_ro_device(board_memory::BENCH_TIMER_REGION)
+    });
+    assert_eq!(map, memory::TOPOLOGY.with_extra_ro_device(
+        memory::Region { start: 0x4000_0000, size: 1024 }
+    ));
+}
 #[test]
 fn unavailable_board_never_configures_core_or_kernel() { rejects("board", "board"); }
 #[test]

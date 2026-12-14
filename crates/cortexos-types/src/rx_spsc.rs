@@ -16,7 +16,7 @@ pub struct RxSpsc<const N: usize> {
 }
 impl<const N: usize> RxSpsc<N> {
     pub const fn new() -> Self {
-        assert!(N.is_power_of_two() && N <= 0x4000_0000);
+        assert!(N.is_power_of_two() && N <= MARKER / 2);
         Self { bytes: [const { AtomicU16::new(0) }; N], head: AtomicUsize::new(0),
                tail: AtomicUsize::new(0), gap: AtomicUsize::new(0) }
     }

@@ -24,12 +24,12 @@ __cortexos_msp_paint:
     bne 3f
     ldr r0, =_stack_end
     ldr r1, =_stack_start
-    cmp r0, r1
-    bhs 4f
+    subs r2, r1, r0
+    bls 4f
     tst r1, #7
     bne 4f
-    sub r2, r1, r0
-    cmp r2, #8192
+    ldr r3, =__cortexos_msp_size
+    cmp r2, r3
     bne 4f
     mrs r12, msp
     cmp r12, r0

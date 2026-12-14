@@ -1,7 +1,8 @@
 #![allow(dead_code)]
 #[path="../../tests/qemu_mpu/src/data_context_case.rs"] mod data_context_case;
 #[path="../../tests/qemu_mpu/src/data_error_case.rs"] mod cases;
-use cortexos_types::domain;
+#[path = "../../tests/fixtures/f411_memory.rs"]
+mod domain;
 use cortexos_types::user_buffer;
 use cortexos_types::syscall_abi;
 use cortexos_types::message;

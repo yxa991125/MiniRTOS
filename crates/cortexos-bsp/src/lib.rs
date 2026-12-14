@@ -19,6 +19,8 @@ compile_error!("no board feature enabled");
 compile_error!("multiple board features enabled");
 
 pub mod device;
+mod f4_memory;
+pub use current::{BENCH_TIMER_REGION, PROTECTED_DOMAINS, PROTECTED_TOPOLOGY};
 #[cfg(feature = "mpu")]
 mod fault_uart;
 pub mod hw_timer;
@@ -31,6 +33,7 @@ pub use stm32f4xx_hal::pac;
 #[cfg(any(feature = "bench", feature = "mpu-bench"))]
 use cortex_m::peripheral::{DCB, DWT};
 use cortexos_types::diagnostics::ResetReason;
+use cortexos_types::domain::MemoryTopology;
 #[cfg(feature = "bench")]
 use stm32f4xx_hal::rcc::Rcc;
 
@@ -54,6 +57,15 @@ pub struct BoardContext {
 }
 
 impl BoardContext {
+    pub const fn memory_topology(&self) -> MemoryTopology {
+        PROTECTED_TOPOLOGY
+    }
+
+    #[cfg(feature = "mpu-bench")]
+    pub const fn bench_topology(&self) -> MemoryTopology {
+        PROTECTED_TOPOLOGY.with_extra_ro_device(BENCH_TIMER_REGION)
+    }
+
     pub fn reset_reason(&self) -> ResetReason {
         self.reset_reason
     }

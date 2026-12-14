@@ -4,6 +4,8 @@
 #[cfg(any(feature="mpu-probe", not(feature="snapshot-context")))]
 compile_error!("snapshot context requires its dedicated non-probe binary");
 use cortex_m_rt::entry;
+#[path = "../../fixtures/f411_memory.rs"]
+pub mod test_memory;
 use cortex_m_semihosting::{debug,hprintln};
 mod snapshot_context_case;
 mod snapshot_context_fixture;
@@ -23,7 +25,7 @@ mod kernel {pub use crate::task::protection::*;}
 mod uart_fixture {pub fn on_tick(now:u32){crate::snapshot_context_fixture::on_tick(now)}}
 mod task {
     pub(crate) use cortexos_arch_cm::critical;
-    pub use cortexos_types::domain;
+    pub use crate::test_memory as domain;
     pub use cortexos_types::diagnostics;
     pub use cortexos_core::task::tcb;
     pub use cortexos_core::task::image;
@@ -77,7 +79,7 @@ fn main()->!{
     let mut cp=cortex_m::Peripherals::take().unwrap();
     let tick=task::context::startup::TickConfig::from_cycles(1_600_000).unwrap();
     task::context::startup::configure_systick(&mut cp.SCB,&mut cp.SYST,tick).unwrap();
-    task::scheduler::init();timer::soft_timer::init();monitor::reset();task::protection::init().unwrap();
+    task::scheduler::init();timer::soft_timer::init();monitor::reset();task::protection::init(test_memory::TOPOLOGY).unwrap();
     snapshot_context_fixture::register();
     trusted_stack::assert_boundary("snapshot-context");
     let start=task::context::startup::prepare(task::context::startup::ClockStart::StartConfigured).unwrap();

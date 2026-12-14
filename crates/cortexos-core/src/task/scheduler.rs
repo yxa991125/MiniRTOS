@@ -12,7 +12,7 @@ use cortexos_types::domain::{CreateError, TaskPrivilege, TaskSpec};
 use cortexos_types::task_frame;
 use cortexos_arch_cm::startup;
 #[cfg(feature = "mpu")]
-use cortexos_arch_cm::mpu::{available, FLASH, USER_RAM, StaticMpuPolicy};
+use cortexos_arch_cm::mpu::{self, StaticMpuPolicy};
 #[cfg(feature = "mpu")]
 use cortexos_types::{policy::IsolationPolicy, stack_sample};
 use crate::task::tcb::{TaskState, Tcb};
@@ -524,7 +524,7 @@ pub fn create_task_spec(spec: TaskSpec) -> Result<usize, CreateError> {
             StaticMpuPolicy::validate_privilege(spec.privilege)?;
             if spec.stack.as_ptr() as usize != domain.stack.start + 32
                 || spec.stack.len() * 4 != domain.stack.size - 32
-                || !FLASH.contains((spec.entry as usize) & !1, 2)
+                || !mpu::flash().contains((spec.entry as usize) & !1, 2)
             {
                 return Err(CreateError::InvalidMemory);
             }
@@ -573,7 +573,7 @@ fn boot_context() -> Result<(), super::image::ImageError> {
     if SCHED_STARTED.load(Ordering::Relaxed) {
         return Err(ImageError::AlreadyStarted);
     }
-    if !available() {
+    if !mpu::available() {
         return Err(ImageError::UnsupportedProtection);
     }
     Ok(())
@@ -600,8 +600,8 @@ fn plan_boot_locked<const N: usize>(
         images,
         &allocations,
         MAX_PRIORITY,
-        USER_RAM,
-        FLASH,
+        mpu::user_ram(),
+        mpu::flash(),
     )
 }
 

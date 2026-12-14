@@ -3,7 +3,8 @@
 mod app_protocol;
 #[path = "../../apps/app-protected-ref/src/app_state.rs"]
 mod app_state;
-use cortexos_types::domain;
+#[path = "../../tests/fixtures/f411_memory.rs"]
+mod domain;
 use cortexos_types::health;
 use cortexos_core::task::image;
 use cortexos_types::message;
@@ -12,7 +13,7 @@ use cortexos_types::service_policy;
 use cortexos_types::uart;
 mod kernel {
     pub const MAX_TASKS: usize = 8;
-    pub use crate::domain::{Domain, F411_DOMAINS};
+    pub use crate::domain::{Domain, F411_DOMAINS as PROTECTED_DOMAINS};
     pub use crate::health::HealthSpec;
     pub use crate::message::ChannelSpec;
     pub use crate::rpc::RpcSpec;

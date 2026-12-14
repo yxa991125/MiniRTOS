@@ -1,5 +1,5 @@
 use crate::{app_state::*, ProbeSpec as Spec,
-    kernel::{Domain, F411_DOMAINS, Region}, task::image::ImageLayout};
+    kernel::{Domain, Region}, task::image::ImageLayout, test_memory::F411_DOMAINS};
 use core::mem::offset_of;
 
 #[repr(C)]

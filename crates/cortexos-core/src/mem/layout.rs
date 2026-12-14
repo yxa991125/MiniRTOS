@@ -36,15 +36,54 @@ impl MemLayout {
 }
 
 unsafe extern "C" {
-    static __STACK_START: u8;
+    static __cortexos_flash_start: u8;
+    static __cortexos_flash_size: u8;
+    static __cortexos_ram_start: u8;
+    static __cortexos_ram_size: u8;
+    static _stack_start: u8;
 }
 
-pub const FLASH_START: usize = 0x0800_0000;
-pub const FLASH_SIZE: usize = 512 * 1024;
-pub const RAM_START: usize = 0x2000_0000;
-pub const RAM_SIZE: usize = 128 * 1024;
-
 pub fn layout() -> MemLayout {
-    let stack_start = unsafe { &__STACK_START as *const u8 as usize };
-    MemLayout::new(FLASH_START, FLASH_SIZE, RAM_START, RAM_SIZE, stack_start)
+    // Absolute linker symbols: their addresses are the values, not storage.
+    MemLayout::new(
+        &raw const __cortexos_flash_start as usize,
+        &raw const __cortexos_flash_size as usize,
+        &raw const __cortexos_ram_start as usize,
+        &raw const __cortexos_ram_size as usize,
+        &raw const _stack_start as usize,
+    )
+}
+
+#[cfg(feature = "mpu")]
+pub fn protected_topology() -> cortexos_types::domain::MemoryTopology {
+    use cortexos_types::domain::{MemoryTopology, Region};
+    unsafe extern "C" {
+        static __cortexos_user_start: u8;
+        static __cortexos_user_size: u8;
+        static _stack_end: u8;
+    }
+    let linked = layout();
+    let low = &raw const _stack_end as usize;
+    MemoryTopology {
+        flash: Region {
+            start: linked.flash_start,
+            size: linked.flash_size,
+        },
+        kernel_ram: Region {
+            start: linked.ram_start,
+            size: linked.ram_size,
+        },
+        user_ram: Region {
+            start: &raw const __cortexos_user_start as usize,
+            size: &raw const __cortexos_user_size as usize,
+        },
+        msp: Region {
+            start: low,
+            size: linked
+                .stack_start
+                .checked_sub(low)
+                .expect("invalid linked MSP"),
+        },
+        extra_ro_device: None,
+    }
 }

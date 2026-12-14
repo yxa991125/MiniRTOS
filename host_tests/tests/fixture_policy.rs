@@ -1,5 +1,6 @@
 #![allow(dead_code)]
-use cortexos_types::domain;
+#[path = "../../tests/fixtures/f411_memory.rs"]
+mod domain;
 use cortexos_types::health;
 use cortexos_types::message;
 use cortexos_types::rpc;

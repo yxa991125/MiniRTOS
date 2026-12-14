@@ -1,4 +1,5 @@
-use cortexos_types::domain;
+#[path = "../../tests/fixtures/f411_memory.rs"]
+mod domain;
 use cortexos_isolation::fault;
 use cortexos_types::fault_text;
 #[path = "../../crates/cortexos-bsp/src/fault_uart.rs"]

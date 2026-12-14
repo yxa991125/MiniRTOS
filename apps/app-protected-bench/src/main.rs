@@ -21,12 +21,13 @@ mod protected_bench;
 
 #[entry]
 fn main() -> ! {
-    let policy = protected_startup::initialize_with(|board, cp| {
+    let startup = protected_startup::initialize_with(|board, cp| {
         cortexos_bsp::hw_timer::set_tim2_fast_handler(protected_bench::on_tim2_irq);
         protected_bench::set_clocks(board.sysclk_hz(), board.tim2_clk_hz());
         board.init_mpu_bench(&mut cp.DCB, &mut cp.DWT);
+        board.bench_topology()
     });
-    protected_startup::launch(policy, || {
+    protected_startup::launch(startup, || {
         use protected_bench::Error;
         match protected_bench::register() {
             Ok(()) => {}

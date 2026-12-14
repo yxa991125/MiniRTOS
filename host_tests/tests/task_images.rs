@@ -3,7 +3,8 @@
 mod app_protocol;
 #[path = "../../apps/app-protected-ref/src/app_state.rs"]
 mod app_state;
-use cortexos_types::domain;
+#[path = "../../tests/fixtures/f411_memory.rs"]
+mod domain;
 // Exercise private arena initialization without exporting it from the kernel.
 #[path = "../../crates/cortexos-core/src/task/image.rs"]
 mod image;

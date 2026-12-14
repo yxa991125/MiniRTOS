@@ -1,0 +1,63 @@
+//! Main-SRAM profile explicitly shared by the Nucleo and C63A.
+//! The C63A's additional CCM is intentionally outside this profile.
+use cortexos_types::domain::{Domain, MemoryTopology, Region};
+
+pub const PROTECTED_TOPOLOGY: MemoryTopology = MemoryTopology {
+    flash: Region {
+        start: 0x0800_0000,
+        size: 512 * 1024,
+    },
+    kernel_ram: Region {
+        start: 0x2000_0000,
+        size: 64 * 1024,
+    },
+    user_ram: Region {
+        start: 0x2001_0000,
+        size: 56 * 1024,
+    },
+    msp: Region {
+        start: 0x2001_E000,
+        size: 8 * 1024,
+    },
+    extra_ro_device: None,
+};
+
+/// TIM2, exposed read-only exclusively by the protected benchmark.
+pub const BENCH_TIMER_REGION: Region = Region {
+    start: 0x4000_0000,
+    size: 1024,
+};
+
+/// Reserved, command, health, RX, TX. Stack budgets include the guard.
+pub const PROTECTED_DOMAINS: [Domain; 5] = {
+    let base = PROTECTED_TOPOLOGY.user_ram.start;
+    [
+        Domain::from_arena(base, 32 * 1024, 8 * 1024).unwrap(),
+        Domain::from_arena(base + 32 * 1024, 8 * 1024, 4 * 1024).unwrap(),
+        Domain::from_arena(base + 40 * 1024, 8 * 1024, 4 * 1024).unwrap(),
+        Domain::from_arena(base + 48 * 1024, 4 * 1024, 2 * 1024).unwrap(),
+        Domain::from_arena(base + 52 * 1024, 4 * 1024, 2 * 1024).unwrap(),
+    ]
+};
+
+const _: () = {
+    assert!(PROTECTED_TOPOLOGY.extra_ro_device.is_none());
+    assert!(
+        PROTECTED_TOPOLOGY
+            .with_extra_ro_device(BENCH_TIMER_REGION)
+            .valid()
+    );
+    let mut i = 0;
+    while i < PROTECTED_DOMAINS.len() {
+        let arena = PROTECTED_DOMAINS[i].arena;
+        assert!(
+            PROTECTED_TOPOLOGY
+                .user_ram
+                .contains(arena.start, arena.size)
+        );
+        if i > 0 {
+            assert!(PROTECTED_DOMAINS[i - 1].arena.end().unwrap() <= arena.start);
+        }
+        i += 1;
+    }
+};

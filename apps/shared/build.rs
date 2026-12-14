@@ -1,17 +1,16 @@
 use cortexos_types::firmware_identity::{self, PROTECTED_BENCH, PROTECTED_REFERENCE};
-use std::{env, fs, path::PathBuf};
+use std::{env, fs, io::Write, path::PathBuf};
 
 pub fn build(role: u32) {
-    let (board, memory) = match (cfg!(feature = "f411"), cfg!(feature = "f407")) {
-        (true, false) => (1, "f411-nucleo.x"),
-        (false, true) => (2, "f407vet6-c63a.x"),
+    let (board, normal, protected) = match (cfg!(feature = "f411"), cfg!(feature = "f407")) {
+        (true, false) => (1, "f411-nucleo.x", "f411-protected.x"),
+        (false, true) => (2, "f407vet6-c63a.x", "f407-protected.x"),
         _ => panic!("select exactly one of f411 or f407"),
     };
     let memory = if matches!(role, PROTECTED_REFERENCE | PROTECTED_BENCH) {
-        // Both parts have 512 KiB flash and 128 KiB contiguous main SRAM.
-        "f411-protected.x"
+        protected
     } else {
-        memory
+        normal
     };
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let identity = firmware_identity::encode(board, role, 0).expect("invalid board/role");
@@ -24,6 +23,16 @@ pub fn build(role: u32) {
         fs::copy(&path, out.join(dest)).unwrap();
         println!("cargo:rerun-if-changed={path}");
     }
+    // Reject a swapped script even when both boards have identical geometry.
+    let mut script = fs::OpenOptions::new()
+        .append(true)
+        .open(out.join("memory.x"))
+        .unwrap();
+    writeln!(
+        script,
+        "\nASSERT(__cortexos_board_id == {board}, \"wrong board memory script\");"
+    )
+    .unwrap();
     let map = env::var_os("CORTEXOS_MAP_PATH")
         .map(PathBuf::from)
         .unwrap_or_else(|| out.join("CortexOS.map"));

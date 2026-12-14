@@ -150,6 +150,9 @@ $previousUartDeadlineCase = $env:CORTEXOS_UART_DEADLINE_CASE
 $mapPath = Join-Path $outDir 'CortexOS.map'
 $inputs = @('Cargo.toml', 'Cargo.lock', '.cargo/config.toml', 'scripts/config/board_profiles.json', 'scripts/lib/board_profiles.ps1', 'scripts/build/build_board.ps1', 'scripts/lib/firmware_identity.ps1')
 $inputs += @('scripts/lib/stack_audit.py','scripts/lib/stack_audit_requirements.txt')
+if ($Mode -in @('reference-fault-probe','context-probe','uart-deadline-probe')) {
+    $inputs += 'tests/fixtures/f411_memory.rs'
+}
 foreach ($dir in @('apps', 'crates')) {
     $inputs += @(Get-ChildItem -LiteralPath (Join-Path $repoRoot $dir) -Recurse -File | ForEach-Object { $_.FullName.Substring($repoRoot.Length + 1) })
 }

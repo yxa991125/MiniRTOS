@@ -19,7 +19,7 @@ use cortexos_types::msp_state as limits;
 pub fn boundary()->(u32,bool){
     unsafe extern "C"{static _stack_end:u8;static _stack_start:u8;static __cortexos_msp_paint_cookie:u32;}
     let msp=cortex_m::register::msp::read();let floor=core::ptr::addr_of!(_stack_end) as usize;let top=core::ptr::addr_of!(_stack_start) as usize;
-    let valid=top.checked_sub(floor)==Some(limits::STACK_BYTES)&&floor<msp as usize&&msp as usize<=top
+    let valid=top.checked_sub(floor)==Some(8 * 1024)&&floor<msp as usize&&msp as usize<=top
         &&unsafe{core::ptr::addr_of!(__cortexos_msp_paint_cookie).read_volatile()}==limits::COOKIE
         &&unsafe{(floor as *const u32).read_volatile()}==limits::SENTINEL;
     (msp,valid)

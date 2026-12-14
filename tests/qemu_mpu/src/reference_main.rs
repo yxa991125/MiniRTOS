@@ -7,6 +7,8 @@ compile_error!("reference CPU fixture requires its dedicated binary without prot
 compile_error!("reference-rpc-late requires its exclusive four-worker fixture");
 
 use cortex_m_rt::entry;
+#[path = "../../fixtures/f411_memory.rs"]
+pub mod test_memory;
 use cortex_m_semihosting::{debug, hprintln};
 #[path = "../../../apps/app-protected-ref/src/app_protocol.rs"]
 mod app_protocol;
@@ -78,6 +80,7 @@ mod platform {
 mod bsp {
     pub mod current {
         pub use crate::reference_fixture::BoardContext;
+        pub use crate::test_memory::F411_DOMAINS as PROTECTED_DOMAINS;
     }
 }
 mod uart_fixture {

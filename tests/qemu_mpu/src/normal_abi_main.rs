@@ -5,6 +5,8 @@
 compile_error!("normal ABI acceptance requires its binary and no mpu-probe");
 
 use cortex_m_rt::entry;
+#[path = "../../fixtures/f411_memory.rs"]
+pub mod test_memory;
 use cortex_m_semihosting::{debug, hprintln};
 mod normal_abi_cases;
 mod normal_abi_fixture;
@@ -42,7 +44,7 @@ mod kernel {
 mod uart_fixture { pub fn on_tick(now:u32) {crate::normal_abi_fixture::on_tick(now)} }
 mod task {
     pub(crate) use cortexos_arch_cm::critical;
-    pub use cortexos_types::domain;
+    pub use crate::test_memory as domain;
     pub use cortexos_types::diagnostics;
     pub use cortexos_core::task::tcb;
     pub use cortexos_core::task::image;
@@ -147,7 +149,7 @@ fn main()->! {
     let tick=task::context::startup::TickConfig::from_cycles(1_600_000).unwrap();
     task::context::startup::configure_systick(&mut cp.SCB,&mut cp.SYST,tick).unwrap();
     task::scheduler::init();timer::soft_timer::init();monitor::reset();
-    task::protection::init().unwrap();
+    task::protection::init(test_memory::TOPOLOGY).unwrap();
     let prepared=task::context::startup::prepare(task::context::startup::ClockStart::StartConfigured).unwrap();
     normal_abi_fixture::register();
     normal_io_fixture::prepare();
