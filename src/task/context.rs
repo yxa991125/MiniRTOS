@@ -93,13 +93,19 @@ pub extern "C" fn __cortexos_validate_outgoing(psp: usize, exc_return: u32, cont
 pub unsafe extern "C" fn __cortexos_syscall(sp: *mut u32, exc_return: u32) {
     #[cfg(feature="mpu")]
     unsafe {
-        super::protection::dispatch(sp, exc_return);
+        super::protection::dispatch::<crate::platform::Platform>(sp, exc_return);
     }
     #[cfg(not(feature = "mpu"))]
     {
         let _ = (sp, exc_return);
         panic!("system calls require MPU runtime");
     }
+}
+
+#[cfg(feature = "mpu")]
+#[unsafe(no_mangle)]
+pub extern "C" fn __cortexos_memory_fault(sp: usize, exc_return: u32) -> ! {
+    super::fault::capture(sp, exc_return, crate::log::fault_write_record)
 }
 
 #[cfg(not(feature = "mpu"))]

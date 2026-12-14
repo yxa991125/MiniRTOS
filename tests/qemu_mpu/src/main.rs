@@ -73,16 +73,7 @@ mod fault_fixture;
 #[cfg(cortexos_case = "fault-matrix")]
 mod production_log {
     include!("../../../src/log.rs");
-    pub fn assert_fault_logger_held() {crate::sync::mutex::assert_borrowed(&LOG_LOCK);}
-}
-#[cfg(cortexos_case = "fault-matrix")]
-mod sync {
-    pub mod mutex {
-        pub use cortexos_core::sync::mutex::*;
-        pub fn assert_borrowed<T>(lock:&IrqMutex<T>) {
-            assert!(boundary_held(lock));
-        }
-    }
+    pub fn assert_fault_logger_held() {assert!(cortexos_services::log::boundary_logger_held());}
 }
 #[cfg(cortexos_case = "fault-matrix")]
 mod device {
@@ -233,7 +224,9 @@ mod kernel {
     pub use crate::task::wait::Wait;
     pub use crate::task::protection::{heartbeat_own,health_snapshot,health_trace,health_task_info,health_list_tasks,health_sample_stack};
 }
+mod backend;
 mod platform {
+    pub(crate) use crate::backend::Platform;
     pub(crate) use crate::uart_io as uart;
     pub(crate) use crate::diagnostics_backend as diagnostics;
     pub(crate) use crate::health_io::{controls,watchdog};
@@ -398,14 +391,14 @@ mod task {
     #[cfg(not(any(cortexos_rpc_identity_fixture,feature="output-pressure",cortexos_case = "protected-startup",cortexos_rpc_deadline_fixture,cortexos_case = "rpc-accept",cortexos_case = "rpc-submit",cortexos_case="uart-wrap",cortexos_case="queue-wrap",cortexos_case="wait-wrap",cortexos_probe_frame_fixture)))]
     pub mod protection {
         include!("../../../src/task/protection.rs");
-        #[cfg(feature = "mpu-probe")]
-        mod deadline_probe { include!("deadline_probe.rs"); }
     }
     #[cfg(any(cortexos_rpc_identity_fixture,feature="output-pressure",cortexos_case = "protected-startup",cortexos_rpc_deadline_fixture,cortexos_case = "rpc-accept",cortexos_case = "rpc-submit",cortexos_case="uart-wrap",cortexos_case="queue-wrap",cortexos_case="wait-wrap",cortexos_probe_frame_fixture))]
     mod protection_impl {
-        #[cfg(feature = "mpu-probe")]
-        mod deadline_probe { include!("deadline_probe.rs"); }
         include!("../../../src/task/protection.rs");
+        use cortexos_services::protection::fixture as channels;
+        use cortexos_arch_cm::critical::free;
+        use cortexos_isolation::gate::{WAITS, COPIES};
+        use super::scheduler;
         #[cfg(feature="output-pressure")]
         pub fn output_pressure_storage()->([u32;2],bool){
             let queues=core::array::from_fn(|slot|channels::inspect(slot).unwrap());
@@ -413,10 +406,6 @@ mod task {
         }
         #[cfg(feature="output-pressure")]
         pub fn output_pressure_pending(pid:usize)->bool{free(|cs|WAITS.borrow(cs).borrow().ticket(pid).is_some())}
-        #[cfg(all(cortexos_case = "protected-startup", not(feature = "mpu-probe")))]
-        pub(crate) fn probe_services_installed()->bool {
-            free(|cs|SERVICES.borrow(cs).borrow().is_some())
-        }
         #[cfg(cortexos_case="wait-wrap")]
         pub fn wait_wrap_ticket()->super::wait::Ticket{free(|cs|WAITS.borrow(cs).borrow().ticket(2).unwrap())}
         #[cfg(cortexos_case="wait-wrap")]
@@ -425,7 +414,7 @@ mod task {
         }
         #[cfg(cortexos_case="wait-wrap")]
         pub fn wait_wrap_storage()->(bool,bool){free(|cs|{
-            let token=SIGNALS.borrow(cs).borrow().tokens[0];let copies=COPIES.borrow(cs).borrow().iter().all(|row|row.iter().all(|b|*b==0));(token,copies)
+            let token=cortexos_isolation::gate::signal_tokens(cs)[0];let copies=COPIES.borrow(cs).borrow().iter().all(|row|row.iter().all(|b|*b==0));(token,copies)
         })}
         #[cfg(cortexos_case="queue-wrap")]
         pub fn queue_wrap_ticket()->super::wait::Ticket{free(|cs|WAITS.borrow(cs).borrow().ticket(2).unwrap())}
@@ -445,7 +434,7 @@ mod task {
         pub fn queue_wrap_busy_copy_preserved(live:super::domain::Region,expected:&[u8])->bool{
             let Some(super::domain::TaskPrivilege::Protected(domain))=scheduler::task_privilege(2) else{return false;};
             let before=probe_wait_snapshot();
-            let result=channels::send(0,domain.arena.start,1,0,super::wait::Wait::Poll,domain,live);
+            let result=channels::send::<Platform>(0,domain.arena.start,1,0,super::wait::Wait::Poll,domain,live);
             result==Err(super::syscall_abi::Error::new(super::syscall_abi::ErrorCode::Busy))
                 &&before==probe_wait_snapshot()&&queue_wrap_copy(expected)
         }
@@ -493,7 +482,7 @@ mod task {
     #[cfg(any(cortexos_rpc_identity_fixture,feature="output-pressure",cortexos_case = "protected-startup",cortexos_rpc_deadline_fixture,cortexos_case = "rpc-accept",cortexos_case = "rpc-submit",cortexos_case="uart-wrap",cortexos_case="queue-wrap",cortexos_case="wait-wrap",cortexos_probe_frame_fixture))]
     pub mod protection {
         pub use super::protection_impl::*;
-        pub unsafe extern "C" fn dispatch(sp: *mut u32, exc_return: u32) {
+        pub unsafe extern "C" fn dispatch<B: cortexos_services::protection::PlatformBackend>(sp: *mut u32, exc_return: u32) {
             #[cfg(feature="output-pressure")]
             let output=crate::tx_worker_fixture::before(sp,exc_return);
             #[cfg(cortexos_case="wait-wrap")]
@@ -508,7 +497,7 @@ mod task {
             let rpc=crate::rpc_deadline_fixture::before(sp,exc_return);
             #[cfg(cortexos_probe_frame_fixture)]
             let frame=crate::probe_frame_fixture::before(sp,exc_return);
-            unsafe { super::protection_impl::dispatch(sp, exc_return); }
+            unsafe { super::protection_impl::dispatch::<B>(sp, exc_return); }
             #[cfg(feature="output-pressure")]
             crate::tx_worker_fixture::after(output);
             #[cfg(cortexos_case="wait-wrap")]

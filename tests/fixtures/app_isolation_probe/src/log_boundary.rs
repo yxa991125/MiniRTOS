@@ -1,8 +1,6 @@
 mod production {
     include!("../../../../src/log.rs");
-    pub(crate) fn boundary_logger_held() -> bool {
-        crate::sync::mutex::boundary_held(&LOG_LOCK)
-    }
+    pub(crate) use cortexos_services::log::boundary_logger_held;
 }
 pub use production::*;
 pub(crate) use production::boundary_logger_held;

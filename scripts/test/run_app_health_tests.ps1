@@ -231,6 +231,8 @@ try {
         'src/command_output.rs','src/command_worker.rs','src/health_worker.rs',
         'src/task/domain.rs','src/task/scheduler.rs','src/task/health.rs','src/task/stack_sample.rs','src/timer/systick.rs',
         'crates/cortexos-core/src/task/scheduler.rs','crates/cortexos-core/src/timer/systick.rs',
+        'crates/cortexos-services/src/health_runtime.rs','crates/cortexos-services/src/monitor.rs',
+        'crates/cortexos-services/src/protection.rs','crates/cortexos-isolation/src/gate.rs',
         'src/reference_app.rs','src/reference_app_config.rs','src/reference_boot.rs')
     $hashes=@(foreach($path in $files){$dest=Join-Path $run ('source/'+$path);[void][IO.Directory]::CreateDirectory((Split-Path $dest));
         Copy-Item -LiteralPath (Join-Path $root $path) -Destination $dest;[ordered]@{path=$path;sha256=(Get-FileHash -LiteralPath (Join-Path $root $path)).Hash}})

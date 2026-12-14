@@ -1,5 +1,7 @@
 // Trusted, probe-only I/O edges driven by the real SysTick, not a virtual clock.
-use super::{BUSY, DENIED, INVALID, WAITS, channels, give_to_signal, scheduler};
+use cortexos_services::protection::{BUSY, DENIED, INVALID, fixture as channels, give_to_signal};
+use cortexos_core::scheduler;
+use cortexos_isolation::gate::WAITS;
 use crate::task::{
     diagnostics::{TraceEvent, TraceEventKind},
     domain::reached,
@@ -192,7 +194,7 @@ pub(super) fn before_expire(now: u32) {
                 });
             }
             assert!(scheduler::set_priority(BLOCKER, 0));
-            give_to_signal(BLOCK_SIGNAL);
+            give_to_signal::<super::Platform>(BLOCK_SIGNAL);
         }
         Some(Action::Io { send }) => channels::probe_irq_io(send, now),
         None => {}

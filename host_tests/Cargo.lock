@@ -63,6 +63,29 @@ name = "cortexos-host-tests"
 version = "0.1.0"
 dependencies = [
  "cortexos-core",
+ "cortexos-isolation",
+ "cortexos-services",
+ "cortexos-types",
+]
+
+[[package]]
+name = "cortexos-isolation"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortexos-arch-cm",
+ "cortexos-core",
+ "cortexos-types",
+]
+
+[[package]]
+name = "cortexos-services"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortexos-arch-cm",
+ "cortexos-core",
+ "cortexos-isolation",
  "cortexos-types",
 ]
 

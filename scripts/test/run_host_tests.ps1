@@ -52,6 +52,7 @@ try {
     $sources = @(
         'host_tests/Cargo.toml', 'host_tests/Cargo.lock', 'scripts/test/run_host_tests.ps1'
         'crates/cortexos-arch-cm/Cargo.toml', 'crates/cortexos-types/Cargo.toml', 'crates/cortexos-core/Cargo.toml'
+        'crates/cortexos-isolation/Cargo.toml', 'crates/cortexos-services/Cargo.toml'
         foreach ($dir in @('src','crates','host_tests/tests','tests/qemu_mpu/src','tests/fixtures/context_probe/src','tests/fixtures/app_isolation_probe/src','tests/fixtures/startup_probe/src','tests/fixtures/uart_deadline_probe/src')) {
             Get-ChildItem -LiteralPath (Join-Path $repoRoot $dir) -Recurse -File |
                 Where-Object { $_.Extension -in @('.rs','.S') } |

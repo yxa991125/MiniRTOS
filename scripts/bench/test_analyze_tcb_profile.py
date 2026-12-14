@@ -107,6 +107,21 @@ class AnalyzeTcbProfileTest(unittest.TestCase):
         self.assertEqual(classify_symbol("", ".text._ZN13cortexos_core4task5image10initialize"), "isolation-svc")
         self.assertEqual(classify_symbol("", ".text._ZN13cortexos_core3ipc7ringbuf"), "services-ipc-wait")
 
+    def test_isolation_and_services_ownership(self) -> None:
+        for crate, module, bucket in (
+            ("isolation", "fault", "isolation-svc"), ("isolation", "gate", "isolation-svc"),
+            ("services", "log", "services-ipc-wait"), ("services", "channel", "services-ipc-wait"),
+            ("services", "rpc_runtime", "services-ipc-wait"), ("services", "uart_runtime", "services-ipc-wait"),
+            ("services", "health_runtime", "services-health-diag"), ("services", "monitor", "services-health-diag"),
+            ("services", "protection", "services-ipc-wait"),
+        ):
+            self.assertEqual(classify_src_file(f"crates/cortexos-{crate}/src/{module}.rs"), bucket)
+            for sep in ("::", ".."):
+                self.assertEqual(classify_symbol(f"cortexos_{crate}{sep}{module}{sep}item"), bucket)
+        self.assertEqual(classify_symbol("", ".bss._ZN18cortexos_isolation5fault6RECORD"), "isolation-svc")
+        self.assertEqual(classify_symbol("", ".data._ZN17cortexos_services10protection6health4SPEC"), "services-health-diag")
+        self.assertEqual(classify_symbol("cortexos_services::protection::channels::rpc::reply"), "services-ipc-wait")
+
     def test_unsafe_and_feature_scanners_on_repo(self) -> None:
         repo = Path(__file__).resolve().parents[2]
         u = scan_unsafe(repo / "src")
@@ -116,6 +131,8 @@ class AnalyzeTcbProfileTest(unittest.TestCase):
         sources.extend(types.rglob("*.rs"))
         sources.extend((repo / "crates" / "cortexos-arch-cm" / "src").rglob("*.rs"))
         sources.extend((repo / "crates" / "cortexos-core" / "src").rglob("*.rs"))
+        sources.extend((repo / "crates" / "cortexos-isolation" / "src").rglob("*.rs"))
+        sources.extend((repo / "crates" / "cortexos-services" / "src").rglob("*.rs"))
         self.assertEqual(u["totals"]["rs_files"], len(sources))
         self.assertEqual(u["totals"]["forbid_unsafe_files"], sum(
             "#![forbid(unsafe_code)]" in path.read_text(encoding="utf-8") for path in sources
@@ -131,9 +148,9 @@ class AnalyzeTcbProfileTest(unittest.TestCase):
             "default": ["board-f411-nucleo"],
             "board-f411-nucleo": ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f411"],
             "board-f407vet6-c63a": ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f407"],
-            "bench": ["cortexos-core/bench"], "mpu": ["cortexos-arch-cm/mpu", "cortexos-core/mpu"],
-            "mpu-reference": ["mpu", "cortexos-core/mpu-reference", "cortexos-types/mpu-reference", "cortexos-arch-cm/mpu-reference"],
-            "mpu-bench": ["mpu-reference", "cortexos-types/mpu-bench", "cortexos-arch-cm/mpu-bench"],
+            "bench": ["cortexos-core/bench"], "mpu": ["cortexos-arch-cm/mpu", "cortexos-core/mpu", "cortexos-isolation/mpu", "cortexos-services/mpu"],
+            "mpu-reference": ["mpu", "cortexos-core/mpu-reference", "cortexos-types/mpu-reference", "cortexos-arch-cm/mpu-reference", "cortexos-isolation/mpu-reference", "cortexos-services/mpu-reference"],
+            "mpu-bench": ["mpu-reference", "cortexos-types/mpu-bench", "cortexos-arch-cm/mpu-bench", "cortexos-isolation/mpu-bench", "cortexos-services/mpu-bench"],
         })
         self.assertEqual(f["cfg_gated_mod_count"], 16)
 

@@ -85,6 +85,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "cortexos-isolation"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortexos-arch-cm",
+ "cortexos-core",
+ "cortexos-types",
+]
+
+[[package]]
+name = "cortexos-services"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortexos-arch-cm",
+ "cortexos-core",
+ "cortexos-isolation",
+ "cortexos-types",
+]
+
+[[package]]
 name = "cortexos-types"
 version = "0.1.0"
 
@@ -96,6 +117,8 @@ dependencies = [
  "cortex-m-rt",
  "cortexos-arch-cm",
  "cortexos-core",
+ "cortexos-isolation",
+ "cortexos-services",
  "cortexos-types",
  "embedded-hal 1.0.0",
  "fugit",

@@ -27,7 +27,9 @@ mod fixture_policy;
 mod monitor;
 #[path = "../../../src/platform/diagnostics.rs"]
 mod diagnostics_backend;
+mod backend;
 mod platform {
+    pub(crate) use crate::backend::Platform;
     pub(crate) use crate::{diagnostics_backend as diagnostics, uart_io as uart};
     pub(crate) use crate::health_io::{controls, watchdog};
 }
@@ -83,25 +85,28 @@ mod task {
     #[path = "../../../../src/task/fault_text.rs"] pub mod fault_text;
     mod protection_impl {
         include!("../../../src/task/protection.rs");
+        use cortexos_services::protection::fixture as channels;
+        use cortexos_arch_cm::critical::free;
+        use cortexos_isolation::gate::{WAITS, COPIES};
         pub fn assert_deny_storage() {
             free(|cs| {
-                assert!(SIGNALS.borrow(cs).borrow().tokens.iter().all(|v|!*v));
+                assert!(cortexos_isolation::gate::signal_tokens(cs).iter().all(|v|!*v));
                 assert!(COPIES.borrow(cs).borrow().iter().all(|copy|copy.iter().all(|b|*b==0)));
             });
         }
         pub fn queue_counts()->[u32;7] {
             [5,6,7,8,9,10,11].map(|slot|channels::inspect(slot).unwrap())
         }
-        pub fn normal_stale_replies()->u32{channels::rpc::stale_reply_count()}
+        pub fn normal_stale_replies()->u32{channels::stale_reply_count()}
     }
     pub mod protection {
         pub use super::protection_impl::*;
-        pub unsafe fn dispatch(sp:*mut u32, exc:u32) {
+        pub unsafe fn dispatch<B: cortexos_services::protection::PlatformBackend>(sp:*mut u32, exc:u32) {
             let observed=crate::normal_abi_fixture::before(sp,exc);
             let basepri=cortex_m::register::basepri::read();
             let primask=cortex_m::register::primask::read().is_active();
             let pending=unsafe{(0xE000_ED04 as *const u32).read_volatile()}&(1<<28);
-            unsafe {super::protection_impl::dispatch(sp,exc)};
+            unsafe {super::protection_impl::dispatch::<B>(sp,exc)};
             assert_eq!(cortex_m::register::basepri::read(),basepri);
             assert_eq!(cortex_m::register::primask::read().is_active(),primask);
             assert_eq!(unsafe{(0xE000_ED04 as *const u32).read_volatile()}&pending,pending);

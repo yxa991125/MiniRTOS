@@ -11,6 +11,10 @@
 #[path="../../../src/task/message.rs"] pub mod message;
 pub mod protection{
     include!("../../../src/task/protection.rs");
+    use cortexos_services::protection::fixture as channels;
+    use cortexos_arch_cm::critical::free;
+    use cortexos_isolation::gate::{WAITS, COPIES};
+    use cortexos_types::wait::{WaitKey, WaitKind};
     pub fn reference_queues()->[u32;5]{[5,8,9,10,11].map(|slot|channels::inspect(slot).unwrap())}
     pub fn reference_copies_zero()->bool{free(|cs|COPIES.borrow(cs).borrow().iter().all(|row|row.iter().all(|b|*b==0)))}
     pub fn reference_pending(pid:usize)->bool{free(|cs|WAITS.borrow(cs).borrow().ticket(pid).is_some())}

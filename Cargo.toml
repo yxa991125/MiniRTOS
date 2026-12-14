@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/cortexos-types", "crates/cortexos-arch-cm", "crates/cortexos-core"]
+members = [".", "crates/cortexos-types", "crates/cortexos-arch-cm", "crates/cortexos-core", "crates/cortexos-isolation", "crates/cortexos-services"]
 resolver = "2"
 exclude = [
     "host_tests",
@@ -21,11 +21,13 @@ default = ["board-f411-nucleo"]
 board-f411-nucleo = ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f411"]
 board-f407vet6-c63a = ["dep:stm32f4xx-hal", "stm32f4xx-hal/stm32f407"]
 bench = ["cortexos-core/bench"]
-mpu = ["cortexos-arch-cm/mpu", "cortexos-core/mpu"]
-mpu-reference = ["mpu", "cortexos-core/mpu-reference", "cortexos-types/mpu-reference", "cortexos-arch-cm/mpu-reference"]
-mpu-bench = ["mpu-reference", "cortexos-types/mpu-bench", "cortexos-arch-cm/mpu-bench"]
+mpu = ["cortexos-arch-cm/mpu", "cortexos-core/mpu", "cortexos-isolation/mpu", "cortexos-services/mpu"]
+mpu-reference = ["mpu", "cortexos-core/mpu-reference", "cortexos-types/mpu-reference", "cortexos-arch-cm/mpu-reference", "cortexos-isolation/mpu-reference", "cortexos-services/mpu-reference"]
+mpu-bench = ["mpu-reference", "cortexos-types/mpu-bench", "cortexos-arch-cm/mpu-bench", "cortexos-isolation/mpu-bench", "cortexos-services/mpu-bench"]
 
 [dependencies]
+cortexos-isolation = { path = "crates/cortexos-isolation" }
+cortexos-services = { path = "crates/cortexos-services" }
 cortexos-core = { path = "crates/cortexos-core" }
 cortexos-arch-cm = { path = "crates/cortexos-arch-cm" }
 cortexos-types = { path = "crates/cortexos-types" }

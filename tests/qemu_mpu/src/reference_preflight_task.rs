@@ -11,9 +11,13 @@
 #[path="../../../src/task/message.rs"] pub mod message;
 pub mod protection {
     include!("../../../src/task/protection.rs");
+    use cortexos_services::protection::fixture as channels;
+    use cortexos_arch_cm::critical::free;
+    use cortexos_isolation::gate::{WAITS, COPIES};
+    use cortexos_types::service_policy::MAX_SERVICE_OBJECTS;
     pub fn reference_uninstalled() {
         free(|cs| {
-            assert!(SERVICES.borrow(cs).borrow().is_none());
+            assert!(!probe_services_installed());
             assert_eq!(WAITS.borrow(cs).borrow().pending_count(), 0);
             assert!(COPIES.borrow(cs).borrow().iter().all(|row| row.iter().all(|&b| b == 0)));
             for slot in 0..MAX_SERVICE_OBJECTS {
@@ -21,7 +25,7 @@ pub mod protection {
             }
         });
     }
-    pub fn reference_installed() -> bool { free(|cs| SERVICES.borrow(cs).borrow().is_some()) }
+    pub fn reference_installed() -> bool { probe_services_installed() }
 }
 #[path="../../../src/task/rpc.rs"] pub mod rpc;
 pub mod scheduler {

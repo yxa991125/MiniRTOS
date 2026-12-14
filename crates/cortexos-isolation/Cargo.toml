@@ -1,0 +1,17 @@
+[package]
+name = "cortexos-isolation"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+mpu = ["cortexos-core/mpu"]
+mpu-reference = ["mpu", "cortexos-core/mpu-reference"]
+mpu-bench = ["mpu-reference", "cortexos-arch-cm/mpu-bench", "cortexos-types/mpu-bench"]
+mpu-probe-fixture = ["mpu"]
+uart-fixture = ["mpu"]
+
+[dependencies]
+cortexos-types = { path = "../cortexos-types" }
+cortexos-arch-cm = { path = "../cortexos-arch-cm" }
+cortexos-core = { path = "../cortexos-core" }
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }

@@ -19,8 +19,16 @@ fn boundary_modules_bind_production_implementations_without_a_second_kernel() {
     assert_eq!(wrapper.matches("scheduler::boundary_table_held()").count(), 2);
     assert!(include_str!("../../src/main.rs").contains("assert!(!cortexos_core::FIXTURES_ENABLED"));
     assert!(!cortexos_core::FIXTURES_ENABLED);
+    assert!(include_str!("../../src/main.rs").contains("assert!(!cortexos_isolation::FIXTURES_ENABLED"));
+    assert!(include_str!("../../src/main.rs").contains("assert!(!cortexos_services::FIXTURES_ENABLED"));
+    assert!(!cortexos_isolation::FIXTURES_ENABLED);
+    assert!(!cortexos_services::FIXTURES_ENABLED);
+    assert!(include_str!("../../src/task/fault.rs").contains("pub use cortexos_isolation::fault::*;"));
+    assert!(include_str!("../../src/log.rs").contains("log::fault_write_record::<Platform>"));
     let log=include_str!("../../tests/fixtures/app_isolation_probe/src/log_boundary.rs");
     assert_eq!(log.matches("include!(\"../../../../src/log.rs\")").count(),1);
+    assert_eq!(log.matches("use cortexos_services::log::boundary_logger_held;").count(), 1);
+    assert!(!log.contains("LOG_LOCK"));
     assert!(log.find("record_published(record)").unwrap()<log.find("production::fault_write_record(record,privilege)").unwrap());
     assert!(log.find("production::fault_write_record(record,privilege)").unwrap()<log.find("diagnostic_returned()").unwrap());
 }

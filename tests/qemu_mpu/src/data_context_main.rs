@@ -17,7 +17,9 @@ mod uart_io;
 #[path="../../../src/ipc/ringbuf_core.rs"] mod ringbuf_core;
 #[path="../../../src/monitor.rs"] mod monitor;
 #[path="../../../src/platform/diagnostics.rs"] mod diagnostics_backend;
-mod platform{
+mod backend;
+mod platform {
+    pub(crate) use crate::backend::Platform;
     pub(crate) use crate::{diagnostics_backend as diagnostics,uart_io as uart};
     pub(crate) use crate::health_io::{controls,watchdog};
 }
@@ -47,17 +49,20 @@ mod task{
     #[path="../../../../src/task/fault_text.rs"] pub mod fault_text;
     mod protection_impl{
         include!("../../../src/task/protection.rs");
+        use cortexos_services::protection::fixture as channels;
+        use cortexos_arch_cm::critical::free;
+        use cortexos_isolation::gate::{WAITS, COPIES};
         pub fn data_storage()->([super::message::ChannelStats;6],u32){
             for slot in 4..10{channels::inspect(slot).unwrap();}
             let tokens=free(|cs|{assert!(COPIES.borrow(cs).borrow().iter().all(|c|c.iter().all(|b|*b==0)));
-                SIGNALS.borrow(cs).borrow().tokens.iter().enumerate().fold(0,|mask,(i,v)|mask|((*v as u32)<<i))});
+                cortexos_isolation::gate::signal_tokens(cs).iter().enumerate().fold(0,|mask,(i,v)|mask|((*v as u32)<<i))});
             (crate::data_message_model::stats(),tokens)
         }
     }
     pub mod protection{
         pub use super::protection_impl::*;
-        pub unsafe fn dispatch(sp:*mut u32,exc:u32){let observed=crate::data_context_fixture::before(sp,exc);
-            unsafe{super::protection_impl::dispatch(sp,exc)};crate::data_context_fixture::after(observed,sp);}
+        pub unsafe fn dispatch<B: cortexos_services::protection::PlatformBackend>(sp:*mut u32,exc:u32){let observed=crate::data_context_fixture::before(sp,exc);
+            unsafe{super::protection_impl::dispatch::<B>(sp,exc)};crate::data_context_fixture::after(observed,sp);}
     }
     pub mod context{include!("../../../src/task/context.rs");}
 }

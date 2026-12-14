@@ -1,0 +1,22 @@
+[package]
+name = "cortexos-services"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+mpu = ["cortexos-isolation/mpu"]
+mpu-reference = ["mpu", "cortexos-isolation/mpu-reference"]
+mpu-bench = ["mpu-reference", "cortexos-isolation/mpu-bench"]
+mpu-probe-fixture = ["mpu", "cortexos-isolation/mpu-probe-fixture"]
+uart-fixture = ["mpu", "cortexos-isolation/uart-fixture"]
+boundary-fault-fixture = ["cortexos-core/boundary-fault-fixture"]
+aux-uart-fixture = ["cortexos-types/aux-uart-fixture"]
+rpc-identity-fixture = ["cortexos-types/rpc-identity-fixture"]
+message-fixture = ["cortexos-types/message-fixture"]
+
+[dependencies]
+cortexos-types = { path = "../cortexos-types" }
+cortexos-arch-cm = { path = "../cortexos-arch-cm" }
+cortexos-core = { path = "../cortexos-core" }
+cortexos-isolation = { path = "../cortexos-isolation" }
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }

@@ -71,7 +71,9 @@ mod timer;
 #[path = "../../../src/tx_worker.rs"]
 mod tx_worker;
 mod uart_io;
+mod backend;
 mod platform {
+    pub(crate) use crate::backend::Platform;
     pub(crate) use crate::health_io::{controls, watchdog};
     pub(crate) use crate::{diagnostics_backend as diagnostics, uart_io as uart};
 }

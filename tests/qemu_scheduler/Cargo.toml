@@ -9,6 +9,8 @@ edition = "2024"
 contract = []
 
 [dependencies]
+cortexos-isolation = { path = "../../crates/cortexos-isolation" }
+cortexos-services = { path = "../../crates/cortexos-services" }
 cortexos-core = { path = "../../crates/cortexos-core", features = ["qemu-fixture"] }
 cortexos-arch-cm = { path = "../../crates/cortexos-arch-cm" }
 cortexos-types = { path = "../../crates/cortexos-types" }

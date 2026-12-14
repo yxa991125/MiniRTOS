@@ -28,6 +28,14 @@ pub trait WatchdogBackend {
     fn feed() -> bool;
 }
 
+/// Privileged console operations. Fault output shares a bounded polling
+/// budget across writes and must never acquire the normal logger lock.
+pub trait ConsoleBackend {
+    fn boot_write_bytes(bytes: &[u8]);
+    fn log_bytes(bytes: &[u8]) -> usize;
+    fn fault_write_bytes(bytes: &[u8], remaining: &mut u32) -> bool;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

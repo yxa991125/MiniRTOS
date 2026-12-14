@@ -96,6 +96,10 @@ try {
     $metadata.sources = @(
         "src/task/context.rs",
         "crates/cortexos-core/Cargo.toml", "crates/cortexos-types/Cargo.toml",
+        "crates/cortexos-isolation/Cargo.toml", "crates/cortexos-services/Cargo.toml",
+        "crates/cortexos-isolation/src/lib.rs", "crates/cortexos-services/src/lib.rs",
+        "crates/cortexos-services/src/log.rs", "crates/cortexos-services/src/monitor.rs",
+        "crates/cortexos-types/src/backend.rs", "crates/cortexos-types/src/uart.rs",
         "crates/cortexos-core/src/lib.rs", "crates/cortexos-core/src/task/mod.rs",
         "crates/cortexos-core/src/task/scheduler.rs", "crates/cortexos-core/src/task/tcb.rs",
         "crates/cortexos-core/src/task/scheduler/fixture.rs", "crates/cortexos-core/src/timer/mod.rs",

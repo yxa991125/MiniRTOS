@@ -8,10 +8,12 @@ edition = "2024"
 [features]
 default = []
 board-f411-nucleo = ["stm32f4xx-hal/stm32f411"]
-mpu = ["cortexos-arch-cm/mpu", "cortexos-core/mpu"]
-mpu-reference = ["mpu", "cortexos-core/mpu-reference", "cortexos-types/mpu-reference", "cortexos-arch-cm/mpu-reference"]
+mpu = ["cortexos-arch-cm/mpu", "cortexos-core/mpu", "cortexos-isolation/mpu", "cortexos-services/mpu"]
+mpu-reference = ["mpu", "cortexos-core/mpu-reference", "cortexos-types/mpu-reference", "cortexos-arch-cm/mpu-reference", "cortexos-isolation/mpu-reference", "cortexos-services/mpu-reference"]
 
 [dependencies]
+cortexos-isolation = { path = "../../../crates/cortexos-isolation" }
+cortexos-services = { path = "../../../crates/cortexos-services" }
 cortexos-core = { path = "../../../crates/cortexos-core" }
 cortexos-arch-cm = { path = "../../../crates/cortexos-arch-cm" }
 cortexos-types = { path = "../../../crates/cortexos-types" }

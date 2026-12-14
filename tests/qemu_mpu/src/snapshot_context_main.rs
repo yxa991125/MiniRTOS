@@ -13,7 +13,9 @@ mod uart_io;
 #[path="../../../src/ipc/ringbuf_core.rs"] mod ringbuf_core;
 #[path="../../../src/monitor.rs"] mod monitor;
 #[path="../../../src/platform/diagnostics.rs"] mod diagnostics_backend;
+mod backend;
 mod platform {
+    pub(crate) use crate::backend::Platform;
     pub(crate) use crate::{diagnostics_backend as diagnostics,uart_io as uart};
     pub(crate) use crate::health_io::{controls,watchdog};
 }
@@ -44,9 +46,9 @@ mod task {
     mod protection_impl {include!("../../../src/task/protection.rs");}
     pub mod protection {
         pub use super::protection_impl::*;
-        pub unsafe fn dispatch(sp:*mut u32,exc:u32){
+        pub unsafe fn dispatch<B: cortexos_services::protection::PlatformBackend>(sp:*mut u32,exc:u32){
             let observed=crate::snapshot_context_fixture::before(sp,exc);
-            unsafe{super::protection_impl::dispatch(sp,exc)};
+            unsafe{super::protection_impl::dispatch::<B>(sp,exc)};
             crate::snapshot_context_fixture::after(observed,sp);
         }
     }

@@ -16,14 +16,13 @@ pub fn feed() -> bool {
     current::watchdog::feed()
 }
 
-#[cfg(feature = "mpu")]
 pub(crate) mod kernel {
     pub fn ready() -> bool {
-        #[cfg(feature = "board-f411-nucleo")]
+        #[cfg(all(feature = "mpu", feature = "board-f411-nucleo"))]
         {
             super::current::watchdog::ready()
         }
-        #[cfg(not(feature = "board-f411-nucleo"))]
+        #[cfg(not(all(feature = "mpu", feature = "board-f411-nucleo")))]
         {
             false
         }
