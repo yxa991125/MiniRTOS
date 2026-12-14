@@ -141,8 +141,13 @@ impl Domain {
     }
 
     pub const fn writable(self, address: usize, len: usize) -> bool {
-        self.valid()
-            && self.arena.contains(address, len)
+        self.valid() && self.task_writable(address, len)
+    }
+
+    /// Range check for an immutable domain validated at task creation.
+    /// Untrusted descriptors must go through `writable`.
+    pub const fn task_writable(self, address: usize, len: usize) -> bool {
+        self.arena.contains(address, len)
             && (len == 0
                 || !self.guard().overlaps(Region {
                     start: address,
@@ -151,7 +156,12 @@ impl Domain {
     }
 
     pub const fn stack_contains(self, address: usize, len: usize) -> bool {
-        self.stack.contains(address, len) && self.writable(address, len)
+        self.valid() && self.task_stack_contains(address, len)
+    }
+
+    /// As for `task_writable`, only for an installed task domain.
+    pub const fn task_stack_contains(self, address: usize, len: usize) -> bool {
+        self.stack.contains(address, len) && self.task_writable(address, len)
     }
 }
 

@@ -8,7 +8,7 @@ use cortexos_core::task::tcb::TaskState;
 use cortexos_types::{
     backend::{ControlsBackend, UartBackend, WatchdogBackend},
     diagnostics::ResetReason,
-    domain::{Domain, Region, TaskPrivilege},
+    domain::{Region, TaskPrivilege},
     health::{self, HealthSnapshot, HealthSpec, TaskInfo},
     service_policy::ObjectKind,
     slot::Slot,
@@ -95,23 +95,11 @@ pub(super) fn feed<W: WatchdogBackend>(slot: usize) -> Result<u32, Error> {
     // critical section without scanning task stacks or formatting diagnostics.
     Ok(monitor::feed_for_members::<W>(spec.members) as u32)
 }
-fn output(address: usize, bytes: &[u8], domain: Domain, live: Region) -> Result<(), Error> {
-    gate::output(domain, live, address, bytes.len())?;
-    channels::copy_packet(
-        scheduler::current_pid().unwrap(),
-        live,
-        address,
-        bytes.len(),
-        &[],
-        bytes,
-    );
-    Ok(())
-}
 pub(super) fn read<U: UartBackend>(
     slot: usize,
     kind: u32,
     address: usize,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
 ) -> Result<u32, Error> {
     configured(slot)?;
@@ -120,7 +108,7 @@ pub(super) fn read<U: UartBackend>(
         1 => health::TRACE_BYTES,
         _ => return Err(Error::new(ErrorCode::InvalidArgument)),
     };
-    gate::output(domain, live, address, len)?;
+    let destination = channels::Output::new(domain, live, address, len)?;
     free(|_| match kind {
         0 => {
             let h = monitor::protected_health::<U>().ok_or(Error::new(ErrorCode::NotReady))?;
@@ -150,7 +138,7 @@ pub(super) fn read<U: UartBackend>(
                 uart_rx_errors: h.uart_rx_errors,
             }
             .encode();
-            output(address, &bytes, domain, live)?;
+            destination.copy(&[], &bytes);
             Ok(bytes.len() as u32)
         }
         1 => {
@@ -166,7 +154,7 @@ pub(super) fn read<U: UartBackend>(
                 c.priority_updates,
                 c.pendsv_requests,
             ]);
-            output(address, &bytes, domain, live)?;
+            destination.copy(&[], &bytes);
             Ok(bytes.len() as u32)
         }
         _ => Err(Error::new(ErrorCode::InvalidArgument)),
@@ -176,11 +164,11 @@ pub(super) fn task(
     slot: usize,
     pid: u32,
     address: usize,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
 ) -> Result<u32, Error> {
     configured(slot)?;
-    gate::output(
+    let destination = channels::Output::new(
         domain,
         live,
         address,
@@ -195,12 +183,7 @@ pub(super) fn task(
             let mut ids = [usize::MAX; scheduler::MAX_TASKS];
             let count = scheduler::list_tasks(&mut ids);
             let words: [u32; 8] = core::array::from_fn(|i| ids[i] as u32);
-            output(
-                address,
-                &health::encode::<{ health::LIST_BYTES }>(&words),
-                domain,
-                live,
-            )?;
+            destination.copy(&[], &health::encode::<{ health::LIST_BYTES }>(&words));
             return Ok(count as u32);
         }
         if scheduler::task_privilege(pid as usize).is_none() {
@@ -232,7 +215,7 @@ pub(super) fn task(
             heartbeat_stale: t.heartbeat_stale,
         }
         .encode();
-        output(address, &bytes, domain, live)?;
+        destination.copy(&[], &bytes);
         Ok(bytes.len() as u32)
     })
 }
@@ -264,11 +247,11 @@ pub(super) fn scan(
     slot: usize,
     pid: u32,
     address: usize,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
 ) -> Result<u32, Error> {
     configured(slot)?;
-    gate::output(
+    let destination = channels::Output::new(
         domain,
         live,
         address,
@@ -277,7 +260,7 @@ pub(super) fn scan(
     free(|_| {
         let status = scheduler::sample_task_stack(pid as usize)
             .ok_or(Error::new(ErrorCode::InvalidArgument))?;
-        output(address, &status.encode(), domain, live)?;
+        destination.copy(&[], &status.encode());
         Ok(cortexos_types::stack_sample::WIRE_BYTES as u32)
     })
 }

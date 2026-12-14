@@ -129,30 +129,61 @@ pub fn commit(policy: &mut Option<ServicePolicy>, install: impl FnOnce()) {
     });
 }
 
+/// Only the gate can reuse a creation-time domain check for an installed task.
+#[derive(Clone, Copy)]
+pub struct TaskDomain(Domain);
+
+impl TaskDomain {
+    pub fn checked(domain: Domain) -> Result<Self, Error> {
+        if domain.valid() {
+            Ok(Self(domain))
+        } else {
+            Err(Error::new(ErrorCode::BadAddress))
+        }
+    }
+
+    pub fn for_receiver(cs: &CriticalSection, pid: usize) -> Self {
+        let Some(TaskPrivilege::Protected(domain)) = scheduler::task_privilege_in(cs, pid) else {
+            panic!("message receiver disappeared");
+        };
+        Self(domain)
+    }
+
+    #[inline]
+    pub fn input(self, live: Region, address: usize, len: usize) -> Result<(), Error> {
+        user_buffer::validate_for_task(
+            self.0,
+            flash(),
+            live,
+            address,
+            len,
+            user_buffer::Access::Read,
+            1,
+        )
+    }
+
+    #[inline]
+    pub fn output(self, live: Region, address: usize, len: usize) -> Result<(), Error> {
+        user_buffer::validate_for_task(
+            self.0,
+            flash(),
+            live,
+            address,
+            len,
+            user_buffer::Access::Write,
+            1,
+        )
+    }
+}
+
 #[inline]
 pub fn input(domain: Domain, live: Region, address: usize, len: usize) -> Result<(), Error> {
-    user_buffer::validate(
-        domain,
-        flash(),
-        live,
-        address,
-        len,
-        user_buffer::Access::Read,
-        1,
-    )
+    TaskDomain::checked(domain)?.input(live, address, len)
 }
 
 #[inline]
 pub fn output(domain: Domain, live: Region, address: usize, len: usize) -> Result<(), Error> {
-    user_buffer::validate(
-        domain,
-        flash(),
-        live,
-        address,
-        len,
-        user_buffer::Access::Write,
-        1,
-    )
+    TaskDomain::checked(domain)?.output(live, address, len)
 }
 
 #[cfg(feature = "mpu-probe-fixture")]
@@ -304,6 +335,11 @@ pub struct Call<'a> {
 }
 impl<'a> Call<'a> {
     #[inline]
+    pub fn task_domain(&self) -> TaskDomain {
+        TaskDomain(self.domain)
+    }
+
+    #[inline]
     pub fn into_parts(self) -> (&'a CriticalSection, Request, usize, u32, Domain, Region) {
         (
             self.cs,
@@ -344,7 +380,7 @@ pub fn deliver(cs: &CriticalSection, completion: Completion, reply_override: Opt
     // Task domains are immutable and protected tasks cannot be deleted/reused.
     assert!(
         matches!(scheduler::task_privilege_in(cs, pid), Some(TaskPrivilege::Protected(domain))
-        if domain.stack_contains(frame, core::mem::size_of::<BasicFrame>()) && frame & 7 == 0),
+        if domain.task_stack_contains(frame, core::mem::size_of::<BasicFrame>()) && frame & 7 == 0),
         "invalid wait delivery frame"
     );
     unsafe {
@@ -370,18 +406,22 @@ pub fn deliver(cs: &CriticalSection, completion: Completion, reply_override: Opt
     scheduler::unblock_deferred_in(cs, pid);
 }
 
-pub fn expire<H: WaitServices>(
+#[inline]
+pub fn expire<H: WaitServices>(cs: &CriticalSection, waits: &mut Waits, now: u32) -> bool {
+    let mask = waits.expiry_candidates(now);
+    mask != 0 && expire_due::<H>(cs, waits, now, mask)
+}
+
+#[inline(never)]
+fn expire_due<H: WaitServices>(
     cs: &CriticalSection,
-    waits: &mut WaitTable<{ scheduler::MAX_TASKS }>,
+    waits: &mut Waits,
     now: u32,
+    mut mask: u32,
 ) -> bool {
     const _: () = assert!(MAX_SERVICE_OBJECTS <= u32::BITS as usize);
     let mut changed = false;
     let mut uart_slots = 0u32;
-    if !waits.has_pending() {
-        return false;
-    }
-    let mut mask = waits.pending_mask();
     while mask != 0 {
         let pid = mask.trailing_zeros() as usize;
         mask &= mask - 1;
@@ -476,17 +516,21 @@ pub fn give_to_signal_in<H: WaitServices>(cs: &CriticalSection, slot: usize) {
         let mut signals = SIGNALS.borrow(cs).borrow_mut();
         let mut waits = WAITS.borrow(cs).borrow_mut();
         let now = cortexos_core::timer::systick::now();
-        expire::<H>(cs, &mut waits, now);
-        let priorities = scheduler::task_priorities_in(cs);
+        let mut woke = expire::<H>(cs, &mut waits, now);
         let key = signal_key(slot);
-        if let Some(ticket) = waits.select(key, now, &priorities) {
+        if let Some(ticket) =
+            waits.select_with_priorities(key, now, || scheduler::task_priorities_in(cs))
+        {
             let completion = waits.finish(ticket, key, Outcome::Granted, now).unwrap();
             assert_eq!(completion.outcome(), Outcome::Granted);
             deliver(cs, completion, None);
+            woke = true;
         } else {
             signals.tokens[slot] = true;
         }
-        scheduler::request_preemption_if_needed_in(cs);
+        if woke {
+            scheduler::request_preemption_if_needed_in(cs);
+        }
     }
 }
 
@@ -520,31 +564,50 @@ fn dispatch_versioned<H: Handler>(
                 operation.request_bytes() as u32,
             ));
         }
+        // Zero-argument core calls have already passed selector, handle,
+        // exact length and null-pointer checks. No request copy is needed.
+        match operation {
+            abi::Operation::ClockNow => return Ok(cortexos_core::timer::systick::now()),
+            abi::Operation::ClockYield => {
+                scheduler::request_context_switch();
+                return Ok(0);
+            }
+            abi::Operation::SignalGive => {
+                give_to_signal_in::<H>(cs, slot);
+                return Ok(0);
+            }
+            _ => {}
+        }
         let mut request = [0u8; abi::MAX_REQUEST_BYTES];
         if len != 0 {
-            user_buffer::validate(
-                domain,
-                flash(),
-                live,
-                frame.r2 as usize,
-                len,
-                user_buffer::Access::Read,
-                1,
-            )?;
+            TaskDomain(domain).input(live, frame.r2 as usize, len)?;
             unsafe {
                 core::ptr::copy_nonoverlapping(frame.r2 as *const u8, request.as_mut_ptr(), len);
             }
         }
         // Parse only the kernel copy. No enum/bool/struct is read through a user pointer.
         let decoded = Request::decode(operation, &request[..len])?;
-        H::handle(Call {
-            cs,
-            request: decoded,
-            slot,
-            handle: frame.r1,
-            domain,
-            live,
-        })
+        match decoded {
+            Request::ClockSleep(ms) => {
+                if cortexos_core::timer::systick::ms_to_ticks(ms) > i32::MAX as u32 {
+                    return Err(Error::new(ErrorCode::InvalidArgument));
+                }
+                scheduler::sleep_ms(ms);
+                Ok(0)
+            }
+            Request::SignalWait(wait) => {
+                wait_on_signal::<H>(cs, slot, wait, live.start | VERSIONED_CONTEXT)?;
+                Ok(0)
+            }
+            request => H::handle(Call {
+                cs,
+                request,
+                slot,
+                handle: frame.r1,
+                domain,
+                live,
+            }),
+        }
     })();
     match result {
         Ok(value) => Reply::success(value),
@@ -590,15 +653,13 @@ pub unsafe extern "C" fn dispatch_with<H: Handler>(sp: *mut u32, exc_return: u32
             panic!("SVC frame violates static FP policy");
         }
         let total = bytes + if frame.xpsr & (1 << 9) != 0 { 4 } else { 0 };
-        if !domain.stack_contains(sp as usize, total) {
+        if !domain.task_stack_contains(sp as usize, total) {
             panic!("SVC frame outside domain");
         }
         // A forged startup svc is never interpreted as a normal operation.
         let instruction = (frame.pc as usize).checked_sub(2);
         if !instruction.is_some_and(|pc| {
-            flash().contains(pc, 2)
-                && pc & 1 == 0
-                && unsafe { (pc as *const u16).read() } == 0xDF01
+            flash().contains(pc, 2) && pc & 1 == 0 && unsafe { (pc as *const u16).read() } == 0xDF01
         }) {
             frame.r0 = DENIED;
             return;
@@ -652,7 +713,7 @@ pub unsafe extern "C" fn dispatch_with<H: Handler>(sp: *mut u32, exc_return: u32
                     };
                     if len > 128 {
                         INVALID
-                    } else if !domain.writable(address, len)
+                    } else if !domain.task_writable(address, len)
                         || (len != 0
                             && live_frame.overlaps(Region {
                                 start: address,

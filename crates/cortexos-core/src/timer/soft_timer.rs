@@ -1,8 +1,8 @@
 use core::cell::RefCell;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use cortex_m::interrupt::Mutex;
 use crate::task::critical::free;
+use cortex_m::interrupt::Mutex;
 
 use super::systick;
 
@@ -35,6 +35,8 @@ static TIMERS: Mutex<RefCell<[SoftTimer; MAX_TIMERS]>> =
     Mutex::new(RefCell::new([SoftTimer::EMPTY; MAX_TIMERS]));
 static PENDING: Mutex<RefCell<PendingQueue>> = Mutex::new(RefCell::new(PendingQueue::new()));
 static PENDING_READY: AtomicBool = AtomicBool::new(false);
+// All writers hold the timer mask. A full pending queue leaves a due timer active.
+static ACTIVE_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 pub fn init() {
     free(|cs| {
@@ -43,6 +45,7 @@ pub fn init() {
             slot.callback = None;
         }
         PENDING.borrow(cs).borrow_mut().clear();
+        ACTIVE_COUNT.store(0, Ordering::Release);
         PENDING_READY.store(false, Ordering::Release);
     });
 }
@@ -64,14 +67,27 @@ pub fn cancel(handle: usize) -> bool {
         if handle >= timers.len() {
             return false;
         }
-        timers[handle].callback.take().is_some()
+        if timers[handle].callback.take().is_none() {
+            return false;
+        }
+        ACTIVE_COUNT.store(ACTIVE_COUNT.load(Ordering::Relaxed) - 1, Ordering::Release);
+        true
     })
 }
 
 pub fn on_tick(now_tick: u32) {
+    if ACTIVE_COUNT.load(Ordering::Acquire) == 0 {
+        return;
+    }
+    tick_active(now_tick);
+}
+
+#[inline(never)]
+fn tick_active(now_tick: u32) {
     free(|cs| {
         let mut timers = TIMERS.borrow(cs).borrow_mut();
         let mut pending = PENDING.borrow(cs).borrow_mut();
+        let mut retired = 0;
         for timer in timers.iter_mut() {
             let Some(callback) = timer.callback else {
                 continue;
@@ -85,9 +101,16 @@ pub fn on_tick(now_tick: u32) {
                         timer.expire_tick = timer.expire_tick.wrapping_add(timer.period_ticks);
                     } else {
                         timer.callback = None;
+                        retired += 1;
                     }
                 }
             }
+        }
+        if retired != 0 {
+            ACTIVE_COUNT.store(
+                ACTIVE_COUNT.load(Ordering::Relaxed) - retired,
+                Ordering::Release,
+            );
         }
         if pending.len != 0 {
             PENDING_READY.store(true, Ordering::Release);
@@ -148,6 +171,7 @@ fn start_internal(
             .find(|(_, slot)| slot.callback.is_none())
         {
             *slot = timer;
+            ACTIVE_COUNT.store(ACTIVE_COUNT.load(Ordering::Relaxed) + 1, Ordering::Release);
             Some(index)
         } else {
             None

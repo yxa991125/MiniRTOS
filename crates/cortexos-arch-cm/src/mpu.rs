@@ -2,7 +2,7 @@
 use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicU8, Ordering};
 use cortexos_types::{
-    domain::{CreateError, MemoryTopology, Region, TaskPrivilege},
+    domain::{CreateError, Domain, MemoryTopology, Region, TaskPrivilege},
     fault::Registers,
     mpu_region::{self, Access},
     policy::IsolationPolicy,
@@ -12,11 +12,76 @@ const UNINITIALIZED: u8 = 0;
 const INITIALIZING: u8 = 1;
 const AVAILABLE: u8 = 2;
 static STATE: AtomicU8 = AtomicU8::new(UNINITIALIZED);
-static mut TOPOLOGY: MaybeUninit<MemoryTopology> = MaybeUninit::uninit();
+static mut TOPOLOGY: MaybeUninit<Installed> = MaybeUninit::uninit();
 
-unsafe fn read(offset: usize) -> u32 {
-    unsafe { ((0xE000_ED90 + offset) as *const u32).read_volatile() }
+struct Installed {
+    map: MemoryTopology,
+    flash: Words,
+    // None only on a three-slot MPU. Otherwise always overwrite slot 3.
+    device: Option<Words>,
 }
+
+#[derive(Clone, Copy)]
+struct Words {
+    rbar: u32,
+    rasr: u32,
+}
+
+impl Words {
+    // RBAR.VALID selects the slot without a separate RNR write.
+    const fn new(slot: u32, base: u32, rasr: u32) -> Self {
+        Self {
+            rbar: base | (1 << 4) | slot,
+            rasr,
+        }
+    }
+
+    fn encode(slot: u32, region: Region, access: Access) -> Self {
+        let (base, rasr) = mpu_region::encode(region.start as u32, region.size as u32, access)
+            .expect("validated MPU region");
+        Self::new(slot, base, rasr)
+    }
+
+    unsafe fn install(self) {
+        unsafe {
+            write(12, self.rbar);
+            write(16, self.rasr);
+        }
+    }
+}
+
+// Bases are already aligned RBAR addresses. Pre-encode all possible arena
+// attributes in flash rather than duplicating descriptors in every TCB.
+const ARENA_RASR: [u32; 32] = {
+    let mut table = [0; 32];
+    let mut i = 5;
+    while i < table.len() {
+        table[i] = mpu_region::encode(0, 1 << i, Access::ReadWrite).unwrap().1;
+        i += 1;
+    }
+    table
+};
+const GUARD_RASR: u32 = mpu_region::encode(0, Domain::GUARD_BYTES as u32, Access::NoAccess)
+    .unwrap()
+    .1;
+const DEVICE_OFF: Words = Words::new(3, 0, 0);
+
+#[inline]
+fn domain_words(domain: Domain) -> (Words, Words) {
+    let arena = domain.arena;
+    let guard = domain.guard();
+    // Keep geometry checks even for privileged standalone benchmark calls.
+    assert!(arena.valid() && guard.valid());
+    (
+        Words::new(
+            1,
+            arena.start as u32,
+            ARENA_RASR[arena.size.trailing_zeros() as usize],
+        ),
+        Words::new(2, guard.start as u32, GUARD_RASR),
+    )
+}
+
 unsafe fn write(offset: usize, value: u32) {
     unsafe { ((0xE000_ED90 + offset) as *mut u32).write_volatile(value) }
 }
@@ -26,7 +91,7 @@ pub fn available() -> bool {
 }
 
 #[inline]
-fn installed() -> Option<&'static MemoryTopology> {
+fn installed() -> Option<&'static Installed> {
     if !available() {
         return None;
     }
@@ -35,15 +100,15 @@ fn installed() -> Option<&'static MemoryTopology> {
 }
 
 pub fn topology() -> Option<MemoryTopology> {
-    installed().copied()
+    installed().map(|state| state.map)
 }
 
 pub fn flash() -> Region {
-    installed().expect("MPU not initialized").flash
+    installed().expect("MPU not initialized").map.flash
 }
 
 pub fn user_ram() -> Region {
-    installed().expect("MPU not initialized").user_ram
+    installed().expect("MPU not initialized").map.user_ram
 }
 
 pub struct StaticMpuPolicy;
@@ -77,7 +142,7 @@ impl IsolationPolicy for StaticMpuPolicy {
 #[inline]
 pub fn validate_privilege(privilege: TaskPrivilege) -> Result<(), CreateError> {
     if let TaskPrivilege::Protected(domain) = privilege {
-        let map = installed().ok_or(CreateError::UnsupportedProtection)?;
+        let map = &installed().ok_or(CreateError::UnsupportedProtection)?.map;
         if domain.allows_fpu() && !cfg!(target_abi = "eabihf") {
             return Err(CreateError::UnsupportedProtection);
         }
@@ -116,7 +181,8 @@ pub fn init(topology: MemoryTopology) -> Result<(), CreateError> {
     if !topology.valid() {
         return Err(CreateError::InvalidMemory);
     }
-    let regions = unsafe { (read(0) >> 8) & 255 };
+    // MPU_TYPE.DREGION is needed only during privileged initialization.
+    let regions = unsafe { ((0xE000_ED90 as *const u32).read_volatile() >> 8) & 255 };
     if regions < 3 + u32::from(topology.extra_ro_device.is_some()) {
         return Err(CreateError::UnsupportedProtection);
     }
@@ -128,73 +194,90 @@ pub fn init(topology: MemoryTopology) -> Result<(), CreateError> {
             Ordering::Relaxed,
         )
         .map_err(|_| CreateError::PermissionDenied)?;
-    // Exclusive initialization, before any reader can see AVAILABLE.
-    unsafe { (&raw mut TOPOLOGY).write(MaybeUninit::new(topology)) };
-    #[cfg(target_abi = "eabihf")]
+    let state = Installed {
+        map: topology,
+        flash: Words::encode(0, topology.flash, Access::ReadExecute),
+        device: (regions > 3).then(|| {
+            topology.extra_ro_device.map_or(DEVICE_OFF, |dev| {
+                Words::encode(3, dev, Access::PrivRwUnprivRoDevice)
+            })
+        }),
+    };
     unsafe {
-        let cpacr = 0xE000_ED88 as *mut u32;
-        cpacr.write_volatile(cpacr.read_volatile() | (0xF << 20));
-        cortex_m::asm::dsb();
-        cortex_m::asm::isb();
-        // Eager FP stacking: a later MPU installation must not invalidate a
-        // deferred hardware write to the outgoing task's floating-point frame.
-        let fpccr = 0xE000_EF34 as *mut u32;
-        fpccr.write_volatile((fpccr.read_volatile() | (1 << 31)) & !(1 << 30));
-        (0xE000_EF3C as *mut u32).write_volatile(0); // Fixed FPDSCR defaults.
-    }
-    unsafe {
+        #[cfg(target_abi = "eabihf")]
+        {
+            let cpacr = 0xE000_ED88 as *mut u32;
+            cpacr.write_volatile(cpacr.read_volatile() | (0xF << 20));
+            cortex_m::asm::dsb();
+            cortex_m::asm::isb();
+            // Eager FP stacking: a later MPU installation must not invalidate a
+            // deferred hardware write to the outgoing task's floating-point frame.
+            let fpccr = 0xE000_EF34 as *mut u32;
+            fpccr.write_volatile((fpccr.read_volatile() | (1 << 31)) & !(1 << 30));
+            (0xE000_EF3C as *mut u32).write_volatile(0); // Fixed FPDSCR defaults.
+        }
         // Enable MemManage. Leave DMA and other bus masters outside this contract.
         let shcsr = 0xE000_ED24 as *mut u32;
         shcsr.write_volatile(shcsr.read_volatile() | 1 << 16);
     }
-    install(TaskPrivilege::Trusted, topology.flash, None);
+    // Retire bootloader state once. Slot 0 is immutable; slots above 3
+    // remain disabled for the lifetime of this topology.
+    crate::critical::free(|_| unsafe {
+        cortex_m::asm::dsb();
+        write(4, 0);
+        for index in 0..regions {
+            write(8, index);
+            write(16, 0);
+        }
+        state.flash.install();
+        enable(TaskPrivilege::Trusted);
+    });
+    // Exclusive initialization, before any reader can see AVAILABLE.
+    unsafe { (&raw mut TOPOLOGY).write(MaybeUninit::new(state)) };
     STATE.store(AVAILABLE, Ordering::Release);
     Ok(())
 }
 
-unsafe fn region(index: u32, memory: Region, access: Access) {
-    let (base, attributes) = mpu_region::encode(
-        memory.start.try_into().unwrap(),
-        memory.size.try_into().unwrap(),
-        access,
-    )
-    .unwrap();
-    unsafe {
-        write(8, index);
-        write(12, base);
-        write(16, attributes);
-    }
-}
-
 pub fn activate(privilege: TaskPrivilege) {
-    let map = installed().expect("MPU not initialized");
-    install(privilege, map.flash, map.extra_ro_device);
+    install(privilege, installed().expect("MPU not initialized").device);
 }
 
 #[cfg(feature = "mpu-bench")]
 pub fn activate_production_3region(privilege: TaskPrivilege) {
-    install(privilege, flash(), None);
+    let state = installed().expect("MPU not initialized");
+    install(privilege, state.device.map(|_| DEVICE_OFF));
 }
 
-fn install(privilege: TaskPrivilege, flash: Region, extra_ro_device: Option<Region>) {
+#[inline(never)]
+fn install(privilege: TaskPrivilege, device: Option<Words>) {
+    let (arena, guard, device) = match privilege {
+        TaskPrivilege::Trusted => (
+            Words::new(1, 0, 0),
+            Words::new(2, 0, 0),
+            device.map(|_| DEVICE_OFF),
+        ),
+        TaskPrivilege::Protected(domain) => {
+            let (arena, guard) = domain_words(domain);
+            (arena, guard, device)
+        }
+    };
     // The priority-zero capture ISR uses only private atomics/peripheral I/O;
     // it cannot observe MPU policy or execute unprivileged code mid-install.
     crate::critical::free(|_| unsafe {
         cortex_m::asm::dsb();
         write(4, 0);
-        for index in 0..((read(0) >> 8) & 255) {
-            write(8, index);
-            write(16, 0);
+        arena.install();
+        guard.install();
+        if let Some(device) = device {
+            device.install();
         }
-        // Normal non-cacheable memory. Flash is shared RO+X, data RW+XN.
-        region(0, flash, Access::ReadExecute);
-        if let TaskPrivilege::Protected(domain) = privilege {
-            region(1, domain.arena, Access::ReadWrite);
-            region(2, domain.guard(), Access::NoAccess);
-            if let Some(dev) = extra_ro_device {
-                region(3, dev, Access::PrivRwUnprivRoDevice);
-            }
-        }
+        enable(privilege);
+    });
+}
+
+#[inline(always)]
+unsafe fn enable(privilege: TaskPrivilege) {
+    unsafe {
         write(4, 5); // ENABLE | PRIVDEFENA; background access is privileged only.
         #[cfg(target_abi = "eabihf")]
         {
@@ -207,5 +290,5 @@ fn install(privilege: TaskPrivilege, flash: Region, extra_ro_device: Option<Regi
         }
         cortex_m::asm::dsb();
         cortex_m::asm::isb();
-    });
+    }
 }

@@ -16,6 +16,25 @@ pub const STATS_BYTES: usize = 24;
 mod tests {
     use super::*;
     #[test]
+    fn direct_reply_matches_mailbox_peak_and_preserves_other_clients() {
+        let mut bank = MessageBank::<1, 2, 16>::new();
+        bank.configure(&[ChannelSpec { slot: 0, depth: 2, max_payload: 8 }]).unwrap();
+        bank.configure_mailbox(0).unwrap();
+        bank.mailbox_write(0, 0, 1, b"first").unwrap();
+        let before = bank.stats(0).unwrap();
+        assert_eq!(bank.account_mailbox_handoff(0, 0, 2, 0), Err(MessageError::Full));
+        assert_eq!(bank.account_mailbox_handoff(0, 1, 0, 0), Err(MessageError::InvalidConfiguration));
+        assert_eq!(bank.account_mailbox_handoff(0, 1, 2, 9), Err(MessageError::TooLong(8)));
+        assert_eq!(bank.stats(0), Ok(before));
+        bank.account_mailbox_handoff(0, 1, 2, 8).unwrap();
+        assert_eq!(bank.stats(0), Ok(ChannelStats {
+            queued: 1, high_water: 2, sent: 2, received: 1, dropped: 0, saturated: false,
+        }));
+        assert_eq!(bank.mailbox_front(0, 0, 1, 16).unwrap().bytes, b"first");
+        assert!(matches!(bank.mailbox_front(0, 1, 2, 16), Err(MessageError::Empty)));
+    }
+
+    #[test]
     fn diagnostic_drop_counter_saturates_without_wrapping_or_changing_queue() {
         let mut bank = MessageBank::<1, 8, 4096>::new();
         bank.configure(&[ChannelSpec {
@@ -235,12 +254,16 @@ impl<const O: usize, const S: usize, const B: usize> MessageBank<O, S, B> {
         if c.mailbox { return Err(MessageError::WrongMode); }
         if len > c.max_payload { return Err(MessageError::TooLong(c.max_payload)); }
         if c.len != 0 { return Err(MessageError::Full); }
+        self.account_transfer(slot);
+        Ok(())
+    }
+
+    fn account_transfer(&mut self, slot: usize) {
         let c = &mut self.channels[slot];
-        c.high_water = c.high_water.max(1);
+        c.high_water = c.high_water.max(c.len + 1);
         c.saturated |= c.sent == u32::MAX || c.received == u32::MAX;
         c.sent = c.sent.saturating_add(1);
         c.received = c.received.saturating_add(1);
-        Ok(())
     }
     #[cfg(feature = "message-fixture")]
     pub fn storage_is_clear(&self) -> bool { self.bytes.iter().all(|&b| b == 0) }
@@ -385,6 +408,40 @@ impl<const O: usize, const S: usize, const B: usize> MessageBank<O, S, B> {
             c.max_payload,
         ))
     }
+    fn vacant_mailbox(
+        &self,
+        slot: usize,
+        index: usize,
+        id: u32,
+        len: usize,
+    ) -> Result<(usize, usize), MessageError> {
+        let (meta, start, limit) = self.mailbox_cell(slot, index)?;
+        if id == 0 {
+            return Err(MessageError::InvalidConfiguration);
+        }
+        if len > limit {
+            return Err(MessageError::TooLong(limit));
+        }
+        if self.tags[meta] != 0 {
+            return Err(MessageError::Full);
+        }
+        Ok((meta, start))
+    }
+
+    /// Each client owns a distinct cell. Account for the transient peak just
+    /// as a write followed immediately by take, without staging any bytes.
+    pub fn account_mailbox_handoff(
+        &mut self,
+        slot: usize,
+        index: usize,
+        id: u32,
+        len: usize,
+    ) -> Result<(), MessageError> {
+        self.vacant_mailbox(slot, index, id, len)?;
+        self.account_transfer(slot);
+        Ok(())
+    }
+
     pub fn mailbox_write(
         &mut self,
         slot: usize,
@@ -392,16 +449,7 @@ impl<const O: usize, const S: usize, const B: usize> MessageBank<O, S, B> {
         id: u32,
         bytes: &[u8],
     ) -> Result<(), MessageError> {
-        let (meta, start, limit) = self.mailbox_cell(slot, index)?;
-        if id == 0 {
-            return Err(MessageError::InvalidConfiguration);
-        }
-        if bytes.len() > limit {
-            return Err(MessageError::TooLong(limit));
-        }
-        if self.tags[meta] != 0 {
-            return Err(MessageError::Full);
-        }
+        let (meta, start) = self.vacant_mailbox(slot, index, id, bytes.len())?;
         self.bytes[start..start + bytes.len()].copy_from_slice(bytes);
         self.tags[meta] = id;
         self.lengths[meta] = bytes.len();
@@ -434,8 +482,10 @@ impl<const O: usize, const S: usize, const B: usize> MessageBank<O, S, B> {
         })
     }
     pub fn mailbox_take(&mut self, slot: usize, index: usize, id: u32) -> Result<(), MessageError> {
-        self.mailbox_front(slot, index, id, usize::MAX)?;
         let (meta, start, _) = self.mailbox_cell(slot, index)?;
+        if id == 0 || self.tags[meta] != id {
+            return Err(MessageError::Empty);
+        }
         let len = self.lengths[meta];
         self.bytes[start..start + len].fill(0);
         self.tags[meta] = 0;

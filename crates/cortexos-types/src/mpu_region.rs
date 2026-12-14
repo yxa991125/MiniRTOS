@@ -7,11 +7,11 @@ pub enum Access {
     PrivRwUnprivRoDevice,
 }
 
-pub fn encode(start: u32, size: u32, access: Access) -> Option<(u32, u32)> {
+pub const fn encode(start: u32, size: u32, access: Access) -> Option<(u32, u32)> {
     if size < 32
         || !size.is_power_of_two()
         || start & (size - 1) != 0
-        || u64::from(start) + u64::from(size) > 1u64 << 32
+        || start as u64 + size as u64 > 1u64 << 32
     {
         return None;
     }

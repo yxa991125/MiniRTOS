@@ -59,13 +59,7 @@ pub(super) fn probe_irq_work() -> (u32, u32) {
 #[cfg(feature = "uart-fixture")]
 pub(super) fn probe_idle_irq_preserves<U: UartBackend>() -> bool {
     free(|cs| {
-        if STATE
-            .borrow(cs)
-            .borrow()
-            .pending
-            .iter()
-            .any(Slot::is_some)
-        {
+        if STATE.borrow(cs).borrow().pending.iter().any(Slot::is_some) {
             return false;
         }
         let before = (
@@ -88,13 +82,19 @@ pub(super) fn probe_idle_irq_preserves<U: UartBackend>() -> bool {
 #[cfg(feature = "uart-fixture")]
 pub(super) fn probe_pending(write: bool) -> bool {
     free(|cs| {
-        STATE.borrow(cs).borrow().pending.iter().filter_map(Slot::as_ref).any(|p| {
-            if write {
-                matches!(p.action, Action::Write { .. })
-            } else {
-                matches!(p.action, Action::Read { .. })
-            }
-        })
+        STATE
+            .borrow(cs)
+            .borrow()
+            .pending
+            .iter()
+            .filter_map(Slot::as_ref)
+            .any(|p| {
+                if write {
+                    matches!(p.action, Action::Write { .. })
+                } else {
+                    matches!(p.action, Action::Read { .. })
+                }
+            })
     })
 }
 
@@ -185,6 +185,7 @@ fn attempt<U: UartBackend>(
     pid: usize,
     port: Port,
     action: Action,
+    immediate: Option<channels::Output>,
 ) -> Result<Option<u32>, Error> {
     ready::<U>(port)?;
     let role = role(port);
@@ -201,7 +202,11 @@ fn attempt<U: UartBackend>(
                 return Ok(None);
             }
             assert!(count <= capacity);
-            channels::copy_packet_in(cs, pid, live, address, capacity, &[], &bytes[..count]);
+            if let Some(destination) = immediate {
+                destination.copy(&[], &bytes[..count]);
+            } else {
+                channels::copy_packet_in(cs, pid, live, address, capacity, &[], &bytes[..count]);
+            }
             Ok(Some(count as u32))
         }
         Action::Write { len } => {
@@ -233,7 +238,7 @@ fn pump<U: UartBackend>(
             };
             let pending = state.pending[ticket.pid()].get().unwrap();
             assert_eq!(ticket, pending.ticket);
-            let result = attempt::<U>(cs, ticket.pid(), port, pending.action);
+            let result = attempt::<U>(cs, ticket.pid(), port, pending.action, None);
             if result == Ok(None) {
                 break;
             }
@@ -310,19 +315,11 @@ fn on_irq_in<U: UartBackend>(cs: &CriticalSection, role: UartRole) {
     };
     #[cfg(feature = "uart-fixture")]
     IRQ_SERVICED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-    {
-        let mut waits = WAITS.borrow(cs).borrow_mut();
+    with_waits(cs, |waits| {
         let now = cortexos_core::timer::systick::now();
-        gate::expire::<Services<U>>(cs, &mut waits, now);
-        pump::<U>(
-            cs,
-            &mut STATE.borrow(cs).borrow_mut(),
-            &mut waits,
-            slot,
-            now,
-        );
-        scheduler::request_preemption_if_needed_in(cs);
-    }
+        gate::expire::<Services<U>>(cs, waits, now);
+        pump::<U>(cs, &mut STATE.borrow(cs).borrow_mut(), waits, slot, now);
+    });
 }
 
 fn begin<U: UartBackend>(
@@ -331,20 +328,20 @@ fn begin<U: UartBackend>(
     action: Action,
     wait: Wait,
     live: Region,
+    immediate: Option<channels::Output>,
 ) -> Result<u32, Error> {
     wait.validate().map_err(native_wait_error)?;
-    let result = (|| {
-        let mut waits = WAITS.borrow(cs).borrow_mut();
+    with_waits(cs, |waits| {
         let now = cortexos_core::timer::systick::now();
-        gate::expire::<Services<U>>(cs, &mut waits, now);
+        gate::expire::<Services<U>>(cs, waits, now);
         let mut state = STATE.borrow(cs).borrow_mut();
         let port = port(&state, slot)?;
         let pid = scheduler::current_pid().unwrap();
         if waits.ticket(pid).is_some() {
             return Err(Error::new(ErrorCode::Busy));
         }
-        pump::<U>(cs, &mut state, &mut waits, slot, now);
-        if let Some(n) = attempt::<U>(cs, pid, port, action)? {
+        pump::<U>(cs, &mut state, waits, slot, now);
+        if let Some(n) = attempt::<U>(cs, pid, port, action, immediate)? {
             return Ok(n);
         }
         let ticket = waits
@@ -359,9 +356,7 @@ fn begin<U: UartBackend>(
         state.pending[pid] = Slot::Occupied(Pending { ticket, action });
         scheduler::block_current_in(cs, None);
         Ok(0)
-    })();
-    scheduler::request_preemption_if_needed_in(cs);
-    result
+    })
 }
 
 pub(super) fn read<U: UartBackend>(
@@ -370,7 +365,7 @@ pub(super) fn read<U: UartBackend>(
     address: usize,
     capacity: usize,
     wait: Wait,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
 ) -> Result<u32, Error> {
     if capacity == 0 || capacity > model::READ_BYTES {
@@ -379,7 +374,7 @@ pub(super) fn read<U: UartBackend>(
             model::READ_BYTES as u32,
         ));
     }
-    gate::output(domain, live, address, capacity)?;
+    let destination = channels::Output::new(domain, live, address, capacity)?;
     begin::<U>(
         cs,
         slot,
@@ -390,6 +385,7 @@ pub(super) fn read<U: UartBackend>(
         },
         wait,
         live,
+        Some(destination),
     )
 }
 pub(super) fn write<U: UartBackend>(
@@ -398,7 +394,7 @@ pub(super) fn write<U: UartBackend>(
     address: usize,
     len: usize,
     wait: Wait,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
 ) -> Result<u32, Error> {
     wait.validate().map_err(native_wait_error)?;
@@ -409,17 +405,16 @@ pub(super) fn write<U: UartBackend>(
             port.write_limit() as u32,
         ));
     }
-    gate::input(domain, live, address, len)?;
+    domain.input(live, address, len)?;
     let pid = scheduler::current_pid().unwrap();
-    let result = (|| {
-        let mut waits = WAITS.borrow(cs).borrow_mut();
+    with_waits(cs, |waits| {
         if waits.ticket(pid).is_some() {
             return Err(Error::new(ErrorCode::Busy));
         }
         let now = cortexos_core::timer::systick::now();
-        gate::expire::<Services<U>>(cs, &mut waits, now);
+        gate::expire::<Services<U>>(cs, waits, now);
         let mut state = STATE.borrow(cs).borrow_mut();
-        pump::<U>(cs, &mut state, &mut waits, slot, now);
+        pump::<U>(cs, &mut state, waits, slot, now);
         ready::<U>(port)?;
         // Validated caller memory cannot alias kernel RAM or change under cs.
         let user_bytes = if len == 0 {
@@ -450,9 +445,7 @@ pub(super) fn write<U: UartBackend>(
         state.pending[pid] = Slot::Occupied(Pending { ticket, action });
         scheduler::block_current_in(cs, None);
         Ok(0)
-    })();
-    scheduler::request_preemption_if_needed_in(cs);
-    result
+    })
 }
 pub(super) fn wait_rx<U: UartBackend>(
     cs: &CriticalSection,
@@ -460,7 +453,7 @@ pub(super) fn wait_rx<U: UartBackend>(
     wait: Wait,
     live: Region,
 ) -> Result<u32, Error> {
-    begin::<U>(cs, slot, Action::RxReady, wait, live)
+    begin::<U>(cs, slot, Action::RxReady, wait, live, None)
 }
 pub(super) fn wait_tx<U: UartBackend>(
     cs: &CriticalSection,
@@ -476,14 +469,14 @@ pub(super) fn wait_tx<U: UartBackend>(
             port.write_limit() as u32,
         ));
     }
-    begin::<U>(cs, slot, Action::TxReady { space }, wait, live)
+    begin::<U>(cs, slot, Action::TxReady { space }, wait, live, None)
 }
 pub(super) fn stats<U: UartBackend>(
     cs: &CriticalSection,
     slot: usize,
     address: usize,
     capacity: usize,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
 ) -> Result<u32, Error> {
     if capacity != model::SNAPSHOT_BYTES {
@@ -492,7 +485,7 @@ pub(super) fn stats<U: UartBackend>(
             model::SNAPSHOT_BYTES as u32,
         ));
     }
-    gate::output(domain, live, address, capacity)?;
+    let destination = channels::Output::new(domain, live, address, capacity)?;
     {
         let port = port(&STATE.borrow(cs).borrow(), slot)?;
         let role = role(port);
@@ -510,15 +503,7 @@ pub(super) fn stats<U: UartBackend>(
             tx_pending: s.tx_pending as u32,
         }
         .encode();
-        channels::copy_packet_in(
-            cs,
-            scheduler::current_pid().unwrap(),
-            live,
-            address,
-            capacity,
-            &[],
-            &bytes,
-        );
+        destination.copy(&[], &bytes);
         Ok(capacity as u32)
     }
 }

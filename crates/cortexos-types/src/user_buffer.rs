@@ -24,19 +24,33 @@ pub fn validate(
     access: Access,
     alignment: usize,
 ) -> Result<(), Error> {
+    if !domain.valid() {
+        return Err(Error::new(ErrorCode::BadAddress));
+    }
+    validate_for_task(domain, flash, live_frame, address, len, access, alignment)
+}
+
+/// The gate supplies an immutable, already validated task domain. Address,
+/// alignment, live frame and PendSV exclusion checks are still per access.
+pub fn validate_for_task(
+    domain: Domain,
+    flash: Region,
+    live_frame: Region,
+    address: usize,
+    len: usize,
+    access: Access,
+    alignment: usize,
+) -> Result<(), Error> {
     if !alignment.is_power_of_two()
         || address & (alignment - 1) != 0
         || address.checked_add(len).is_none()
     {
         return Err(Error::new(ErrorCode::BadAddress));
     }
-    if !domain.valid() {
-        return Err(Error::new(ErrorCode::BadAddress));
-    }
     if len == 0 && address == 0 {
         return Ok(());
     }
-    let own = domain.writable(address, len);
+    let own = domain.task_writable(address, len);
     if len != 0 && live_frame.size != 0 && matches!(access, Access::Write) {
         let start = live_frame
             .start

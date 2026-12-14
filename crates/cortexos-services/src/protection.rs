@@ -5,7 +5,7 @@ use cortexos_isolation::gate::{
 };
 use cortexos_types::{
     backend::{ConsoleBackend, ControlsBackend, UartBackend, WatchdogBackend},
-    domain::{Domain, Region},
+    domain::Region,
     service_policy::{Handle, MAX_SERVICE_OBJECTS, Operation},
     syscall_abi::{self as abi, Error, ErrorCode, Reply, Request},
     wait::{Completion, Outcome, Wait, WaitError, WaitKey, WaitKind, WaitTable},
@@ -584,6 +584,21 @@ pub fn log_inspect(handle: Handle) -> Result<LogStats, Error> {
     LogStats::decode(&bytes).ok_or(Error::new(ErrorCode::Protocol))
 }
 
+// Only the caller may enroll during this transaction. Every removed owner
+// has had its completion delivered, including expiry and short-buffer errors.
+#[inline]
+fn with_waits<R>(cs: &CriticalSection, f: impl FnOnce(&mut gate::Waits) -> R) -> R {
+    let mut waits = WAITS.borrow(cs).borrow_mut();
+    let before = waits.pending_mask();
+    let result = f(&mut waits);
+    let woke = before & !waits.pending_mask() != 0;
+    drop(waits);
+    if woke {
+        scheduler::request_preemption_if_needed_in(cs);
+    }
+    result
+}
+
 struct Services<B>(core::marker::PhantomData<B>);
 
 impl<U: UartBackend> gate::WaitServices for Services<U> {
@@ -623,8 +638,10 @@ impl<B: PlatformBackend> gate::Handler for Services<B> {
         B::after_expire(now);
     }
 
+    #[inline(never)]
     fn handle(call: gate::Call<'_>) -> Result<u32, Error> {
-        let (cs, decoded, slot, handle, domain, live) = call.into_parts();
+        let domain = call.task_domain();
+        let (cs, decoded, slot, handle, _, live) = call.into_parts();
         match decoded {
             Request::StackSample { pid, address } => health::scan(slot, pid, address, domain, live),
             Request::HeartbeatOwn => health::heartbeat(slot),
@@ -637,26 +654,11 @@ impl<B: PlatformBackend> gate::Handler for Services<B> {
             }
             Request::LedSet(mode) => health::led::<B>(mode),
             Request::PwmSet(percent) => health::pwm::<B>(percent),
-            Request::ClockNow => Ok(cortexos_core::timer::systick::now()),
-            Request::ClockSleep(ms) => {
-                if cortexos_core::timer::systick::ms_to_ticks(ms) > i32::MAX as u32 {
-                    return Err(Error::new(ErrorCode::InvalidArgument));
-                }
-                scheduler::sleep_ms(ms);
-                Ok(0)
-            }
-            Request::ClockYield => {
-                scheduler::request_context_switch();
-                Ok(0)
-            }
-            Request::SignalWait(wait) => {
-                gate::wait_on_signal::<Self>(cs, slot, wait, live.start | VERSIONED_CONTEXT)?;
-                Ok(0)
-            }
-            Request::SignalGive => {
-                gate::give_to_signal_in::<Self>(cs, slot);
-                Ok(0)
-            }
+            Request::ClockNow
+            | Request::ClockSleep(_)
+            | Request::ClockYield
+            | Request::SignalWait(_)
+            | Request::SignalGive => unreachable!("core SVC handled by gate"),
             Request::ProbeScalar(value) => Ok(value),
             Request::QueueSend {
                 address,

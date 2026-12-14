@@ -20,22 +20,22 @@ fn input(
     slot: usize,
     address: usize,
     len: usize,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
 ) -> Result<(), Error> {
     let limit = STATE.borrow(cs).borrow().bank.limit(slot).map_err(error)?;
     if len > limit || len > model::MAX_PAYLOAD {
         return Err(error(MessageError::TooLong(limit.min(model::MAX_PAYLOAD))));
     }
-    gate::input(domain, live, address, len)
+    domain.input(live, address, len)
 }
 fn output(
     address: usize,
     capacity: usize,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
     header: usize,
-) -> Result<(), Error> {
+) -> Result<Output, Error> {
     if capacity < header {
         return Err(error(MessageError::Short(header)));
     }
@@ -45,9 +45,10 @@ fn output(
             (header + model::MAX_PAYLOAD) as u32,
         ));
     }
-    gate::output(domain, live, address, capacity)
+    Output::new(domain, live, address, capacity)
 }
 
+#[inline(never)]
 pub(crate) fn submit<B: PlatformBackend>(
     cs: &CriticalSection,
     slot: usize,
@@ -55,7 +56,7 @@ pub(crate) fn submit<B: PlatformBackend>(
     len: usize,
     opcode: u32,
     wait: Wait,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
 ) -> Result<u32, Error> {
     wait.validate().map_err(native_wait_error)?;
@@ -66,26 +67,51 @@ pub(crate) fn submit<B: PlatformBackend>(
     } else {
         unsafe { core::slice::from_raw_parts(address as *const u8, len) }
     };
-    let result = (|| {
-        let mut waits = WAITS.borrow(cs).borrow_mut();
+    with_waits(cs, |waits| {
         let now = cortexos_core::timer::systick::now();
-        gate::expire::<Services<B>>(cs, &mut waits, now);
+        gate::expire::<Services<B>>(cs, waits, now);
         let mut guard = STATE.borrow(cs).borrow_mut();
         let state = &mut *guard;
         let pid = scheduler::current_pid().unwrap();
         if waits.ticket(pid).is_some() {
             return Err(Error::new(ErrorCode::Busy));
         }
-        state
+        let (_, spec) = state
             .rpc
             .request(slot)
             .ok_or(Error::new(ErrorCode::WrongType))?;
-        pump(cs, state, &mut waits, slot, now);
         let id = state.rpc.reserve(pid, slot, opcode).map_err(rpc_error)?;
+        // The policy binds exactly one acceptor. Never bypass a queued request.
+        let accept = key(slot, WaitKind::RpcAccept);
+        let receiver = state.receiving[spec.server].get().filter(|r| {
+            r.kind == WaitKind::RpcAccept
+                && waits.eligible(r.ticket, accept, now)
+                && state.bank.is_empty(slot).unwrap()
+        });
+        if let Some(r) = receiver.filter(|r| r.capacity >= model::REQUEST_HEADER + len) {
+            state.bank.account_direct_handoff(slot, len).unwrap();
+            state.rpc.submitted(pid, id);
+            state.rpc.accepted(spec.server, slot, id).unwrap();
+            copy_packet_in(
+                cs,
+                spec.server,
+                r.live,
+                r.address,
+                r.capacity,
+                &model::request_header(id, opcode, len),
+                user_bytes,
+            );
+            complete_receiver(cs, state, waits, r, accept, now, Ok(len as u32));
+            return Ok(id.raw());
+        }
         match state.bank.send_meta(slot, id.raw(), opcode, user_bytes) {
             Ok(()) => {
                 state.rpc.submitted(pid, id);
-                pump(cs, state, &mut waits, slot, now);
+                if let Some(r) = receiver {
+                    // Short accept leaves the submitted request at the FIFO head.
+                    let short = error(MessageError::Short(model::REQUEST_HEADER + len));
+                    complete_receiver(cs, state, waits, r, accept, now, Err(short));
+                }
                 Ok(id.raw())
             }
             Err(MessageError::Full) => {
@@ -121,26 +147,24 @@ pub(crate) fn submit<B: PlatformBackend>(
                 Err(error(e))
             }
         }
-    })();
-    scheduler::request_preemption_if_needed_in(cs);
-    result
+    })
 }
 
+#[inline(never)]
 pub(crate) fn accept<B: PlatformBackend>(
     cs: &CriticalSection,
     slot: usize,
     address: usize,
     capacity: usize,
     wait: Wait,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
 ) -> Result<u32, Error> {
     wait.validate().map_err(native_wait_error)?;
-    output(address, capacity, domain, live, model::REQUEST_HEADER)?;
-    let result = (|| {
-        let mut waits = WAITS.borrow(cs).borrow_mut();
+    let destination = output(address, capacity, domain, live, model::REQUEST_HEADER)?;
+    with_waits(cs, |waits| {
         let now = cortexos_core::timer::systick::now();
-        gate::expire::<Services<B>>(cs, &mut waits, now);
+        gate::expire::<Services<B>>(cs, waits, now);
         let mut guard = STATE.borrow(cs).borrow_mut();
         let state = &mut *guard;
         let pid = scheduler::current_pid().unwrap();
@@ -154,22 +178,16 @@ pub(crate) fn accept<B: PlatformBackend>(
         if waits.ticket(pid).is_some() {
             return Err(Error::new(ErrorCode::Busy));
         }
-        pump(cs, state, &mut waits, slot, now);
         match state.bank.front(slot, capacity - 4) {
             Ok(message) => {
                 let len = message.bytes.len();
                 let id = id(message.tag)?;
                 state.rpc.accepted(pid, slot, id).map_err(rpc_error)?;
-                copy_packet_in(
-                    cs,
-                    pid,
-                    live,
-                    address,
-                    capacity,
+                destination.copy(
                     &model::request_header(id, message.extra, len),
                     message.bytes,
                 );
-                consume(cs, state, &mut waits, slot, now).unwrap();
+                consume(cs, state, waits, slot, now).unwrap();
                 Ok(len as u32)
             }
             Err(MessageError::Empty) => {
@@ -196,39 +214,7 @@ pub(crate) fn accept<B: PlatformBackend>(
             Err(MessageError::Short(size)) => Err(error(MessageError::Short(size + 4))),
             Err(e) => Err(error(e)),
         }
-    })();
-    scheduler::request_preemption_if_needed_in(cs);
-    result
-}
-
-fn collect(
-    cs: &CriticalSection,
-    state: &mut Runtime,
-    pid: usize,
-    id: RequestId,
-    slot: usize,
-    index: usize,
-    address: usize,
-    capacity: usize,
-    live: Region,
-) -> Result<u32, Error> {
-    let message = state
-        .bank
-        .mailbox_front(slot, index, id.raw(), capacity)
-        .map_err(error)?;
-    let len = message.bytes.len();
-    copy_packet_in(
-        cs,
-        pid,
-        live,
-        address,
-        capacity,
-        &message::header(id.raw(), len),
-        message.bytes,
-    );
-    state.bank.mailbox_take(slot, index, id.raw()).unwrap();
-    state.rpc.clear(pid, id).unwrap();
-    Ok(len as u32)
+    })
 }
 
 pub(super) fn abandon(state: &mut Runtime, pid: usize, id: RequestId) {
@@ -244,63 +230,38 @@ pub(super) fn abandon(state: &mut Runtime, pid: usize, id: RequestId) {
     state.rpc.clear(pid, id).unwrap();
 }
 
-fn pump_replies(
+fn complete_receiver(
     cs: &CriticalSection,
     state: &mut Runtime,
-    waits: &mut WaitTable<{ scheduler::MAX_TASKS }>,
+    waits: &mut gate::Waits,
+    receiver: Receiving,
+    key: WaitKey,
     now: u32,
+    result: Result<u32, Error>,
 ) {
-    for pid in 0..scheduler::MAX_TASKS {
-        let Some(receiver) = state.receiving[pid].get().filter(|r| r.kind == WaitKind::Reply) else {
-            continue;
-        };
-        let call = state.rpc.call(pid).unwrap();
-        if call.phase != Phase::Replied {
-            continue;
-        }
-        let spec = state.rpc.spec(call.service);
-        let key = key(spec.reply, WaitKind::Reply);
-        if !waits.eligible(receiver.ticket, key, now) {
-            continue;
-        }
-        let (_, index) = state.rpc.waiting(pid, spec.reply, call.id).unwrap();
-        let result = collect(
-            cs,
-            state,
-            pid,
-            call.id,
-            spec.reply,
-            index,
-            receiver.address,
-            receiver.capacity,
-            receiver.live,
-        );
-        let outcome = if result.is_ok() {
-            Outcome::Granted
-        } else {
-            Outcome::Failed
-        };
-        let completion = waits.finish(receiver.ticket, key, outcome, now).unwrap();
-        assert_eq!(completion.outcome(), outcome);
-        state.receiving[pid] = Slot::Empty;
-        deliver(
-            cs,
-            completion,
-            Some(match result {
-                Ok(len) => Reply::success(len),
-                Err(e) => Reply::error(e),
-            }),
-        );
-    }
+    let outcome = if result.is_ok() {
+        Outcome::Granted
+    } else {
+        Outcome::Failed
+    };
+    let completion = waits.finish(receiver.ticket, key, outcome, now).unwrap();
+    assert_eq!(completion.outcome(), outcome);
+    state.receiving[receiver.ticket.pid()] = Slot::Empty;
+    deliver(
+        cs,
+        completion,
+        Some(result.map_or_else(Reply::error, Reply::success)),
+    );
 }
 
+#[inline(never)]
 pub(crate) fn reply<B: PlatformBackend>(
     cs: &CriticalSection,
     slot: usize,
     raw: u32,
     address: usize,
     len: usize,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
 ) -> Result<u32, Error> {
     let id = id(raw)?;
@@ -311,10 +272,9 @@ pub(crate) fn reply<B: PlatformBackend>(
     } else {
         unsafe { core::slice::from_raw_parts(address as *const u8, len) }
     };
-    let result = (|| {
-        let mut waits = WAITS.borrow(cs).borrow_mut();
+    with_waits(cs, |waits| {
         let now = cortexos_core::timer::systick::now();
-        gate::expire::<Services<B>>(cs, &mut waits, now);
+        gate::expire::<Services<B>>(cs, waits, now);
         let mut guard = STATE.borrow(cs).borrow_mut();
         let state = &mut *guard;
         let server = scheduler::current_pid().unwrap();
@@ -327,16 +287,35 @@ pub(crate) fn reply<B: PlatformBackend>(
                 return Err(rpc_error(e));
             }
         };
-        state
-            .bank
-            .mailbox_write(slot, route.index, id.raw(), user_bytes)
-            .map_err(error)?;
-        state.rpc.replied(route.client);
-        pump_replies(cs, state, &mut waits, now);
+        // Only this route can have become ready. A short receiver still
+        // needs the mailbox copy, so it can retry with a larger destination.
+        let client = route.client;
+        let reply = key(slot, WaitKind::Reply);
+        let receiver = state.receiving[client]
+            .get()
+            .filter(|r| r.kind == WaitKind::Reply && waits.eligible(r.ticket, reply, now));
+        if let Some(r) = receiver.filter(|r| r.capacity >= HEADER_BYTES + len) {
+            state
+                .bank
+                .account_mailbox_handoff(slot, route.index, raw, len)
+                .map_err(error)?;
+            state.rpc.replied(client);
+            copy_out(cs, r, raw, user_bytes);
+            state.rpc.clear(client, id).unwrap();
+            complete_receiver(cs, state, waits, r, reply, now, Ok(len as u32));
+        } else {
+            state
+                .bank
+                .mailbox_write(slot, route.index, raw, user_bytes)
+                .map_err(error)?;
+            state.rpc.replied(client);
+            if let Some(r) = receiver {
+                let short = error(MessageError::Short(HEADER_BYTES + len));
+                complete_receiver(cs, state, waits, r, reply, now, Err(short));
+            }
+        }
         Ok(0)
-    })();
-    scheduler::request_preemption_if_needed_in(cs);
-    result
+    })
 }
 
 #[cfg(feature = "uart-fixture")]
@@ -349,6 +328,7 @@ pub fn stale_reply_count() -> u32 {
     free(stale_reply_count_in)
 }
 
+#[inline(never)]
 pub(crate) fn wait_reply<B: PlatformBackend>(
     cs: &CriticalSection,
     slot: usize,
@@ -356,16 +336,15 @@ pub(crate) fn wait_reply<B: PlatformBackend>(
     address: usize,
     capacity: usize,
     wait: Wait,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
 ) -> Result<u32, Error> {
     let id = id(raw)?;
     wait.validate().map_err(native_wait_error)?;
-    output(address, capacity, domain, live, HEADER_BYTES)?;
-    let result = (|| {
-        let mut waits = WAITS.borrow(cs).borrow_mut();
+    let destination = output(address, capacity, domain, live, HEADER_BYTES)?;
+    with_waits(cs, |waits| {
         let now = cortexos_core::timer::systick::now();
-        gate::expire::<Services<B>>(cs, &mut waits, now);
+        gate::expire::<Services<B>>(cs, waits, now);
         let mut guard = STATE.borrow(cs).borrow_mut();
         let state = &mut *guard;
         let pid = scheduler::current_pid().unwrap();
@@ -374,7 +353,15 @@ pub(crate) fn wait_reply<B: PlatformBackend>(
             return Err(Error::new(ErrorCode::Busy));
         }
         if call.phase == Phase::Replied {
-            return collect(cs, state, pid, id, slot, index, address, capacity, live);
+            let message = state
+                .bank
+                .mailbox_front(slot, index, raw, capacity)
+                .map_err(error)?;
+            let len = message.bytes.len();
+            destination.copy(&message::header(raw, len), message.bytes);
+            state.bank.mailbox_take(slot, index, raw).unwrap();
+            state.rpc.clear(pid, id).unwrap();
+            return Ok(len as u32);
         }
         if matches!(wait, Wait::Poll | Wait::For(0)) {
             return Err(Error::new(ErrorCode::NotReady));
@@ -398,7 +385,5 @@ pub(crate) fn wait_reply<B: PlatformBackend>(
         });
         scheduler::block_current_in(cs, None);
         Ok(0)
-    })();
-    scheduler::request_preemption_if_needed_in(cs);
-    result
+    })
 }

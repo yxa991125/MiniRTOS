@@ -1,20 +1,20 @@
 // Protected message runtime. Every mutation is serialized with the shared
 // wait table; user data is copied before it can become a queued/pending send.
 use super::{
-    COPIES, PlatformBackend, Services, VERSIONED_CONTEXT, WAITS, deliver, gate, native_wait_error,
-    scheduler,
+    COPIES, PlatformBackend, Services, VERSIONED_CONTEXT, deliver, gate, native_wait_error,
+    scheduler, with_waits,
 };
 use core::cell::RefCell;
 use cortex_m::interrupt::Mutex;
 use cortexos_arch_cm::critical::{CriticalSection, free};
 use cortexos_types::{
-    domain::{Domain, Region, TaskPrivilege},
+    domain::Region,
     message::{self, ChannelSpec, HEADER_BYTES, MAX_PAYLOAD, MessageBank, MessageError},
     rpc::{self as model, RequestId, RpcSpec, RpcTable},
     service_policy::{MAX_SERVICE_OBJECTS, ObjectKind},
     slot::Slot,
     syscall_abi::{Error, ErrorCode, Reply},
-    wait::{Completion, Outcome, Ticket, Wait, WaitKey, WaitKind, WaitTable},
+    wait::{Completion, Outcome, Ticket, Wait, WaitKey, WaitKind},
 };
 
 type Bank = MessageBank<MAX_SERVICE_OBJECTS, { message::POOL_SLOTS }, { message::POOL_BYTES }>;
@@ -136,7 +136,10 @@ pub(super) fn discard(cs: &CriticalSection, completion: &Completion) -> Option<R
             state.sending[pid] = Slot::Empty;
             COPIES.borrow(cs).borrow_mut()[pid][..sending.len].fill(0);
         }
-        if state.receiving[pid].as_ref().is_some_and(|p| p.ticket == ticket) {
+        if state.receiving[pid]
+            .as_ref()
+            .is_some_and(|p| p.ticket == ticket)
+        {
             state.receiving[pid] = Slot::Empty;
             if completion.key().kind == WaitKind::Reply {
                 let call = state.rpc.call(pid).unwrap();
@@ -164,15 +167,40 @@ fn copy_out(cs: &CriticalSection, receiver: Receiving, tag: u32, payload: &[u8])
     );
 }
 
-pub(super) fn copy_packet(
-    pid: usize,
-    live: Region,
+// Constructed and consumed under one service mask. Deferred operations store
+// only raw coordinates and must validate again against the saved receiver.
+pub(super) struct Output {
     address: usize,
     capacity: usize,
-    header: &[u8],
-    payload: &[u8],
-) {
-    free(|cs| copy_packet_in(cs, pid, live, address, capacity, header, payload));
+}
+
+impl Output {
+    pub(super) fn new(
+        domain: gate::TaskDomain,
+        live: Region,
+        address: usize,
+        capacity: usize,
+    ) -> Result<Self, Error> {
+        domain.output(live, address, capacity)?;
+        Ok(Self { address, capacity })
+    }
+
+    pub(super) fn copy(self, header: &[u8], payload: &[u8]) {
+        let Self { address, capacity } = self;
+        assert!(header.len() + payload.len() <= capacity);
+        unsafe {
+            if !header.is_empty() {
+                core::ptr::copy_nonoverlapping(header.as_ptr(), address as *mut u8, header.len());
+            }
+            if !payload.is_empty() {
+                core::ptr::copy_nonoverlapping(
+                    payload.as_ptr(),
+                    (address + header.len()) as *mut u8,
+                    payload.len(),
+                );
+            }
+        }
+    }
 }
 
 pub(super) fn copy_packet_in(
@@ -184,196 +212,117 @@ pub(super) fn copy_packet_in(
     header: &[u8],
     payload: &[u8],
 ) {
-    let Some(TaskPrivilege::Protected(domain)) = scheduler::task_privilege_in(cs, pid) else {
-        panic!("message receiver disappeared");
-    };
-    assert!(
-        gate::output(domain, live, address, capacity).is_ok(),
-        "invalid saved receive buffer"
-    );
-    copy_validated(address, capacity, header, payload);
+    let domain = gate::TaskDomain::for_receiver(cs, pid);
+    Output::new(domain, live, address, capacity)
+        .expect("invalid saved receive buffer")
+        .copy(header, payload);
 }
 
-// Call only after validating the entire destination under the kernel mask.
-fn copy_validated(address: usize, capacity: usize, header: &[u8], payload: &[u8]) {
-    assert!(header.len() + payload.len() <= capacity);
-    unsafe {
-        if !header.is_empty() {
-            core::ptr::copy_nonoverlapping(header.as_ptr(), address as *mut u8, header.len());
-        }
-        if !payload.is_empty() {
-            core::ptr::copy_nonoverlapping(
-                payload.as_ptr(),
-                (address + header.len()) as *mut u8,
-                payload.len(),
-            );
-        }
-    }
-}
-
-fn pump(
-    cs: &CriticalSection,
-    state: &mut Runtime,
-    waits: &mut WaitTable<{ scheduler::MAX_TASKS }>,
-    slot: usize,
-    now: u32,
-) {
-    if !waits.has_pending() {
-        return;
-    }
-    // A trusted trace hook can change priorities during delivery. Preserve its
-    // eager snapshot; otherwise competing keys share one deferred snapshot.
-    let mut cached_priorities =
-        if scheduler::has_trace_hook() && !state.bank.is_empty(slot).unwrap() {
-            Some(scheduler::task_priorities_in(cs))
-        } else {
-            None
-        };
-    let mut priorities =
-        || *cached_priorities.get_or_insert_with(|| scheduler::task_priorities_in(cs));
-    let is_rpc = state.rpc.request(slot).is_some();
-    let receive_kind = if is_rpc {
-        WaitKind::RpcAccept
-    } else {
-        WaitKind::QueueReceive
-    };
-    // Each iteration completes at least one of the at most MAX_TASKS records.
-    for _ in 0..scheduler::MAX_TASKS {
-        let mut progress = false;
-        if !state.bank.is_empty(slot).unwrap()
-            && let Some(ticket) =
-                waits.select_with_priorities(key(slot, receive_kind), now, &mut priorities)
-        {
-            let receiver = state.receiving[ticket.pid()].get().expect("receive record");
-            assert_eq!(receiver.ticket, ticket);
-            match state.bank.front(
-                slot,
-                receiver.capacity + if receiver.raw { HEADER_BYTES } else { 0 }
-                    - if is_rpc { 4 } else { 0 },
-            ) {
-                Ok(message) => {
-                    let len = message.bytes.len();
-                    let completion = waits
-                        .finish(ticket, key(slot, receive_kind), Outcome::Granted, now)
-                        .unwrap();
-                    assert_eq!(completion.outcome(), Outcome::Granted);
-                    if is_rpc {
-                        let id = RequestId::from_raw(message.tag).unwrap();
-                        state.rpc.accepted(ticket.pid(), slot, id).unwrap();
-                        copy_packet_in(
-                            cs,
-                            ticket.pid(),
-                            receiver.live,
-                            receiver.address,
-                            receiver.capacity,
-                            &model::request_header(id, message.extra, len),
-                            message.bytes,
-                        );
-                    } else {
-                        copy_out(cs, receiver, message.tag, message.bytes);
-                    }
-                    state.bank.pop(slot).unwrap();
-                    state.receiving[ticket.pid()] = Slot::Empty;
-                    deliver(cs, completion, Some(Reply::success(len as u32)));
-                    progress = true;
-                }
-                Err(MessageError::Short(required)) => {
-                    let completion = waits
-                        .finish(ticket, key(slot, receive_kind), Outcome::Failed, now)
-                        .unwrap();
-                    assert_eq!(completion.outcome(), Outcome::Failed);
-                    state.receiving[ticket.pid()] = Slot::Empty;
-                    deliver(
-                        cs,
-                        completion,
-                        Some(Reply::error(error(MessageError::Short(
-                            required + if is_rpc { 4 } else { 0 }
-                                - if receiver.raw { HEADER_BYTES } else { 0 },
-                        )))),
-                    );
-                    progress = true;
-                }
-                Err(MessageError::Empty) => {}
-                Err(_) => panic!("invalid channel receive state"),
-            }
-        }
-        if state.bank.has_space(slot).unwrap() {
-            if let Some(ticket) =
-                waits.select_with_priorities(key(slot, WaitKind::QueueSend), now, &mut priorities)
-            {
-                if scheduler::has_trace_hook() {
-                    priorities();
-                }
-                let sending = state.sending[ticket.pid()].get().expect("send record");
-                assert_eq!(sending.ticket, ticket);
-                let completion = waits
-                    .finish(
-                        ticket,
-                        key(slot, WaitKind::QueueSend),
-                        Outcome::Granted,
-                        now,
-                    )
-                    .unwrap();
-                assert_eq!(completion.outcome(), Outcome::Granted);
-                let extra = if sending.rpc {
-                    state.rpc.call(ticket.pid()).unwrap().opcode
-                } else {
-                    0
-                };
-                state
-                    .bank
-                    .send_meta(
-                        slot,
-                        sending.tag,
-                        extra,
-                        &COPIES.borrow(cs).borrow()[ticket.pid()][..sending.len],
-                    )
-                    .unwrap();
-                if sending.rpc {
-                    state
-                        .rpc
-                        .submitted(ticket.pid(), RequestId::from_raw(sending.tag).unwrap());
-                }
-                state.sending[ticket.pid()] = Slot::Empty;
-                COPIES.borrow(cs).borrow_mut()[ticket.pid()][..sending.len].fill(0);
-                deliver(
-                    cs,
-                    completion,
-                    Some(Reply::success(if sending.rpc { sending.tag } else { 0 })),
-                );
-                progress = true;
-            }
-        }
-        if !progress {
-            break;
-        }
-    }
-}
-
-#[cfg(feature = "mpu-probe-fixture")]
 fn publish(
     cs: &CriticalSection,
     state: &mut Runtime,
-    waits: &mut WaitTable<{ scheduler::MAX_TASKS }>,
+    waits: &mut gate::Waits,
     slot: usize,
     tag: u32,
-    bytes: &[u8],
+    user_bytes: &[u8],
     now: u32,
 ) -> Result<(), MessageError> {
-    state.bank.send(slot, tag, bytes)?;
-    pump(cs, state, waits, slot, now);
-    Ok(())
+    let len = user_bytes.len();
+    // A pop refills from waiting senders before releasing the mask.
+    // Only an empty FIFO can have eligible receivers, all handled here.
+    if waits.has_pending() && state.bank.is_empty(slot).unwrap() {
+        let key = key(slot, WaitKind::QueueReceive);
+        let mut cached = None;
+        while let Some(ticket) = waits.select_with_priorities(key, now, || {
+            *cached.get_or_insert_with(|| scheduler::task_priorities_in(cs))
+        }) {
+            if scheduler::has_trace_hook() {
+                cached.get_or_insert_with(|| scheduler::task_priorities_in(cs));
+            }
+            let receiver = state.receiving[ticket.pid()].get().expect("receive record");
+            assert_eq!(receiver.ticket, ticket);
+            let required = len + if receiver.raw { 0 } else { HEADER_BYTES };
+            let outcome = if receiver.capacity < required {
+                Outcome::Failed
+            } else {
+                Outcome::Granted
+            };
+            let completion = waits.finish(ticket, key, outcome, now).unwrap();
+            assert_eq!(completion.outcome(), outcome);
+            state.receiving[ticket.pid()] = Slot::Empty;
+            if outcome == Outcome::Failed {
+                deliver(
+                    cs,
+                    completion,
+                    Some(Reply::error(error(MessageError::Short(required)))),
+                );
+                continue;
+            }
+            state.bank.account_direct_handoff(slot, len).unwrap();
+            copy_out(cs, receiver, tag, user_bytes);
+            deliver(cs, completion, Some(Reply::success(len as u32)));
+            return Ok(());
+        }
+    }
+    state.bank.send(slot, tag, user_bytes)
 }
 
 fn consume(
     cs: &CriticalSection,
     state: &mut Runtime,
-    waits: &mut WaitTable<{ scheduler::MAX_TASKS }>,
+    waits: &mut gate::Waits,
     slot: usize,
     now: u32,
 ) -> Result<(), MessageError> {
+    // Senders block only on a full FIFO. One pop creates exactly one vacancy;
+    // refill it before a new caller can overtake the highest-priority sender.
+    let refill = waits.has_pending() && !state.bank.has_space(slot)?;
     state.bank.pop(slot)?;
-    pump(cs, state, waits, slot, now);
+    if !refill {
+        return Ok(());
+    }
+    let Some(ticket) = waits.select_with_priorities(key(slot, WaitKind::QueueSend), now, || {
+        scheduler::task_priorities_in(cs)
+    }) else {
+        return Ok(());
+    };
+    let sending = state.sending[ticket.pid()].get().expect("send record");
+    assert_eq!(sending.ticket, ticket);
+    let completion = waits
+        .finish(
+            ticket,
+            key(slot, WaitKind::QueueSend),
+            Outcome::Granted,
+            now,
+        )
+        .unwrap();
+    assert_eq!(completion.outcome(), Outcome::Granted);
+    let extra = if sending.rpc {
+        state.rpc.call(ticket.pid()).unwrap().opcode
+    } else {
+        0
+    };
+    state
+        .bank
+        .send_meta(
+            slot,
+            sending.tag,
+            extra,
+            &COPIES.borrow(cs).borrow()[ticket.pid()][..sending.len],
+        )
+        .unwrap();
+    if sending.rpc {
+        state
+            .rpc
+            .submitted(ticket.pid(), RequestId::from_raw(sending.tag).unwrap());
+    }
+    state.sending[ticket.pid()] = Slot::Empty;
+    COPIES.borrow(cs).borrow_mut()[ticket.pid()][..sending.len].fill(0);
+    deliver(
+        cs,
+        completion,
+        Some(Reply::success(if sending.rpc { sending.tag } else { 0 })),
+    );
     Ok(())
 }
 
@@ -383,7 +332,7 @@ fn consume(
 #[cfg(feature = "mpu-probe-fixture")]
 pub fn probe_irq_io(send: bool, now: u32) {
     free(|cs| {
-        let mut waits = WAITS.borrow(cs).borrow_mut();
+        let mut waits = super::WAITS.borrow(cs).borrow_mut();
         let mut state = STATE.borrow(cs).borrow_mut();
         if send {
             publish(cs, &mut state, &mut waits, 10, 800, b"irq", now).unwrap();
@@ -402,9 +351,10 @@ pub fn send<B: PlatformBackend>(
     len: usize,
     tag: u32,
     wait: Wait,
-    domain: Domain,
+    domain: cortexos_types::domain::Domain,
     live: Region,
 ) -> Result<u32, Error> {
+    let domain = gate::TaskDomain::checked(domain)?;
     free(|cs| send_in::<B>(cs, slot, address, len, tag, wait, domain, live))
 }
 
@@ -416,7 +366,7 @@ pub(super) fn send_in<B: PlatformBackend>(
     len: usize,
     tag: u32,
     wait: Wait,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
 ) -> Result<u32, Error> {
     send_inner::<B>(cs, slot, address, len, tag, wait, domain, live, false)
@@ -427,7 +377,7 @@ pub(super) fn log_submit<B: PlatformBackend>(
     slot: usize,
     address: usize,
     len: usize,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
 ) -> Result<u32, Error> {
     let pid = scheduler::current_pid().ok_or(Error::new(ErrorCode::WrongContext))?;
@@ -452,125 +402,72 @@ fn send_inner<B: PlatformBackend>(
     len: usize,
     tag: u32,
     wait: Wait,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
     diagnostic: bool,
 ) -> Result<u32, Error> {
     wait.validate().map_err(native_wait_error)?;
-    // Release each RefCell borrow before expiry/pump can complete another task.
-    let result = (|| {
-        let limit = {
-            let state = STATE.borrow(cs).borrow();
-            let limit = state.bank.limit(slot).map_err(error)?;
-            if state.rpc.bound(slot) {
-                return Err(Error::new(ErrorCode::WrongType));
-            }
-            limit
-        };
+    with_waits(cs, |waits| {
+        let mut state = STATE.borrow(cs).borrow_mut();
+        let limit = state.bank.limit(slot).map_err(error)?;
+        if state.rpc.bound(slot) {
+            return Err(Error::new(ErrorCode::WrongType));
+        }
         if len > limit {
             return Err(error(MessageError::TooLong(limit)));
         }
-        gate::input(domain, live, address, len)?;
+        domain.input(live, address, len)?;
         let pid = scheduler::current_pid().unwrap();
-        if WAITS.borrow(cs).borrow().ticket(pid).is_some() {
+        if waits.ticket(pid).is_some() {
             return Err(Error::new(ErrorCode::Busy));
         }
-        let result = (|| {
-            let mut waits = WAITS.borrow(cs).borrow_mut();
-            let now = cortexos_core::timer::systick::now();
-            gate::expire::<Services<B>>(cs, &mut waits, now);
-            let mut state = STATE.borrow(cs).borrow_mut();
-            if waits.has_pending() {
-                pump(cs, &mut state, &mut waits, slot, now);
-            }
-            if waits.ticket(pid).is_some() {
-                return Err(Error::new(ErrorCode::Busy));
-            }
-            // Validation excludes kernel RAM; the mask keeps the caller suspended.
-            let user_bytes = if len == 0 {
-                &[]
-            } else {
-                unsafe { core::slice::from_raw_parts(address as *const u8, len) }
-            };
-            // Cost fixtures retain the measured enqueue/pump path and work counts.
-            if state.bank.is_empty(slot).unwrap() && waits.has_pending() {
-                let key = key(slot, WaitKind::QueueReceive);
-                let mut cached = None;
-                while let Some(ticket) = waits.select_with_priorities(key, now, || {
-                    *cached.get_or_insert_with(|| scheduler::task_priorities_in(cs))
-                }) {
-                    if scheduler::has_trace_hook() {
-                        cached.get_or_insert_with(|| scheduler::task_priorities_in(cs));
-                    }
-                    let receiver = state.receiving[ticket.pid()].get().expect("receive record");
-                    assert_eq!(receiver.ticket, ticket);
-                    let required = len + if receiver.raw { 0 } else { HEADER_BYTES };
-                    let outcome = if receiver.capacity < required {
-                        Outcome::Failed
-                    } else {
-                        Outcome::Granted
-                    };
-                    let completion = waits.finish(ticket, key, outcome, now).unwrap();
-                    assert_eq!(completion.outcome(), outcome);
-                    state.receiving[ticket.pid()] = Slot::Empty;
-                    if outcome == Outcome::Failed {
-                        deliver(
-                            cs,
-                            completion,
-                            Some(Reply::error(error(MessageError::Short(required)))),
-                        );
-                        continue;
-                    }
-                    state.bank.account_direct_handoff(slot, len).unwrap();
-                    copy_out(cs, receiver, tag, user_bytes);
-                    deliver(cs, completion, Some(Reply::success(len as u32)));
-                    return Ok(if diagnostic { 1 } else { 0 });
+        let now = cortexos_core::timer::systick::now();
+        if waits.expiry_candidates(now) != 0 {
+            // Expiry may need STATE to discard a staged send or receive.
+            drop(state);
+            gate::expire::<Services<B>>(cs, waits, now);
+            state = STATE.borrow(cs).borrow_mut();
+        }
+        // Validation excludes kernel RAM; the mask keeps the caller suspended.
+        let user_bytes = if len == 0 {
+            &[]
+        } else {
+            unsafe { core::slice::from_raw_parts(address as *const u8, len) }
+        };
+        match publish(cs, &mut state, waits, slot, tag, user_bytes, now) {
+            Ok(()) => Ok(if diagnostic { 1 } else { 0 }),
+            Err(MessageError::Full) => {
+                if diagnostic {
+                    state.bank.count_drop(slot).unwrap();
+                    return Ok(0);
                 }
-            }
-            let sent = state.bank.send(slot, tag, user_bytes);
-            match sent {
-                Ok(()) => {
-                    if waits.has_pending() {
-                        pump(cs, &mut state, &mut waits, slot, now);
-                    }
-                    Ok(if diagnostic { 1 } else { 0 })
+                if matches!(wait, Wait::Poll | Wait::For(0)) {
+                    return Err(Error::new(ErrorCode::TimeoutNotSubmitted));
                 }
-                Err(MessageError::Full) => {
-                    if diagnostic {
-                        state.bank.count_drop(slot).unwrap();
-                        return Ok(0);
-                    }
-                    if matches!(wait, Wait::Poll | Wait::For(0)) {
-                        return Err(Error::new(ErrorCode::TimeoutNotSubmitted));
-                    }
-                    let ticket = waits
-                        .begin(
-                            pid,
-                            key(slot, WaitKind::QueueSend),
-                            wait,
-                            now,
-                            live.start | VERSIONED_CONTEXT,
-                        )
-                        .map_err(native_wait_error)?;
-                    COPIES.borrow(cs).borrow_mut()[pid][..len].copy_from_slice(user_bytes);
-                    state.sending[pid] = Slot::Occupied(Sending {
-                        ticket,
-                        tag,
-                        len,
-                        rpc: false,
-                    });
-                    scheduler::block_current_in(cs, None);
-                    #[cfg(feature = "mpu-probe-fixture")]
-                    B::registered(ticket, key(slot, WaitKind::QueueSend), wait, now);
-                    Ok(0)
-                }
-                Err(e) => Err(error(e)),
+                let ticket = waits
+                    .begin(
+                        pid,
+                        key(slot, WaitKind::QueueSend),
+                        wait,
+                        now,
+                        live.start | VERSIONED_CONTEXT,
+                    )
+                    .map_err(native_wait_error)?;
+                COPIES.borrow(cs).borrow_mut()[pid][..len].copy_from_slice(user_bytes);
+                state.sending[pid] = Slot::Occupied(Sending {
+                    ticket,
+                    tag,
+                    len,
+                    rpc: false,
+                });
+                scheduler::block_current_in(cs, None);
+                #[cfg(feature = "mpu-probe-fixture")]
+                B::registered(ticket, key(slot, WaitKind::QueueSend), wait, now);
+                Ok(0)
             }
-        })();
-        scheduler::request_preemption_if_needed_in(cs);
-        result
-    })();
-    result
+            Err(e) => Err(error(e)),
+        }
+    })
 }
 
 pub(super) fn receive<B: PlatformBackend>(
@@ -579,7 +476,7 @@ pub(super) fn receive<B: PlatformBackend>(
     address: usize,
     capacity: usize,
     wait: Wait,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
 ) -> Result<u32, Error> {
     receive_format::<B>(cs, slot, address, capacity, wait, domain, live, false)
@@ -591,23 +488,25 @@ pub(super) fn receive_bytes<B: PlatformBackend>(
     address: usize,
     capacity: usize,
     wait: Wait,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
 ) -> Result<u32, Error> {
     receive_format::<B>(cs, slot, address, capacity, wait, domain, live, true)
 }
 
+#[inline(never)]
 fn receive_format<B: PlatformBackend>(
     cs: &CriticalSection,
     slot: usize,
     address: usize,
     capacity: usize,
     wait: Wait,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
     raw: bool,
 ) -> Result<u32, Error> {
-    if STATE.borrow(cs).borrow().rpc.bound(slot) {
+    let mut state = STATE.borrow(cs).borrow_mut();
+    if state.rpc.bound(slot) {
         return Err(Error::new(ErrorCode::WrongType));
     }
     wait.validate().map_err(native_wait_error)?;
@@ -621,14 +520,15 @@ fn receive_format<B: PlatformBackend>(
             (prefix + MAX_PAYLOAD) as u32,
         ));
     }
-    gate::output(domain, live, address, capacity)?;
-    STATE.borrow(cs).borrow().bank.limit(slot).map_err(error)?;
-    let result = (|| {
-        let mut waits = WAITS.borrow(cs).borrow_mut();
+    let destination = Output::new(domain, live, address, capacity)?;
+    state.bank.limit(slot).map_err(error)?;
+    with_waits(cs, |waits| {
         let now = cortexos_core::timer::systick::now();
-        gate::expire::<Services<B>>(cs, &mut waits, now);
-        let mut state = STATE.borrow(cs).borrow_mut();
-        pump(cs, &mut state, &mut waits, slot, now);
+        if waits.expiry_candidates(now) != 0 {
+            drop(state);
+            gate::expire::<Services<B>>(cs, waits, now);
+            state = STATE.borrow(cs).borrow_mut();
+        }
         let pid = scheduler::current_pid().unwrap();
         if waits.ticket(pid).is_some() {
             return Err(Error::new(ErrorCode::Busy));
@@ -639,13 +539,8 @@ fn receive_format<B: PlatformBackend>(
                 // Immediate delivery has no wait ticket; the validated current
                 // domain and live frame are used directly, without a fake ticket.
                 let header = message::header(message.tag, len);
-                copy_validated(
-                    address,
-                    capacity,
-                    if raw { &[] } else { &header },
-                    message.bytes,
-                );
-                consume(cs, &mut state, &mut waits, slot, now).unwrap();
+                destination.copy(if raw { &[] } else { &header }, message.bytes);
+                consume(cs, &mut state, waits, slot, now).unwrap();
                 Ok(len as u32)
             }
             Err(MessageError::Empty) => {
@@ -676,9 +571,7 @@ fn receive_format<B: PlatformBackend>(
             }
             Err(e) => Err(error(e)),
         }
-    })();
-    scheduler::request_preemption_if_needed_in(cs);
-    result
+    })
 }
 
 #[cfg(feature = "uart-fixture")]
@@ -703,7 +596,7 @@ pub(super) fn log_inspect(
     slot: usize,
     address: usize,
     capacity: usize,
-    domain: Domain,
+    domain: gate::TaskDomain,
     live: Region,
 ) -> Result<u32, Error> {
     if capacity < message::STATS_BYTES {
@@ -715,7 +608,7 @@ pub(super) fn log_inspect(
             message::STATS_BYTES as u32,
         ));
     }
-    gate::output(domain, live, address, capacity)?;
+    let destination = Output::new(domain, live, address, capacity)?;
     {
         let bytes = STATE
             .borrow(cs)
@@ -724,15 +617,7 @@ pub(super) fn log_inspect(
             .stats(slot)
             .map_err(error)?
             .encode();
-        copy_packet_in(
-            cs,
-            scheduler::current_pid().unwrap(),
-            live,
-            address,
-            capacity,
-            &[],
-            &bytes,
-        );
+        destination.copy(&[], &bytes);
         Ok(message::STATS_BYTES as u32)
     }
 }

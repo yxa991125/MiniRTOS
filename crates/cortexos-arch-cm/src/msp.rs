@@ -1,5 +1,6 @@
 //! Privileged, bounded MSP observations; never a user-memory service.
 use core::cell::RefCell;
+use core::sync::atomic::{AtomicBool, Ordering};
 use cortex_m::interrupt::Mutex;
 use crate::critical::free;
 pub use cortexos_types::msp_state::Error;
@@ -36,6 +37,10 @@ struct State {
 static STATE: Mutex<RefCell<State>> = Mutex::new(RefCell::new(State {
     sample: Sample::new(), last: Slot::Empty, observer_boundary: false,
 }));
+// Establish the initial watermark and confirm it at full tick rate. Thereafter
+// the painted stack retains peaks between samples, even across tick wrap.
+static WARM: AtomicBool = AtomicBool::new(false);
+const SAMPLE_STRIDE: u32 = 8;
 
 fn check_context() -> Result<(), Error> {
     let (exception, control): (u32, u32);
@@ -91,6 +96,9 @@ pub fn step(now: u32) -> Result<(), Error> {
         state.last = Slot::Occupied(Observation { total_words: result.total, free_low_words: result.free,
             cursor: result.cursor, tick: result.tick, passes: result.passes, positions: result.words_read,
             flags: result.flags, observer_boundary: state.observer_boundary });
+        if result.complete() && result.passes >= 2 {
+            WARM.store(true, Ordering::Relaxed);
+        }
         Ok(())
     })
 }
@@ -98,5 +106,13 @@ pub fn snapshot() -> Result<Option<Observation>, Error> {
     check_context()?;
     free(|cs| STATE.borrow(cs).try_borrow().map(|s| s.last.get()).map_err(|_| Error::Busy))
 }
-#[inline(never)]
-pub fn on_tick(now: u32) { let _ = step(now); }
+#[inline]
+pub fn on_tick(now: u32) {
+    if !WARM.load(Ordering::Relaxed) || now % SAMPLE_STRIDE == 0 {
+        // Sampling is best effort: a rejected observation leaves the last
+        // valid watermark intact, and the next scheduled step retries.
+        if step(now).is_err() {
+            WARM.store(false, Ordering::Relaxed);
+        }
+    }
+}
