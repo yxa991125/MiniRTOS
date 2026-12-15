@@ -151,14 +151,14 @@ class AnalyzeTcbProfileTest(unittest.TestCase):
         self.assertEqual(u["totals"]["forbid_unsafe_files"], sum(
             "#![forbid(unsafe_code)]" in path.read_text(encoding="utf-8") for path in sources
         ))
-        self.assertEqual(u["totals"]["unsafe_constructs"], 175)
+        self.assertEqual(u["totals"]["unsafe_constructs"], 188)
         self.assertEqual(u["totals"]["asm_files"], 4)
         self.assertEqual(u["totals"]["asm_loc"], 237)
         self.assertEqual(u["by_bucket"]["arch-cm-mpu"]["asm_loc"], 237)
 
         f = scan_feature_coupling(repo / "Cargo.toml")
         self.assertEqual(len(f["features"]), 10)
-        self.assertEqual(f["feature_count"], 63)
+        self.assertEqual(f["feature_count"], 67)
         self.assertEqual(f["features"]["cortexos-types"]["trace-counters"], [])
         parent = "cortexos-types"
         for crate in ("cortexos-arch-cm", "cortexos-core", "cortexos-isolation", "cortexos-services"):
@@ -170,6 +170,7 @@ class AnalyzeTcbProfileTest(unittest.TestCase):
             "f411": ["stm32f4xx-hal/stm32f411"],
             "f407": ["stm32f4xx-hal/stm32f407"],
             "f407-168mhz": ["f407"],
+            "f303": ["dep:stm32f3"],
             "bench": ["cortexos-core/bench"],
             "mpu": ["cortexos-services/mpu"],
             "mpu-reference": ["mpu", "cortexos-services/mpu-reference"],
@@ -185,7 +186,8 @@ class AnalyzeTcbProfileTest(unittest.TestCase):
                 expected["trace-counters"] = ["app-protected-ref/trace-counters"]
             if mode:
                 expected[mode] = ["cortexos-bsp/bench" if mode == "bench" else "cortexos-bsp/mpu-reference"]
-            for board in ("f411", "f407"):
+            boards = ("f411", "f407") if app == "app-bench" else ("f411", "f407", "f303")
+            for board in boards:
                 deps = [f"cortexos-bsp/{board}"]
                 if mode:
                     deps.append(mode)

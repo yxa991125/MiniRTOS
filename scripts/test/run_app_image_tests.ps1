@@ -131,7 +131,7 @@ try {
         finally { Close-AppTestImage $s }
     }
     Check 'protected-missing-receipt' { Reject { Open-AppTestImage -BoardConfig $board -Mode protected-reference -RepoRoot $root } 'requires -BuildMeta' }
-    Check 'protected-wrong-board' { Reject { Open-AppTestImage -BoardConfig (Resolve-BoardConfig f407-c63a) -Mode protected-reference -BuildMeta $normal -RepoRoot $root } 'requires f411' }
+    Check 'protected-wrong-board' { Reject { Open-AppTestImage -BoardConfig (Resolve-BoardConfig f407-c63a) -Mode protected-reference -BuildMeta $normal -RepoRoot $root } 'does not match selection' }
     Check 'protected-wrong-chip' { Reject { Open-AppTestImage -BoardConfig $board -Mode protected-reference -BuildMeta $normal -RepoRoot $root -Chip STM32F407VE } 'Chip does not match' }
     Check 'protected-missing-file' { Reject { Open-AppTestImage -BoardConfig $board -Mode protected-reference -BuildMeta (Join-Path $run 'absent.json') -RepoRoot $root } 'absent.json' }
     $mutations = [ordered]@{

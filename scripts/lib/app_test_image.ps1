@@ -44,7 +44,7 @@ function Open-AppTestImage {
     }
     try {
         if ($Mode -eq 'protected-reference') {
-            if ($BoardConfig.name -ne 'f411-nucleo') { throw "$Mode requires f411-nucleo" }
+            if ($BoardConfig.supports.protected_reference -ne $true) { throw "$Mode requires a board with protected_reference support" }
             if (!$BuildMeta) { throw "$Mode requires -BuildMeta; no mutable target fallback" }
             if ($Chip -and $Chip -ne $BoardConfig.chip) { throw 'Chip does not match protected board profile' }
         }
