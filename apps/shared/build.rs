@@ -2,10 +2,16 @@ use cortexos_types::firmware_identity::{self, PROTECTED_BENCH, PROTECTED_REFEREN
 use std::{env, fs, io::Write, path::PathBuf};
 
 pub fn build(role: u32) {
-    let (board, normal, protected) = match (cfg!(feature = "f411"), cfg!(feature = "f407")) {
-        (true, false) => (1, "f411-nucleo.x", "f411-protected.x"),
-        (false, true) => (2, "f407vet6-c63a.x", "f407-protected.x"),
-        _ => panic!("select exactly one of f411 or f407"),
+    let enabled = |feature| env::var_os(feature).is_some();
+    let (board, normal, protected) = match (
+        enabled("CARGO_FEATURE_F411"),
+        enabled("CARGO_FEATURE_F407"),
+        enabled("CARGO_FEATURE_F303"),
+    ) {
+        (true, false, false) => (1, "f411-nucleo.x", "f411-protected.x"),
+        (false, true, false) => (2, "f407vet6-c63a.x", "f407-protected.x"),
+        (false, false, true) => (3, "f303-discovery.x", "f303-protected.x"),
+        _ => panic!("select exactly one of f411, f407 or f303"),
     };
     let memory = if matches!(role, PROTECTED_REFERENCE | PROTECTED_BENCH) {
         protected

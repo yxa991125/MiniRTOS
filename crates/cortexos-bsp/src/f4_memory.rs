@@ -40,6 +40,16 @@ pub const PROTECTED_DOMAINS: [Domain; 5] = {
     ]
 };
 
+/// Command, RX, TX, health.
+pub const REFERENCE_DOMAINS: [Domain; 4] = [
+    PROTECTED_DOMAINS[1],
+    PROTECTED_DOMAINS[3],
+    PROTECTED_DOMAINS[4],
+    PROTECTED_DOMAINS[2],
+];
+/// Driver, peer.
+pub const BENCH_DOMAINS: [Domain; 2] = [PROTECTED_DOMAINS[1], PROTECTED_DOMAINS[2]];
+
 const _: () = {
     assert!(PROTECTED_TOPOLOGY.extra_ro_device.is_none());
     assert!(

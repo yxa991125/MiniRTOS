@@ -1,33 +1,55 @@
-//! STM32F4 board selection, hardware drivers and kernel backend.
+//! STM32 board selection, hardware drivers and kernel backend.
 #![no_std]
 #![cfg(target_arch = "arm")]
 
+#[cfg(feature = "f303")]
+pub mod f303_discovery;
 #[cfg(feature = "f407")]
 pub mod f407vet6_c63a;
 #[cfg(feature = "f411")]
 pub mod f411_nucleo;
 
+#[cfg(feature = "f303")]
+pub use f303_discovery as current;
 #[cfg(feature = "f407")]
 pub use f407vet6_c63a as current;
 #[cfg(feature = "f411")]
 pub use f411_nucleo as current;
 
-#[cfg(not(any(feature = "f411", feature = "f407",)))]
+#[cfg(not(any(feature = "f411", feature = "f407", feature = "f303")))]
 compile_error!("no board feature enabled");
 
-#[cfg(all(feature = "f411", feature = "f407"))]
+#[cfg(any(
+    all(feature = "f411", feature = "f407"),
+    all(feature = "f303", any(feature = "f411", feature = "f407")),
+))]
 compile_error!("multiple board features enabled");
 
+#[cfg(all(feature = "f303", feature = "bench"))]
+compile_error!("F303 does not support the trusted benchmark");
+
 pub mod device;
+#[cfg(feature = "f303")]
+mod f303_memory;
+#[cfg(not(feature = "f303"))]
 mod f4_memory;
-pub use current::{BENCH_TIMER_REGION, PROTECTED_DOMAINS, PROTECTED_TOPOLOGY};
+#[cfg(not(feature = "f303"))]
+pub use current::PROTECTED_DOMAINS;
+pub use current::{BENCH_DOMAINS, BENCH_TIMER_REGION, PROTECTED_TOPOLOGY, REFERENCE_DOMAINS};
 #[cfg(feature = "mpu")]
 mod fault_uart;
+#[cfg(any(not(feature = "f303"), feature = "mpu-bench"))]
 pub mod hw_timer;
 pub mod platform;
 mod rx_errors;
 pub mod uart;
+#[cfg_attr(feature = "f303", path = "usart_v2.rs")]
+#[cfg_attr(not(feature = "f303"), path = "usart_v1.rs")]
+mod uart_regs;
 pub use platform::BoardPlatform;
+#[cfg(feature = "f303")]
+pub use stm32f3::stm32f303 as pac;
+#[cfg(not(feature = "f303"))]
 pub use stm32f4xx_hal::pac;
 
 #[cfg(any(feature = "bench", feature = "mpu-bench"))]
@@ -42,6 +64,7 @@ use stm32f4xx_hal::rcc::Rcc;
 compile_error!("build trusted and protected firmware separately");
 
 pub const MPU_BENCH: bool = cfg!(feature = "mpu-bench");
+pub const BENCH_TIM2_PERIOD_TICKS: u32 = if cfg!(feature = "f303") { 72_000 } else { 84_000 };
 pub const CPU_CYCLES_PER_TIM2_TICK: u32 = if cfg!(feature = "f407-168mhz") { 2 } else { 1 };
 
 pub struct BoardContext {

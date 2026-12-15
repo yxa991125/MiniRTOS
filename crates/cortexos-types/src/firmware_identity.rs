@@ -42,8 +42,9 @@ pub fn flags(role: u32) -> Option<u32> {
 }
 
 pub fn encode(board: u32, role: u32, variant: u32) -> Option<[u8; BYTES]> {
-    if !(1..=2).contains(&board)
+    if !(1..=3).contains(&board)
         || board == 2 && !matches!(role, TRUSTED_APP | BENCH | PROTECTED_REFERENCE | PROTECTED_BENCH)
+        || board == 3 && !matches!(role, TRUSTED_APP | PROTECTED_REFERENCE | PROTECTED_BENCH)
         || match role {
             REFERENCE_FAULT_PROBE => !(1..=69).contains(&variant),
             CONTEXT_PROBE => !(1..=10).contains(&variant),

@@ -5,6 +5,8 @@ mod app_protocol;
 mod app_state;
 #[path = "../../tests/fixtures/f411_memory.rs"]
 mod domain;
+#[path = "../../crates/cortexos-bsp/src/f303_memory.rs"]
+mod discovery;
 // Exercise private arena initialization without exporting it from the kernel.
 #[path = "../../crates/cortexos-core/src/task/image.rs"]
 mod image;
@@ -16,6 +18,28 @@ mod peer_state;
 use peer_state::PeerPrivate;
 use domain::{Domain, F411_DOMAINS, Region};
 use image::{BootImage, ImageError, ImageLayout, validate_batch};
+
+#[test]
+fn discovery_images_fit_main_sram_with_ccm_reserved_for_msp() {
+    use discovery::{BENCH_DOMAINS, BENCH_TIMER_REGION, PROTECTED_TOPOLOGY as map, REFERENCE_DOMAINS};
+    assert!(map.valid());
+    assert_eq!(map.kernel_ram, Region { start: 0x2000_0000, size: 24 * 1024 });
+    assert_eq!(map.user_ram, Region { start: 0x2000_6000, size: 16 * 1024 });
+    assert_eq!(map.msp, Region { start: 0x1000_0000, size: 8 * 1024 });
+    assert_eq!(map.extra_ro_device, None);
+    assert!(map.with_extra_ro_device(BENCH_TIMER_REGION).valid());
+    for domains in [&REFERENCE_DOMAINS[..], &BENCH_DOMAINS[..]] {
+        let size = map.user_ram.size / domains.len();
+        for (i, domain) in domains.iter().enumerate() {
+            assert_eq!(*domain, Domain::from_arena(map.user_ram.start + i * size, size, size / 2).unwrap());
+        }
+    }
+    let [cmd, rx, tx, health] = REFERENCE_DOMAINS;
+    ImageLayout::for_state::<CommandPrivate>(cmd).unwrap();
+    ImageLayout::for_state::<RxPrivate>(rx).unwrap();
+    ImageLayout::for_state::<TxPrivate>(tx).unwrap();
+    ImageLayout::for_state::<HealthPrivate>(health).unwrap();
+}
 
 const USER: Region = Region {
     start: 0x2001_0000,

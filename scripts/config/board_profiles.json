@@ -45,6 +45,28 @@
         "protected_reference": true,
         "protected_bench": true
       }
+    },
+    {
+      "name": "f303-discovery",
+      "aliases": [
+        "board-f303-discovery"
+      ],
+      "feature": "board-f303-discovery",
+      "cargo_feature": "f303",
+      "target": "thumbv7em-none-eabihf",
+      "chip": "STM32F303VCTx",
+      "baud": 115200,
+      "probe_protocol": "swd",
+      "smoke_read_timeout_ms": 3000,
+      "smoke_startup_window_ms": 2500,
+      "soak_read_slice_ms": 1800,
+      "soak_pause_ms": 100,
+      "soak_stat_every": 5,
+      "supports": {
+        "bench": false,
+        "protected_reference": true,
+        "protected_bench": true
+      }
     }
   ]
 }

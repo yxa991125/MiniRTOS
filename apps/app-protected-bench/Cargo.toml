@@ -6,6 +6,7 @@ edition = "2024"
 [features]
 trace-counters = ["app-protected-ref/trace-counters"]
 default = ["f411"]
+f303 = ["cortexos-bsp/f303", "app-protected-ref/f303"]
 f411 = ["cortexos-bsp/f411", "app-protected-ref/f411"]
 f407 = ["cortexos-bsp/f407", "app-protected-ref/f407"]
 f407-168mhz = ["f407", "cortexos-bsp/f407-168mhz"]

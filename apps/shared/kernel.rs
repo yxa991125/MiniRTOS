@@ -16,7 +16,7 @@ pub use crate::task::domain::{CreateError, Domain, Region, TaskPrivilege, TaskSp
 #[cfg(feature = "mpu")]
 pub use crate::task::image::{BootImage, ImageError, StaticTask};
 #[cfg(feature = "mpu")]
-pub use crate::bsp::current::PROTECTED_DOMAINS;
+pub use crate::bsp::current::{BENCH_DOMAINS, REFERENCE_DOMAINS};
 #[cfg(feature = "mpu")]
 pub use crate::task::{
     protection::{

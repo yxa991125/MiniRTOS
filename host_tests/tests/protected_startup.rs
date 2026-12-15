@@ -186,6 +186,9 @@ fn linker_mismatch_stops_before_core_configuration() { rejects("linker", "banner
 fn bench_maps_only_the_timer_and_keeps_the_f411_partition_contract() {
     reset(None);
     assert_eq!(board_memory::PROTECTED_DOMAINS, memory::F411_DOMAINS);
+    let d = memory::F411_DOMAINS;
+    assert_eq!(board_memory::REFERENCE_DOMAINS, [d[1], d[3], d[4], d[2]]);
+    assert_eq!(board_memory::BENCH_DOMAINS, [d[1], d[2]]);
     let (_, map) = protected_startup::initialize_with(|board, _| {
         board.memory_topology().with_extra_ro_device(board_memory::BENCH_TIMER_REGION)
     });

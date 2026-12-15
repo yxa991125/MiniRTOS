@@ -1,15 +1,14 @@
-//! Lightweight STM32F4 protected-MPU microbenchmark (Phase 1 Step 1.3: C0 + M1..M5).
-//! Uses free-running TIM2 at 84 MHz (1:1 or 1:2 CPU cycles), mapped Priv-RW / Unpriv-RO.
+//! Lightweight STM32 protected-MPU microbenchmark (Phase 1 Step 1.3: C0 + M1..M5).
+//! Uses free-running TIM2 (1:1 or 1:2 CPU cycles), mapped Priv-RW / Unpriv-RO.
 
 use core::fmt::Write;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use cortex_m::peripheral::DWT;
-use cortexos_bsp::pac;
 
 use app_protected_ref::{
     kernel::{
-        self, BootError, BootImage, ChannelSpec, Handle, ImageError, PROTECTED_DOMAINS, RpcSpec,
+        self, BENCH_DOMAINS, BootError, BootImage, ChannelSpec, Handle, ImageError, RpcSpec,
         ServiceObjectKind as Kind, ServiceOperation as Op, ServicePolicyBuilder,
         ServicePolicyError, StaticTask, TaskPrivilege, UartPort, UartSpec, Wait,
     },
@@ -19,12 +18,14 @@ use app_protected_ref::{
 const SAMPLES: usize = 500;
 const WARMUP: usize = 16;
 const TIM2_BASE: usize = cortexos_bsp::BENCH_TIMER_REGION.start;
+const TIM2_DIER_ADDR: usize = TIM2_BASE + 0x0C;
+const TIM2_SR_ADDR: usize = TIM2_BASE + 0x10;
 const TIM2_CNT_ADDR: usize = TIM2_BASE + 0x24;
 const TIM2_CCR1_ADDR: usize = TIM2_BASE + 0x34;
 const TIM2_CCR2_ADDR: usize = TIM2_BASE + 0x38;
 const TIM2_CCR3_ADDR: usize = TIM2_BASE + 0x3C;
 const TIM2_CCR4_ADDR: usize = TIM2_BASE + 0x40;
-const TIM2_PERIOD_TICKS: u32 = 84_000; // 1.0 ms @ 84 MHz
+const TIM2_PERIOD_TICKS: u32 = cortexos_bsp::BENCH_TIM2_PERIOD_TICKS;
 const M4_TARGET_SEQS: u32 = (WARMUP + SAMPLES) as u32;
 
 const CLOCK: Handle = Handle::from_raw(0xC001_0700);
@@ -48,7 +49,8 @@ const CHANNELS: [ChannelSpec; 4] = [
 const UARTS: [UartSpec; 1] = [UartSpec { slot: 1, port: UartPort::App }];
 
 static TIM2_M4_SEQ: AtomicU32 = AtomicU32::new(0);
-static CPU_HZ: AtomicU32 = AtomicU32::new(84_000_000);
+static CPU_HZ: AtomicU32 =
+    AtomicU32::new(TIM2_PERIOD_TICKS * 1_000 * cortexos_bsp::CPU_CYCLES_PER_TIM2_TICK);
 
 // Keep the wire unit "cy" in CPU cycles. Unprivileged tasks cannot read
 // the clock globals; both clock plans have an exact compile-time ratio.
@@ -121,7 +123,7 @@ fn percentiles(buf: &mut [u32]) -> (u32, u32, u32, u32, u32) {
     (buf[0], avg, p50, p95, buf[n - 1])
 }
 
-static TIM2_HZ: AtomicU32 = AtomicU32::new(84_000_000);
+static TIM2_HZ: AtomicU32 = AtomicU32::new(TIM2_PERIOD_TICKS * 1_000);
 
 pub(crate) fn set_clocks(cpu_hz: u32, tim2_hz: u32) {
     assert_eq!(tim2_hz, TIM2_PERIOD_TICKS * 1_000);
@@ -132,27 +134,26 @@ pub(crate) fn set_clocks(cpu_hz: u32, tim2_hz: u32) {
 
 pub(crate) fn on_tim2_irq() {
     let t_isr_entry = tim2_cnt();
-    let tim2 = unsafe { &*pac::TIM2::ptr() };
-    let sr = tim2.sr().read().bits();
+    let sr = tim2_read(TIM2_SR_ADDR);
     if sr & (1 << 1) == 0 {
         return;
     }
-    unsafe { tim2.sr().write(|w| w.bits(!(1 << 1))); }
-    let t_fire = tim2.ccr1().read().bits();
+    unsafe { (TIM2_SR_ADDR as *mut u32).write_volatile(!(1 << 1)); }
+    let t_fire = tim2_read(TIM2_CCR1_ADDR);
     let woken = cortexos_services::protection::bench_signal_give_from_irq(SIG_IRQ_SLOT);
     let t_isr_exit = tim2_cnt();
     let next_fire = t_fire.wrapping_add(TIM2_PERIOD_TICKS);
     if woken {
         let seq = TIM2_M4_SEQ.fetch_add(1, Ordering::Relaxed) + 1;
         unsafe {
-            tim2.ccr2().write(|w| w.bits(t_isr_entry));
-            tim2.ccr3().write(|w| w.bits(t_isr_exit));
-            tim2.ccr4().write(|w| w.bits(seq));
-            tim2.ccr1().write(|w| w.bits(next_fire));
+            (TIM2_CCR2_ADDR as *mut u32).write_volatile(t_isr_entry);
+            (TIM2_CCR3_ADDR as *mut u32).write_volatile(t_isr_exit);
+            (TIM2_CCR4_ADDR as *mut u32).write_volatile(seq);
+            (TIM2_CCR1_ADDR as *mut u32).write_volatile(next_fire);
         }
     } else if TIM2_M4_SEQ.load(Ordering::Relaxed) >= M4_TARGET_SEQS {
         unsafe {
-            tim2.dier().write(|w| w.bits(0));
+            (TIM2_DIER_ADDR as *mut u32).write_volatile(0);
         }
     } else {
         let now = tim2_cnt();
@@ -162,7 +163,7 @@ pub(crate) fn on_tim2_irq() {
             now.wrapping_add(TIM2_PERIOD_TICKS)
         };
         unsafe {
-            tim2.ccr1().write(|w| w.bits(target));
+            (TIM2_CCR1_ADDR as *mut u32).write_volatile(target);
         }
     }
 }
@@ -221,7 +222,7 @@ fn run_privileged_pre_bench() {
     ));
 
     // M1a / M1b: standalone MPU activate cost (production 3-region vs bench 4-region)
-    let dom = TaskPrivilege::Protected(PROTECTED_DOMAINS[1]);
+    let dom = TaskPrivilege::Protected(BENCH_DOMAINS[0]);
     let mut m1a = StreamStats::new();
     let mut m1b = StreamStats::new();
     for i in 0..(WARMUP + SAMPLES) {
@@ -271,6 +272,12 @@ pub(crate) struct PeerPrivate {
     rpc_rep: [u8; 64],
 }
 
+const _: () = {
+    use cortexos_core::task::image::ImageLayout;
+    assert!(ImageLayout::for_state::<DriverPrivate>(BENCH_DOMAINS[0]).is_ok());
+    assert!(ImageLayout::for_state::<PeerPrivate>(BENCH_DOMAINS[1]).is_ok());
+};
+
 impl StaticTask for DriverPrivate {
     const ENTRY: fn(&'static mut Self) -> ! = driver_task;
 }
@@ -282,8 +289,8 @@ pub(crate) fn register() -> Result<(), Error> {
     run_privileged_pre_bench();
     let images = unsafe {
         [
-            BootImage::zeroed_static::<DriverPrivate>(PROTECTED_DOMAINS[1], 2).map_err(Error::Image)?,
-            BootImage::zeroed_static::<PeerPrivate>(PROTECTED_DOMAINS[2], 1).map_err(Error::Image)?,
+            BootImage::zeroed_static::<DriverPrivate>(BENCH_DOMAINS[0], 2).map_err(Error::Image)?,
+            BootImage::zeroed_static::<PeerPrivate>(BENCH_DOMAINS[1], 1).map_err(Error::Image)?,
         ]
     };
     let planned = kernel::plan_protected_images(&images).map_err(Error::Image)?;
@@ -354,12 +361,11 @@ pub(crate) fn register() -> Result<(), Error> {
     }
 
     // Arm TIM2 CC1 compare interrupt 5 ms ahead so M4 runs first, then auto-disables.
-    let tim2 = unsafe { &*pac::TIM2::ptr() };
     let first_fire = tim2_cnt().wrapping_add(TIM2_PERIOD_TICKS * 5);
     unsafe {
-        tim2.ccr1().write(|w| w.bits(first_fire));
-        tim2.sr().write(|w| w.bits(!(1 << 1)));
-        tim2.dier().write(|w| w.bits(1 << 1));
+        (TIM2_CCR1_ADDR as *mut u32).write_volatile(first_fire);
+        (TIM2_SR_ADDR as *mut u32).write_volatile(!(1 << 1));
+        (TIM2_DIER_ADDR as *mut u32).write_volatile(1 << 1);
     }
     Ok(())
 }

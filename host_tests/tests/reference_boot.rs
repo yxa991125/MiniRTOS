@@ -6,6 +6,8 @@ mod app_protocol;
 mod app_state;
 #[path = "../../tests/fixtures/f411_memory.rs"]
 mod domain;
+#[path = "../../crates/cortexos-bsp/src/f4_memory.rs"]
+mod board_memory;
 use cortexos_types::health;
 use cortexos_core::task::image;
 use cortexos_types::message;
@@ -52,7 +54,8 @@ impl image::StaticTask for app_state::HealthPrivate {
 
 mod kernel {
     pub const MAX_TASKS: usize = 8;
-    pub use crate::domain::{Domain, F411_DOMAINS as PROTECTED_DOMAINS};
+    pub use crate::board_memory::REFERENCE_DOMAINS;
+    pub use crate::domain::Domain;
     pub use crate::health::HealthSpec;
     pub use crate::image::{BootImage, ImageError};
     pub use crate::message::ChannelSpec;

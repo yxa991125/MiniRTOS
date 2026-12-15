@@ -91,20 +91,22 @@ try {
         15='context-probe';16='startup-probe';17='uart-deadline-probe';19='protected-bench'}
         $flags=@{1=1;2=1;11=3;14=7;15=7;16=7;17=7;19=7}
         $validCount=0
-        foreach($board in 1..2){foreach($role in $modes.Keys){
+        $boardNames=@('','f411-nucleo','f407vet6-c63a','f303-discovery')
+        foreach($board in 1..3){foreach($role in $modes.Keys){
             if($board -eq 2 -and $role -notin @(1,2,11,19)){continue}
+            if($board -eq 3 -and $role -notin @(1,11,19)){continue}
             foreach($variant in $(if($role -eq 14){1..69}elseif($role -in @(15,16)){1..10}elseif($role -eq 17){1..12}else{@(0)})){
                 $b=Template; Put32 $b 396 $board; Put32 $b 400 $role; Put32 $b 404 $variant; Put32 $b 408 $flags[$role]
                 Put32 $b 216 0x200002
                 $path=Join-Path $run "valid-$board-$role-$variant.elf"; [IO.File]::WriteAllBytes($path,$b)
                 $id=Read-FirmwareIdentity -Image $path
                 Require ($id.mode -eq $modes[$role] -and !$id.authenticated) 'Incorrect decoded mode'
-                Assert-FirmwareIdentity $id -Board $id.board -Mode $modes[$role]
+                Assert-FirmwareIdentity $id -Board $boardNames[$board] -Mode $modes[$role]
                 if($id.runnable){Assert-FirmwareIdentity $id -Board $id.board -ForFlash}
                 $validCount++
             }
         }}
-        Require ($validCount -eq 109) 'Supported combination count changed'
+        Require ($validCount -eq 112) 'Supported combination count changed'
     }
     Check 'legacy-is-missing-not-an-authenticated-identity' {
         $b=Template; Put32 $b 208 0
@@ -136,7 +138,22 @@ try {
     foreach($retired in @(3,4,5,6,7,8,9,10,12,13,18)){
         Reject "retired-role-$retired" {param($b) Put32 $b 400 $retired}
     }
-    Reject 'retired-board' {param($b) Put32 $b 396 3}
+    Reject 'retired-board' {param($b) Put32 $b 396 4}
+    Reject 'zero-board' {param($b) Put32 $b 396 0}
+    Reject 'discovery-trusted-bench' {param($b) Put32 $b 396 3; Put32 $b 400 2}
+    foreach($probe in 14..17){
+        Reject "discovery-probe-$probe" {param($b) Put32 $b 396 3; Put32 $b 400 $probe; Put32 $b 404 1; Put32 $b 408 7}
+    }
+    Check 'discovery-flash-last-descriptor' {
+        $b=Template; Put32 $b 396 3
+        foreach($field in @(60,64,220)){Put32 $b $field 0x0803FFE0}
+        $path=Join-Path $run 'discovery-last.elf'; [IO.File]::WriteAllBytes($path,$b)
+        Assert-FirmwareIdentity (Read-FirmwareIdentity $path) -Board f303-discovery -Mode app
+    }
+    Reject 'discovery-crosses-flash-end' {
+        param($b) Put32 $b 396 3
+        foreach($field in @(60,64,220)){Put32 $b $field 0x0803FFE4}
+    }
     Reject 'unknown-role' {param($b) Put32 $b 400 20; Put32 $b 408 7}
     Reject 'uart-deadline-zero-variant' {param($b) Put32 $b 400 17; Put32 $b 408 7}
     Reject 'uart-deadline-overflow-variant' {param($b) Put32 $b 400 17; Put32 $b 404 13; Put32 $b 408 7}
@@ -229,7 +246,7 @@ try {
             Assert-FirmwareIdentity $id -Board f411-nucleo -Mode reference-fault-probe -AppActor command -FaultCase $fault -WatchdogPolicy $policy
         }
     }
-    Reject 'reference-wrong-board' {param($b) Put32 $b 396 3; Put32 $b 400 11; Put32 $b 408 3}
+    Reject 'reference-wrong-board' {param($b) Put32 $b 396 4; Put32 $b 400 11; Put32 $b 408 3}
     Reject 'reference-wrong-flags' {param($b) Put32 $b 400 11; Put32 $b 408 7}
     Reject 'reference-nonzero-variant' {param($b) Put32 $b 400 11; Put32 $b 404 1; Put32 $b 408 3}
     Check 'reference-is-distinct-from-cnc-and-dedicated-fixtures' {
@@ -308,6 +325,7 @@ try {
                 $referenceBoard = switch ($id.board) {
                     'f411-nucleo' { 'f411-nucleo' }
                     'f407vet6-c63a' { 'f407vet6-c63a' }
+                    'f303-discovery' { 'f303-discovery' }
                     default { throw 'Unknown protected reference board' }
                 }
                 Assert-FirmwareIdentity $id -Board $referenceBoard -Mode protected-reference

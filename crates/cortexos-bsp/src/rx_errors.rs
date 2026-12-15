@@ -1,4 +1,4 @@
-//! Error-only receipts for an already sampled F411 USART status word.
+//! Error-only receipts for an already sampled USART v1 SR or v2 ISR word.
 #![forbid(unsafe_code)]
 
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -43,7 +43,7 @@ impl RxErrorCounters {
         }
     }
 
-    /// Called after the existing DR read; never reads SR/DR or resets receipts.
+    /// Never reads peripheral registers or resets receipts.
     pub fn observe(&self, status: u32) {
         if status & ERROR_MASK == 0 {
             return;

@@ -39,7 +39,7 @@ struct AlignedStack<const N: usize>([u32; N]);
 const STACK_UART_RX_WORDS: usize = 512;
 const STACK_APP_CMD_WORDS: usize = 768;
 const STACK_UART_TX_WORDS: usize = 384;
-#[cfg(feature = "f411")]
+#[cfg(any(feature = "f411", feature = "f303"))]
 const STACK_HEALTH_WORDS: usize = 384;
 #[cfg(feature = "f407")]
 const STACK_HEALTH_WORDS: usize = 768;

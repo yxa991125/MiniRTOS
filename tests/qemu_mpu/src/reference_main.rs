@@ -80,7 +80,9 @@ mod platform {
 mod bsp {
     pub mod current {
         pub use crate::reference_fixture::BoardContext;
-        pub use crate::test_memory::F411_DOMAINS as PROTECTED_DOMAINS;
+        use crate::test_memory::{Domain, F411_DOMAINS as D};
+        pub const REFERENCE_DOMAINS: [Domain; 4] = [D[1], D[3], D[4], D[2]];
+        pub const BENCH_DOMAINS: [Domain; 2] = [D[1], D[2]];
     }
 }
 mod uart_fixture {

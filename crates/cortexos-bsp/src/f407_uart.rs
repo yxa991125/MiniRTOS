@@ -25,7 +25,7 @@ fn configure_port() {
 fn recover_port() {
     free(|_| unsafe {
         let _ = sr(UART_BASE).read_volatile();
-        let _ = dr(UART_BASE).read_volatile();
+        rdr(UART_BASE).read_volatile();
         configure_port();
         let bits = cr1(UART_BASE).read_volatile();
         cr1(UART_BASE).write_volatile(bits | CR1_RXNEIE);
@@ -42,7 +42,7 @@ fn try_write_byte(base: usize, byte: u8) -> bool {
             }
             guard = guard.saturating_sub(1);
         }
-        dr(base).write_volatile(byte as u32);
+        tdr(base).write_volatile(byte as u32);
     }
     true
 }

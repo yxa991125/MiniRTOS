@@ -41,8 +41,12 @@ fn board_and_probe_variant_combinations_are_explicit() {
     for board in 0..=6 {
         for role in 0..=20 {
             for variant in 0..=70 {
-                let supported = (1..=2).contains(&board)
-                    && (matches!(role, 1 | 2 | 11 | 19) || board == 1)
+                let supported = match board {
+                        1 => true,
+                        2 => matches!(role, 1 | 2 | 11 | 19),
+                        3 => matches!(role, 1 | 11 | 19),
+                        _ => false,
+                    }
                     && match role {
                         1 | 2 | 11 | 19 => variant == 0,
                         14 => (1..=69).contains(&variant),
@@ -54,6 +58,19 @@ fn board_and_probe_variant_combinations_are_explicit() {
                     "board={board} role={role} variant={variant}");
             }
         }
+    }
+}
+
+#[test]
+fn discovery_encodes_board_three_without_trusted_bench_or_probes() {
+    for (role, flags) in [(id::TRUSTED_APP, 1), (id::PROTECTED_REFERENCE, 3), (id::PROTECTED_BENCH, 7)] {
+        let bytes = id::encode(3, role, 0).unwrap();
+        let words: Vec<_> = bytes.chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect();
+        assert_eq!(words, [0x43584944, 1, 32, 3, role, 0, flags, 0]);
+    }
+    assert!(id::encode(3, id::BENCH, 0).is_none());
+    for role in 14..=17 {
+        assert!(id::encode(3, role, 1).is_none());
     }
 }
 

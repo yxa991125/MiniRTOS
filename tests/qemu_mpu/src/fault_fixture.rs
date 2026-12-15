@@ -6,6 +6,8 @@ use cortex_m_semihosting::hprintln;
 mod cases;
 #[path = "../../../crates/cortexos-bsp/src/fault_uart.rs"]
 mod fault_uart;
+#[path = "../../../crates/cortexos-bsp/src/usart_v1.rs"]
+mod uart_regs;
 use cases::Case;
 #[path = "pendsv_boundary_fixture.rs"]
 mod boundary;

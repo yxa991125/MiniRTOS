@@ -6,6 +6,7 @@ edition = "2024"
 [features]
 trace-counters = ["cortexos-services/trace-counters"]
 default = []
+f303 = ["dep:stm32f3"]
 f411 = ["stm32f4xx-hal/stm32f411"]
 f407 = ["stm32f4xx-hal/stm32f407"]
 f407-168mhz = ["f407"]
@@ -23,5 +24,6 @@ cortexos-services.workspace = true
 cortex-m.workspace = true
 cortex-m-rt.workspace = true
 stm32f4xx-hal = { version = "0.23.0", optional = true }
+stm32f3 = { version = "0.15.1", features = ["stm32f303", "rt"], optional = true }
 fugit = "0.3"
 embedded-hal = "1.0.0"

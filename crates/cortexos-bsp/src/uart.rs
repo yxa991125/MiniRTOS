@@ -1,7 +1,8 @@
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use cortexos_arch_cm::critical::free;
-use stm32f4xx_hal::pac::interrupt;
+use crate::pac::{Interrupt, interrupt};
+use crate::uart_regs;
 
 use cortexos_core::ipc::ringbuf::{SyncRingBuf, SyncRxStream};
 use cortexos_core::sync::event::{Event, EventError};
@@ -15,9 +16,6 @@ mod uart4;
 pub use uart4::boot_write_bytes;
 #[cfg(feature = "f407")]
 pub(crate) use uart4::configure;
-const USART_SR_OFFSET: usize = 0x00;
-const USART_DR_OFFSET: usize = 0x04;
-const USART_CR1_OFFSET: usize = 0x0C;
 
 const SR_RXNE: u32 = super::rx_errors::RXNE;
 const SR_TXE: u32 = 1 << 7;
@@ -27,7 +25,7 @@ const CR1_RXNEIE: u32 = 1 << 5;
 const CR1_TXEIE: u32 = 1 << 7;
 
 pub const RX_BUF_SIZE: usize = 256;
-#[cfg(feature = "f411")]
+#[cfg(not(feature = "f407"))]
 pub const TX_BUF_SIZE: usize = 1024;
 #[cfg(feature = "f407")]
 pub const TX_BUF_SIZE: usize = 4096;
@@ -83,17 +81,22 @@ fn port_base(port: Port) -> usize {
 
 #[inline]
 fn sr(base: usize) -> *const u32 {
-    (base + USART_SR_OFFSET) as *const u32
+    (base + uart_regs::STATUS) as *const u32
 }
 
 #[inline]
-fn dr(base: usize) -> *mut u32 {
-    (base + USART_DR_OFFSET) as *mut u32
+fn rdr(base: usize) -> *const u32 {
+    (base + uart_regs::RX) as *const u32
+}
+
+#[inline]
+fn tdr(base: usize) -> *mut u32 {
+    (base + uart_regs::TX) as *mut u32
 }
 
 #[inline]
 fn cr1(base: usize) -> *mut u32 {
-    (base + USART_CR1_OFFSET) as *mut u32
+    (base + uart_regs::CR1) as *mut u32
 }
 
 fn ready_flag(port: Port) -> &'static AtomicBool {
@@ -157,6 +160,12 @@ fn rx_error_counter(port: Port) -> &'static AtomicU32 {
 }
 
 fn record_rx_error(port: Port, status: u32) {
+    // USART v2 clears only the sampled PE/FE/NF/ORE flags by writing ones.
+    #[cfg(feature = "f303")]
+    unsafe {
+        ((port_base(port) + uart_regs::ICR) as *mut u32)
+            .write_volatile(status & super::rx_errors::ERROR_MASK);
+    }
     rx_error_counter(port).fetch_add(1, Ordering::Relaxed);
     match port {
         Port::App => APP_RX_ERROR_DETAIL.observe(status),
@@ -167,7 +176,7 @@ pub fn init_app_uart() {
     init_port(Port::App, UART_IRQ);
 }
 
-fn init_port(port: Port, irq: stm32f4xx_hal::pac::Interrupt) {
+fn init_port(port: Port, irq: Interrupt) {
     free(|_| {
         rx_ring(port).clear();
         tx_ring(port).clear();
@@ -187,7 +196,7 @@ fn init_port(port: Port, irq: stm32f4xx_hal::pac::Interrupt) {
         cr1(base).write_volatile(bits | CR1_RXNEIE);
         cortex_m::peripheral::NVIC::unmask(irq);
         #[cfg(feature = "mpu-reference")]
-        cortex_m::peripheral::NVIC::unmask(stm32f4xx_hal::pac::Interrupt::EXTI0);
+        cortex_m::peripheral::NVIC::unmask(Interrupt::EXTI0);
     }
 
     ready_flag(port).store(true, Ordering::Release);
@@ -272,7 +281,7 @@ pub fn drain_tx(role: UartRole) -> usize {
     }
     let mut buf = [0u8; 32];
     let mut total = 0usize;
-    #[cfg(feature = "f411")]
+    #[cfg(not(feature = "f407"))]
     let base = port_base(port);
 
     loop {
@@ -289,11 +298,11 @@ pub fn drain_tx(role: UartRole) -> usize {
 
         #[cfg(feature = "f407")]
         uart4::write_bytes(&buf[..count]);
-        #[cfg(feature = "f411")]
+        #[cfg(not(feature = "f407"))]
         for &byte in &buf[..count] {
             unsafe {
                 while sr(base).read_volatile() & SR_TXE == 0 {}
-                dr(base).write_volatile(byte as u32);
+                tdr(base).write_volatile(byte as u32);
             }
         }
         total += count;
@@ -317,9 +326,9 @@ pub fn stats(role: UartRole) -> UartStats {
         rx_overflows: rx_overflow_counter(port).load(Ordering::Relaxed),
         tx_overflows: tx_overflow_counter(port).load(Ordering::Relaxed),
         rx_errors: rx_error_counter(port).load(Ordering::Relaxed),
-        #[cfg(feature = "f411")]
+        #[cfg(not(feature = "f407"))]
         tx_errors: 0,
-        #[cfg(feature = "f411")]
+        #[cfg(not(feature = "f407"))]
         tx_recovers: 0,
         #[cfg(feature = "f407")]
         tx_errors: uart4::APP_TX_ERRORS.load(Ordering::Relaxed),
@@ -366,12 +375,12 @@ pub fn app_stats() -> UartStats {
     stats(UartRole::AppUart)
 }
 
-#[cfg(feature = "f411")]
+#[cfg(not(feature = "f407"))]
 pub fn boot_write_bytes(bytes: &[u8]) {
     unsafe {
         for &byte in bytes {
             while sr(UART_BASE).read_volatile() & SR_TXE == 0 {}
-            dr(UART_BASE).write_volatile(byte as u32);
+            tdr(UART_BASE).write_volatile(byte as u32);
         }
 
         while sr(UART_BASE).read_volatile() & SR_TC == 0 {}
@@ -432,7 +441,7 @@ pub fn protected_drain(role: UartRole, budget: usize) -> usize {
                 if sr(self.0).read_volatile() & SR_TXE == 0 {
                     return false;
                 }
-                dr(self.0).write_volatile(byte as u32);
+                tdr(self.0).write_volatile(byte as u32);
             }
             true
         }
@@ -468,7 +477,11 @@ fn handle_uart_irq(port: Port) {
         let has_error = status & super::rx_errors::ERROR_MASK != 0;
         if status & SR_RXNE == 0 {
             if has_error {
-                let _ = unsafe { dr(base).read_volatile() };
+                // Only USART v1 requires SR then DR, even without RXNE.
+                #[cfg(not(feature = "f303"))]
+                unsafe {
+                    rdr(base).read_volatile();
+                }
                 record_rx_error(port, status);
                 rx_ring(port).mark_gap_from_isr();
                 continue;
@@ -476,7 +489,7 @@ fn handle_uart_irq(port: Port) {
             break;
         }
 
-        let byte = unsafe { dr(base).read_volatile() as u8 };
+        let byte = unsafe { rdr(base).read_volatile() as u8 };
         if has_error {
             record_rx_error(port, status);
         }
@@ -501,7 +514,7 @@ fn handle_uart_irq(port: Port) {
             let register = cr1(base);
             register.write_volatile(register.read_volatile() & !CR1_TXEIE);
         }
-        cortex_m::peripheral::NVIC::pend(stm32f4xx_hal::pac::Interrupt::EXTI0);
+        cortex_m::peripheral::NVIC::pend(Interrupt::EXTI0);
         return;
     }
     #[cfg(not(feature = "mpu-reference"))]
@@ -513,6 +526,12 @@ fn handle_uart_irq(port: Port) {
 #[cfg(feature = "f407")]
 #[interrupt]
 fn UART4() {
+    handle_uart_irq(Port::App);
+}
+
+#[cfg(feature = "f303")]
+#[interrupt]
+fn USART1_EXTI25() {
     handle_uart_irq(Port::App);
 }
 

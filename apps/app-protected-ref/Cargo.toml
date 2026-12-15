@@ -6,6 +6,7 @@ edition = "2024"
 [features]
 trace-counters = ["cortexos-bsp/trace-counters"]
 default = ["f411"]
+f303 = ["cortexos-bsp/f303", "mpu"]
 f411 = ["cortexos-bsp/f411", "mpu"]
 f407 = ["cortexos-bsp/f407", "mpu"]
 f407-168mhz = ["f407", "cortexos-bsp/f407-168mhz"]

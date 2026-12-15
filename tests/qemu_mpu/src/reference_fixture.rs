@@ -174,7 +174,7 @@ pub fn run() -> ! {
             ];
         }
     });
-    for domain in kernel::PROTECTED_DOMAINS {
+    for domain in crate::test_memory::F411_DOMAINS {
         for word in 0..domain.arena.size / 4 {
             unsafe {
                 (domain.arena.start as *mut u32)
@@ -609,8 +609,9 @@ fn receipt(now: u32) {
             t.stack_free_low_water_words
         );
     }
-    for word in 0..kernel::PROTECTED_DOMAINS[0].arena.size / 4 {
-        assert_eq!(read(kernel::PROTECTED_DOMAINS[0].arena.start + word * 4), PAINT);
+    let reserved = crate::test_memory::F411_DOMAINS[0].arena;
+    for word in 0..reserved.size / 4 {
+        assert_eq!(read(reserved.start + word * 4), PAINT);
     }
     for r in [0, 3] {
         let submit = CALLS[r][9].load(Ordering::Relaxed);

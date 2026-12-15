@@ -5,6 +5,7 @@ edition = "2024"
 
 [features]
 default = ["f411"]
+f303 = ["cortexos-bsp/f303"]
 f411 = ["cortexos-bsp/f411"]
 f407 = ["cortexos-bsp/f407"]
 f407-168mhz = ["f407", "cortexos-bsp/f407-168mhz"]

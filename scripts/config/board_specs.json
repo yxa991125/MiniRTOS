@@ -131,6 +131,66 @@
         "default_app": true,
         "bench": true
       }
+    },
+    {
+      "name": "f303-discovery",
+      "status": "supported",
+      "feature": "board-f303-discovery",
+      "bsp_module": "f303_discovery",
+      "chip": {
+        "name": "STM32F303VCTx",
+        "family": "stm32f3",
+        "target": "thumbv7em-none-eabihf"
+      },
+      "memory": {
+        "flash": {
+          "origin": "0x08000000",
+          "length": "256K"
+        },
+        "ram": {
+          "origin": "0x20000000",
+          "length": "40K"
+        },
+        "ccm": {
+          "origin": "0x10000000",
+          "length": "8K"
+        },
+        "bootloader_offset": "0K"
+      },
+      "runner": {
+        "probe_protocol": "swd"
+      },
+      "uart": {
+        "app": {
+          "supported": true,
+          "role": "AppUart",
+          "instance": "USART1",
+          "tx": "PC4",
+          "rx": "PC5",
+          "baud": 115200
+        }
+      },
+      "controls": {
+        "leds": [
+          {
+            "name": "led0",
+            "pin": "PE8",
+            "active": "high"
+          }
+        ],
+        "pwm": [
+          {
+            "name": "pwm0",
+            "timer": "TIM1",
+            "channel": 1,
+            "pin": "PA8"
+          }
+        ]
+      },
+      "capabilities": {
+        "default_app": true,
+        "bench": false
+      }
     }
   ]
 }

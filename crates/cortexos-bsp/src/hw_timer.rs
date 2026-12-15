@@ -1,10 +1,13 @@
+use crate::pac::{self, interrupt};
+#[cfg(not(feature = "f303"))]
 use core::cell::RefCell;
 
+#[cfg(not(feature = "f303"))]
 use cortex_m::interrupt::Mutex;
+#[cfg(not(feature = "f303"))]
 use cortexos_arch_cm::critical::free;
-use stm32f4xx_hal::pac;
-use stm32f4xx_hal::pac::interrupt;
 
+#[cfg(not(feature = "f303"))]
 use crate::device::timer::{HalTimerHz, HardwareTimer, TimerMode};
 
 pub type HwTimerCallback = fn();
@@ -17,8 +20,10 @@ struct Tim2State {
 
 #[cfg(not(feature = "mpu-bench"))]
 static TIM2_STATE: Mutex<RefCell<Option<Tim2State>>> = Mutex::new(RefCell::new(None));
+#[cfg(not(feature = "f303"))]
 static TIM3_STATE: Mutex<RefCell<Option<Tim3State>>> = Mutex::new(RefCell::new(None));
 
+#[cfg(not(feature = "f303"))]
 struct Tim3State {
     timer: HalTimerHz<pac::TIM3>,
     callback: HwTimerCallback,
@@ -46,6 +51,7 @@ pub fn init_tim2(
     }
 }
 
+#[cfg(not(feature = "f303"))]
 pub fn init_tim3(
     tim3: pac::TIM3,
     rcc: &mut stm32f4xx_hal::rcc::Rcc,
@@ -83,6 +89,7 @@ fn TIM2() {
     });
 }
 
+#[cfg(not(feature = "f303"))]
 #[interrupt]
 fn TIM3() {
     free(|cs| {
@@ -128,6 +135,20 @@ pub(crate) fn free_running(
     dcb.enable_trace();
     dwt.enable_cycle_counter();
     let rcc = unsafe { &*pac::RCC::ptr() };
+    #[cfg(feature = "f303")]
+    {
+        rcc.apb1enr.modify(|_, w| w.tim2en().set_bit());
+        rcc.apb1enr.read();
+        rcc.apb1rstr.modify(|_, w| w.tim2rst().set_bit());
+        rcc.apb1rstr.modify(|_, w| w.tim2rst().clear_bit());
+        timer.psc.reset();
+        timer.arr.write(|w| w.bits(u32::MAX));
+        timer.egr.write(|w| w.ug().set_bit());
+        timer.sr.reset();
+        timer.cr1.write(|w| w.cen().set_bit());
+        unsafe { cortex_m::peripheral::NVIC::unmask(pac::Interrupt::TIM2) };
+    }
+    #[cfg(not(feature = "f303"))]
     unsafe {
         rcc.apb1enr().modify(|r, w| w.bits(r.bits() | 1));
         let _ = rcc.apb1enr().read();

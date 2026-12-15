@@ -33,6 +33,22 @@ fn svc_metadata_view_never_assumes_the_legacy_primask_policy() {
 mod f411_interrupt_policy;
 #[path = "../../crates/cortexos-bsp/src/f407_interrupt_policy.rs"]
 mod f407_interrupt_policy;
+#[path = "../../crates/cortexos-bsp/src/f303_interrupt_policy.rs"]
+mod f303_interrupt_policy;
+
+#[test]
+fn discovery_policy_requires_usart1_and_deferred_exti0_only() {
+    let policy = f303_interrupt_policy::POLICY;
+    assert_eq!(policy.implemented_bits, 4);
+    assert_eq!(policy.irqs, &[
+        IrqPriority { number: 37, priority: 0 },
+        IrqPriority { number: 6, priority: 0x20 },
+    ]);
+    assert_eq!(policy.validate(96, interrupt_state()), Ok(()));
+    for (bank, mask) in [(0, 1 << 6), (1, 1 << 5), (2, 0)] {
+        assert_eq!(policy.validate_bank(96, bank, mask, 0), Ok(()));
+    }
+}
 
 #[test]
 fn c63a_policy_requires_uart4_and_deferred_exti0_only() {

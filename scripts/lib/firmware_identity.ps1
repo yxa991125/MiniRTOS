@@ -57,14 +57,14 @@ function Read-FirmwareIdentity {
     if ($word[0] -ne 0x43584944 -or $word[1] -ne 1 -or $word[2] -ne 32 -or $word[7] -ne 0) {
         throw 'Unknown or malformed firmware identity schema'
     }
-    $boards=@('','f411-nucleo','f407vet6-c63a')
-    $limits=@(0,512KB,512KB)
+    $boards=@('','f411-nucleo','f407vet6-c63a','f303-discovery')
+    $limits=@(0,512KB,512KB,256KB)
     $modes=@{1='app';2='bench';11='protected-reference';14='reference-fault-probe';
         15='context-probe';16='startup-probe';17='uart-deadline-probe';19='protected-bench'}
     $expectedFlags=@{1=1;2=1;11=3;14=7;15=7;16=7;17=7;19=7}
     $variants=@{14=69;15=10;16=10;17=12}
     $board=$word[3]; $role=[long]$word[4]; $variant=$word[5]
-    if ($board -lt 1 -or $board -gt 2 -or $role -gt 19 -or !$modes.ContainsKey([int]$role)) {
+    if ($board -lt 1 -or $board -ge $boards.Count -or $role -gt 19 -or !$modes.ContainsKey([int]$role)) {
         throw 'Unknown firmware identity board or mode'
     }
     $role=[int]$role
@@ -72,6 +72,7 @@ function Read-FirmwareIdentity {
         $variant -lt 1 -or $variant -gt $variants[$role]
     } else { $variant -ne 0 }
     if ($word[6] -ne $expectedFlags[$role] -or ($board -eq 2 -and $role -notin @(1,2,11,19)) -or $badVariant -or
+        ($board -eq 3 -and $role -notin @(1,11,19)) -or
         $address -lt 0x08000000 -or $address+32 -gt 0x08000000L+$limits[$board]) {
         throw 'Inconsistent firmware identity configuration'
     }
