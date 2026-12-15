@@ -46,7 +46,7 @@ function New-AppSerialStartup {
 function Test-AppSerialBootBanner {
     param([AllowNull()][AllowEmptyString()][string]$Line,
         [ValidateSet('app','protected-reference')][string]$Mode='app')
-    if($Mode -eq 'protected-reference') { return [String]::Equals($Line,'boot ok (F411)',[StringComparison]::Ordinal) }
+    if($Mode -eq 'protected-reference') { return $Line -cmatch '^boot ok \((F411|F407|F303)\)$' }
     return $Line -like '*boot ok*'
 }
 

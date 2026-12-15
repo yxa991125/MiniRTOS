@@ -2,8 +2,8 @@
 
 - **签收日期**：2026-12-15
 - **开发分支**：`feat/phase3-pre-eng-purification`（基于 `main @ 04e36b5`）
-- **提交链**：`effbb7b` (P1) → `67e3166` (P2) → `2e1ec40` (P3) → `4bd1d35` (P4)
-- **目标定位**：严格区分**工程提纯**与**学术创新**——在不预设创新路线、不改变安全隔离与 `COPIES` 语义的前提下，彻底消除 L0–L6 单板硬编码与实现层噪音，在 STM32F411RE 实机上测出当前架构去噪后的真实物理底盘，并为后续全面理解与创新问题发现提供零开销可观测工具。
+- **提交链**：`effbb7b` (P1) → `67e3166` (P2) → `2e1ec40` (P3) → `4bd1d35` (P4) → `a982195` (F303DISCOVERY 跨家族真机验证)
+- **目标定位**：严格区分**工程提纯**与**学术创新**——在不预设创新路线、不改变安全隔离与 `COPIES` 语义的前提下，彻底消除 L0–L6 单板硬编码与实现层噪音，并在 **STM32F411RE (84 MHz / 128K SRAM)** 与 **STM32F303VCT6 (72 MHz / 40K SRAM + 8K 非连续 CCM MSP)** 双异构芯片家族实机上测出当前架构去噪后的真实物理底盘，为后续全面理解与创新问题发现提供零开销可观测工具。
 
 ---
 
@@ -81,4 +81,52 @@ bench:trace basepri=32683 primask=0 svc_in=9327 svc_out=9326 errors=0 switches=3
 ### 3.4 冒烟与板上恢复
 
 - 实机测试前后均对 F411RE 刷写 `app-protected-ref` 并通过 `run_app_smoke.ps1 -RequireBootBanner -ResetBeforeCapture` 全 5 命令冒烟（`wd=true live=5 hb=4 stale=0 stack_warn=0 rxov=0 txov=0 rxerr=0 line_drop=0`）。
-- 宿主机与仿真全绿：`cortexos-types` (16+17)、`host_tests` (476×2)、`scripts/bench` (9)、`stack_audit` (80)、`firmware_identity` (109 组合)、`validate_board_specs` (2 boards)、WSL QEMU 调度器 (`contract_gaps=0`) 与核心 MPU (`11/11`) 全通过。
+- 宿主机与仿真全绿：`cortexos-types` (16+17)、`host_tests` (479×2)、`scripts/bench` (9)、`stack_audit` (80)、`firmware_identity` (82 项含 Board 3 拒绝与实 ELF 核验)、`validate_board_specs` (3 boards, 0 warnings)、WSL QEMU 调度器 (`contract_gaps=0`) 与核心 MPU (`reference-app` 等) 全通过。
+
+---
+
+## 四、跨芯片家族异构实机验证（STM32F3DISCOVERY / STM32F303VCT6）
+
+为了直接检验 Phase 3-Pre 全栈去硬编码与低内存收敛的真实可移植性，在 `feat/phase3-pre-eng-purification` 分支上以 **L0–L4 内核与架构层零代码改动**（仅在 `firmware_identity.rs` 注册板型 ID `3`）接入了跨家族硬件 **`STM32F3DISCOVERY`（MB1035E / STM32F303VCT6 Rev Y）**：
+
+- **探针与串口**：`0483:374b:066DFF575285514867225020`（`COM24`，ST-Link V2-1 经 `SB13/SB15` 直连 `USART1 PC4/PC5`）
+- **实读芯片身份**：`Device ID = 0x422`、`CPUID = 0x410FC241`（Cortex-M4F r0p1）、`MPU_TYPE = 0x00000800`（8 域 PMSAv7 MPU）、`256 KiB Flash`、`40 KiB SRAM + 8 KiB CCM SRAM`、`72 MHz`（8 MHz ST-Link MCO HSE Bypass × 9，APB1 = 36 MHz，TIM2 = 72 MHz 1:1）
+- **首次实机验证非连续 CCM 特权栈**：`FLASH 256K @ 0x0800_0000`、`RAM 24K @ 0x2000_0000`、`USER 16K @ 0x2000_6000`（`app-protected-ref` 为 `4 × 4 KiB`、`app-protected-bench` 为 `2 × 8 KiB`）、**`MSP 8K @ 0x1000_0000`（独立零等待 CCM SRAM）**；同时以 `usart_v1.rs` / `usart_v2.rs` 解耦 F4（USART v1）与 F3（USART v2 `ISR/ICR/RDR/TDR`）。
+
+### 4.1 F303 Release ELF 静态体积（`arm-none-eabi-size`，单位 Bytes）
+
+| F303 镜像 | `.text` | `.rodata` | `.data` | `.bss` | Flash 总量 | 静态 RAM（上限 24,576 B） |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `app-protected-ref` | 92,172 | 4,348 | **4** | 21,052 | 96,960 (37.0%) | **21,056**（余 3,520 B） |
+| `app-protected-bench` (Trace OFF) | 79,352 | 3,048 | **8** | 21,020 | 82,844 (31.6%) | **21,028**（余 3,548 B） |
+| `app-protected-bench` (Trace ON) | 86,748 | 3,288 | **8** | 21,148 | 90,480 (34.5%) | **21,156**（余 3,420 B） |
+| `app-default` | 34,216 | 3,228 | **4** | 13,748 | 37,888 (14.5%) | **13,752** |
+
+- `app-protected-ref` 在 F303 实机上实测 4 个 `2 KiB`（`504 words`）非特权任务栈峰值：`Command = 50w`、`RX = 64w`、`TX = 48w`、`Health = 252w`（均留有 ≥ 50% 余量，零 `stack_warn`）。
+
+### 4.2 双异构芯片家族实机性能对照（F411RE 84 MHz ART I-Cache vs F303VCT6 72 MHz 无 ART + CCM MSP）
+
+- F303 证据：`runs/phase3-pre/f303-protected-bench/20261215_160727/run_01..03.log`（连续 3 轮 **SHA-256 100% 比特级一致** `759C5BCD...`，`bad_seq=0`，`clock_ratio dwt=180002 / tim2=180004`）。
+
+| 指标（单位：CPU cycles / 标称 μs） | F411RE (84 MHz, ART Cache) | **F303VCT6 (72 MHz, 无 ART + CCM MSP)** | 周期比值 (F303 / F411) |
+| :--- | ---: | ---: | ---: |
+| `c0_dwt_pair` / `c0_tim2_priv_pair` | `3 cy` / `8 cy` | **`1 cy` / `4 cy`** | `0.33× / 0.50×` |
+| `m1a_mpu_activate_3region` | `235 cy` (2.80 μs) | **`374 cy` (5.19 μs)** | `1.59×` |
+| `m1b_mpu_activate_4region` | `236 cy` (2.81 μs) | **`360 cy` (5.00 μs)** | `1.53×` |
+| `m4_tim2_irq_entry` | `52 cy` (0.62 μs) | **`50 cy` (0.69 μs)** | **`0.96×`（0-WS CCM MSP 压栈更短）** |
+| `m4_tim2_isr_unblock` | `582 cy` (6.93 μs) | **`734 cy` (10.19 μs)** | `1.26×` |
+| `m4_tim2_isr_exit_to_task` | `1,034 cy` (12.31 μs) | **`1,418 cy` (19.69 μs)** | `1.37×` |
+| `m4_tim2_irq_to_task_e2e` (`p50=max`) | `1,668 cy` (19.86 μs) | **`2,202 cy` (30.58 μs)** | `1.32×`（500 次零抖动） |
+| `m2_svc_clock_now` (`min / p50`) | `484 / 484 cy` (5.76 μs) | **`720 / 722 cy` (10.03 μs)** | `1.49×` |
+| 空载 1 kHz `SysTick` (`m2 max - min`) | `~352 cy` (0.42% CPU) | **`~528 cy` (0.73% CPU)** | `1.50×` |
+| `m1c_signal_give_to_peer_wake` (`p50`) | `2,168 cy` (25.81 μs) | **`2,852 cy` (39.61 μs)** | `1.32×` |
+| `m3_queue_send` (`0 / 64 / 192 / 512 B`) | `1,740 / 1,880 / 2,024 / 2,384 cy` | **`2,108 / 2,328 / 2,568 / 3,168 cy`** | 边际拷贝斜率 `2.07` vs `1.26 cy/B` |
+| `m5_rpc_rtt_64b` (`min / p50`) | `9,428 / 9,984 cy` (112.2 / 118.9 μs) | **`12,102 / 12,704 cy` (168.1 / 176.4 μs)** | `1.27×` |
+
+- **跨家族 `trace-counters` 绝对守恒验证**（`runs/phase3-pre/f303-protected-bench-trace/20261215_160824/run_01.log`）：
+  ```text
+  bench:trace basepri=32900 primask=0 svc_in=9327 svc_out=9326 errors=0 switches=3134 begin=1549 granted=1549 timeout=0 cancelled=0 failed=0
+  ```
+  与 F411RE 逐项核对：`svc_in (9327)`、`svc_out (9326)`、`errors (0)`、`primask (0)`、`switches (3134)`、`begin/granted (1549/1549)` **100% 完全一致**。
+- **跨家族微架构实证洞见**：F411RE 具备 64 行 ART Accelerator 指令/分支缓存（2 WS Flash 有效接近 0 WS），而 F303VCT6 仅有 64-bit 预取缓冲而无分支缓存（`clock_ratio` 10,000 次循环分支在 F303 耗时 `180,002 cy`，恰好是 F411 `90,015 cy` 的 `2.0×`）；这直接解释了分支密集的 `mpu::activate` 与 `memcpy` 拷贝循环在 F303 上多出 `+27%～+59%` 周期，而受益于 **0-WS CCM 特权栈**，F303 的 `m4_tim2_irq_entry` 反而比 F411 略快 `2 cy`（`50` vs `52 cy`）。这也为 Phase 3 后续探讨“CCM/ITCM 放置热异常与隔离门控路径”提供了直接的跨硬件定量依据。
+- **实机冒烟与恢复**：F303DISCOVERY 已先后通过 `app-protected-ref`（`runs/smoke/20261215_160704_cde13e_f303-discovery`）、`app-default`（`runs/smoke/20261215_160838_84b6f3_f303-discovery`），最后恢复至 `app-protected-ref` 并复测冒烟通过（`runs/smoke/20261215_160849_982824_f303-discovery`）。目前 F411RE 与 F303DISCOVERY 两块实机均处于干净的 `app-protected-ref` 运行状态。
