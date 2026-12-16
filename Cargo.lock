@@ -25,6 +25,7 @@ dependencies = [
  "cortex-m-rt",
  "cortexos-arch-cm",
  "cortexos-bsp",
+ "cortexos-command-parser",
  "cortexos-core",
  "cortexos-isolation",
  "cortexos-services",
@@ -55,6 +56,7 @@ dependencies = [
  "cortex-m-rt",
  "cortexos-arch-cm",
  "cortexos-bsp",
+ "cortexos-command-parser",
  "cortexos-core",
  "cortexos-isolation",
  "cortexos-services",
@@ -152,6 +154,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "cortexos-command-parser"
+version = "0.1.0"
+
+[[package]]
 name = "cortexos-core"
 version = "0.1.0"
 dependencies = [
@@ -168,6 +174,13 @@ dependencies = [
  "cortexos-arch-cm",
  "cortexos-core",
  "cortexos-types",
+]
+
+[[package]]
+name = "cortexos-parse-service"
+version = "0.1.0"
+dependencies = [
+ "cortexos-command-parser",
 ]
 
 [[package]]

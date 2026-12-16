@@ -13,6 +13,7 @@ f407-168mhz = ["f407", "cortexos-bsp/f407-168mhz"]
 mpu = ["cortexos-bsp/mpu-reference"]
 
 [dependencies]
+cortexos-command-parser.workspace = true
 cortexos-bsp.workspace = true
 cortexos-types.workspace = true
 cortexos-arch-cm.workspace = true

@@ -1,0 +1,10 @@
+[package]
+name = "cortexos-parse-service"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+cortexos-command-parser.workspace = true
+
+[lints]
+workspace = true

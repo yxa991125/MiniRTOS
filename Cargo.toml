@@ -1,5 +1,7 @@
 [workspace]
 members = [
+    "crates/cortexos-command-parser",
+    "crates/cortexos-parse-service",
     "crates/cortexos-types",
     "crates/cortexos-arch-cm",
     "crates/cortexos-core",
@@ -23,6 +25,8 @@ exclude = [
 ]
 
 [workspace.dependencies]
+cortexos-command-parser = { path = "crates/cortexos-command-parser" }
+cortexos-parse-service = { path = "crates/cortexos-parse-service" }
 cortexos-types = { path = "crates/cortexos-types" }
 cortexos-arch-cm = { path = "crates/cortexos-arch-cm" }
 cortexos-core = { path = "crates/cortexos-core" }

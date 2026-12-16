@@ -2,6 +2,8 @@
 /host_tests/target
 /tests/qemu_mpu/target
 /tests/qemu_scheduler/target
+/tests/fixtures/app_isolation_probe/target
+/tests/fixtures/startup_probe/target
 /runs/
 __pycache__/
 *.pyc

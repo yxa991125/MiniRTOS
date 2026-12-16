@@ -12,6 +12,7 @@ mpu = ["cortexos-arch-cm/mpu", "cortexos-core/mpu", "cortexos-isolation/mpu", "c
 mpu-reference = ["cortexos-bsp/mpu-reference", "mpu", "cortexos-core/mpu-reference", "cortexos-types/mpu-reference", "cortexos-arch-cm/mpu-reference", "cortexos-isolation/mpu-reference", "cortexos-services/mpu-reference"]
 
 [dependencies]
+cortexos-command-parser = { path = "../../../crates/cortexos-command-parser" }
 cortexos-isolation = { path = "../../../crates/cortexos-isolation" }
 cortexos-services = { path = "../../../crates/cortexos-services" }
 cortexos-core = { path = "../../../crates/cortexos-core" }

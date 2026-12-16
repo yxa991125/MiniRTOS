@@ -75,6 +75,7 @@ dependencies = [
  "cortex-m-rt",
  "cortexos-arch-cm",
  "cortexos-bsp",
+ "cortexos-command-parser",
  "cortexos-core",
  "cortexos-isolation",
  "cortexos-services",
@@ -105,6 +106,10 @@ dependencies = [
  "fugit",
  "stm32f4xx-hal",
 ]
+
+[[package]]
+name = "cortexos-command-parser"
+version = "0.1.0"
 
 [[package]]
 name = "cortexos-core"
