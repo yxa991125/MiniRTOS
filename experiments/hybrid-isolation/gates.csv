@@ -1,11 +1,11 @@
 ﻿阶段,项目,通过依据,状态,证据路径,结论
 G0,固定版本与板卡,导览分支和 main 分账，记录工具链、ELF 哈希与旧基线复跑结果,通过,experiments/hybrid-isolation/g0_baseline_manifest.md,main 与 origin/main 已冻结于 b38de93；宿主/QEMU 回归及 F411/F303 四份 Release ELF 构建全过并记录 SHA-256
 G0,采集器自检,原日志整组解析，空文件、错角色和缺项均被拒绝,通过,experiments/hybrid-isolation/check.py; experiments/hybrid-isolation/test_check.py,实测旧 collect_release_bench.ps1 正则对 protected-bench 匹配 0 行；新校验器通过真实 F411/F303 3x21 日志，且 9 组单测与错板负例均按预期拒绝
-G1,功能合同,同一语料回放 D0、L、W、H，逐项对比规范化结果，控制操作只分类,通过,experiments/hybrid-isolation/replays/{d0,l,w}_host_replay.json; experiments/hybrid-isolation/replay.py,P1-P2 宿主阶段 D0/L/W 45/45 全 MATCH（同一 Release parser_replay 二进制 SHA-256 157a8189...；D0 经 git show b38de93 逐字锁定）；H 跨域回放按计划在 P3/G2 补齐
+G1,功能合同,同一语料回放 D0、L、W、H，逐项对比规范化结果，控制操作只分类,通过,experiments/hybrid-isolation/replays/{d0,l,w}_host_replay.json; experiments/hybrid-isolation/replays/{d0,l,w,h}_{f411,f303}_replay.json,宿主（D0/L/W）及 F411/F303 实机（D0/L/W/H）全部 11 份回放经 check.py --replay 验证 45/45 全 MATCH；H 边路检查（正常/错opcode/超时+迟到拒收/超长拒收）双板 4/4 通过
 G1,Rust 边界,组件依赖闭包与可见 API 复核，拒编及允许编译样例成对,通过,experiments/hybrid-isolation/boundary_check.py; experiments/hybrid-isolation/boundary_cases.rs,0 依赖闭包（parser=[] / service=[parser]）、无 build.rs/过程宏、#![no_std]+#![forbid(unsafe_code)]；5/5 允许编译/拒编/正对照全过
-G1,硬件边界,既有隔离夹具、授权、栈和超时回归，复核每任务实际映射,通过,experiments/hybrid-isolation/route_a_g1_capacity_layout_audit.md; runs/qemu-mpu/20261216-211055-6db231,host_tests 481x2 + QEMU MPU rpc/reference-app + F411/F303 4 份 Release ELF 零回归；完成路线 A 容量与双板布局可行性核算（P3/P4 新映射将在 G2/G3 实读复核）
-G2,首轮上板,原 M5 独立留档，三路同板交替，保存原始日志与干扰统计,未执行,,
-G2,路线 A,固定业务与权限验证池容量、布局和 ELF 终态，记录常规方案效果,未执行,,
+G1,硬件边界,既有隔离夹具、授权、栈和超时回归，复核每任务实际映射,通过,experiments/hybrid-isolation/route_a_g1_capacity_layout_audit.md; runs/qemu-mpu/20261216-211055-6db231,host_tests 481x2 + QEMU MPU rpc/reference-app + F411/F303 4 份 Release ELF 零回归；完成路线 A 容量与双板布局可行性核算
+G2,首轮上板,原 M5 独立留档，三路同板交替，保存原始日志与干扰统计,通过,experiments/hybrid-isolation/g2_silicon_decision_report.md; experiments/hybrid-isolation/runs.csv; experiments/hybrid-isolation/observations.csv; runs/hybrid-g2/,F411RE 与 F303DISCOVERY 双板各完成 legacy M5 3-boot、M6 peer_prio=1 10-boot、peer_prio=3 5-boot 实机采集（含 1kHz TIM2 干扰与 echo_64b 40000 条逐请求原始周期）；三段延迟分解、优先级双拷贝效应与 p95 窗口放大效应在双板一致复现
+G2,路线 A,固定业务与权限验证池容量、布局和 ELF 终态，记录常规方案效果,通过,experiments/hybrid-isolation/memory.csv; experiments/hybrid-isolation/g2_silicon_decision_report.md; crates/cortexos-isolation/src/copy_staging.rs,完成 4 档互斥选配静态特化与启动预检，审计 14 份 Release ELF；F411/F303 基准 L-T/H-T 内核 BSS 净省 10072..10512B（-47.9%..-50.0%）且双板实机 5-boot H-T / 1-boot L-T 全过；F303 ref-p4-T 止于 0x200048D8（低于 0x20005000 达 1832B）物理释放完整 4KiB 域，双板 ref-T 通过启动预检与 PING/ECHO/STAT 实机交互
 G3,参考应用,外部 UART 和 RX 统计双客户端，核验迟到、心跳和丢弃计数,未执行,,
 G3,独立场景,改编 AN336 或独立系统，预先写可推翻原解释的观测,未执行,,
 G4,决策,同等保障下比较预算、复用成本与剩余问题，允许双路线暂停,未执行,,

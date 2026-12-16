@@ -83,8 +83,8 @@ class M6Tests(unittest.TestCase):
             with (directory / f"{name}.csv").open(newline="") as file:
                 reader = csv.DictReader(file)
                 self.assertEqual(len(list(reader)), count)
-                schema = (HERE / f"{name}.csv").read_text(encoding="utf-8-sig")
-                self.assertEqual(reader.fieldnames, schema.strip().split(","))
+                with (HERE / f"{name}.csv").open(encoding="utf-8-sig", newline="") as schema:
+                    self.assertEqual(reader.fieldnames, next(csv.reader(schema)))
 
     def test_f303_and_single_boot(self):
         boot = m6.parse_run(fixture("f303", 3), "f303")
