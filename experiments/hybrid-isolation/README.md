@@ -84,3 +84,23 @@ python -B -m unittest -v test_check.py
 ## 5. 预登记与基线命令
 
 在采数前复制 `preregister.md` 填写业务约束、最小有意义差异、不可改变的性质和推翻原解释的条件。见 [baseline_commands.md](baseline_commands.md) 中 `f411-nucleo` 和 `f303-discovery` 的 `protected-bench`、`protected-reference` 构建及回归命令。
+
+## 6. G2 / P3：M6 双板实测
+
+在仓库根目录运行（PowerShell 5.1、probe-rs、Python 3.9+）。替换串口及探针，每种板卡和优先级使用独立空目录：
+
+```powershell
+$exp = 'experiments/hybrid-isolation'
+$out = 'runs/m6/f411-peer1'
+cargo build --locked --release --target thumbv7em-none-eabihf -p app-protected-bench --no-default-features --features f411,hybrid-m6
+./experiments/hybrid-isolation/collect_m6_hil.ps1 -Chip STM32F411RETx -Probe '<VID:PID:serial>' -Port COM6 -Runs 10 -OutputDir $out
+$sha = (Get-Content "$out/capture_meta.json" -Raw | ConvertFrom-Json).elf_sha256
+python "$exp/m6_parse.py" $out --board f411 --elf-sha256 $sha --replay-dir "$out/replays" --summary-json "$out/summary.json" --export-csv-dir "$out/csv"
+python -B -m unittest discover -s $exp -p 'test_*.py'
+```
+
+F303 改用 `f303,hybrid-m6`、`STM32F303VCTx` 和 `--board f303`。低优先级对照用 `m6-peer-low-prio` 替换 `hybrid-m6`；不可同时启用 `trace-counters`。默认只下载一次，每轮用探针复位（不是断电冷启动）；`-NoFlash` 仅记录指定 ELF 的摘要，须另行确认板上镜像。串口默认 115200，超时保留部分日志。
+
+若嵌套 worktree 同时继承两份 `.cargo/config.toml`，链接命令中会出现两次 `-Tlink.x`。可在单独的 PowerShell 会话中先设置 `$env:RUSTFLAGS = '-C link-arg=-Tlink.x'` 再构建。每部署每组使用 500 个 16 位样本槽及 24 个 32 位扩展槽；超过 24 个样本达到 65535 周期时终止该次启动，不截断数据。
+
+每次启动先核对 M1–M5，再回放 45 条输入并检查异常路径。M6 用四轮循环拉丁方代替随机顺序，每部署每轮预热 4 次、计时 125 次。TIM2 仅特权可写：M4 结束 11 秒后由 CC2 开启 1.5 秒 CC1 干扰窗口，越窗不出完成标记。`irqs` 是该部署四批次内的中断增量，含预热和校验，不含输出。离线工具校验四份回放（默认写入本目录 `replays/`）、校验和及原始分布；按启动配对计算 p50、p95 差值的均值和 2000 次区组重采样 95% 区间（单次为 NA）。CSV 沿用现有表头，仅无干扰 `echo_64b` 有逐请求原始周期，未测字段留空。

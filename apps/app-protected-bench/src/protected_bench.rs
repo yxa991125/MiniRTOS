@@ -15,6 +15,14 @@ use app_protected_ref::{
     output::Record,
 };
 
+#[cfg(all(feature = "hybrid-m6", feature = "trace-counters"))]
+compile_error!("hybrid-m6 uses slots 8/9; disable trace-counters");
+
+#[cfg(feature = "hybrid-m6")]
+#[path = "m6_hybrid.rs"]
+mod m6;
+
+const PEER_PRIO: u8 = if cfg!(feature = "m6-peer-low-prio") { 3 } else { 1 };
 const SAMPLES: usize = 500;
 const WARMUP: usize = 16;
 const TIM2_BASE: usize = cortexos_bsp::BENCH_TIMER_REGION.start;
@@ -40,15 +48,25 @@ const RPC_REP: Handle = Handle::from_raw(0xC001_0207);
 #[cfg(feature = "trace-counters")]
 const HEALTH: Handle = Handle::from_raw(0xC001_0508);
 
-const CHANNELS: [ChannelSpec; 4] = [
+const CHANNELS: &[ChannelSpec] = &[
     ChannelSpec { slot: 4, depth: 4, max_payload: 512 },
     ChannelSpec { slot: 5, depth: 4, max_payload: 64 },
     ChannelSpec { slot: 6, depth: 2, max_payload: 96 },
     ChannelSpec { slot: 7, depth: 1, max_payload: 96 },
+    #[cfg(feature = "hybrid-m6")]
+    ChannelSpec { slot: 8, depth: 2, max_payload: 192 },
+    #[cfg(feature = "hybrid-m6")]
+    ChannelSpec { slot: 9, depth: 1, max_payload: 16 },
 ];
 const UARTS: [UartSpec; 1] = [UartSpec { slot: 1, port: UartPort::App }];
 
 static TIM2_M4_SEQ: AtomicU32 = AtomicU32::new(0);
+#[cfg(feature = "hybrid-m6")]
+static M6_IRQ_COUNT: AtomicU32 = AtomicU32::new(0);
+#[cfg(feature = "hybrid-m6")]
+static M6_MODE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+#[cfg(feature = "hybrid-m6")]
+const M6_IRQ_LIMIT: u32 = 1500;
 static CPU_HZ: AtomicU32 =
     AtomicU32::new(TIM2_PERIOD_TICKS * 1_000 * cortexos_bsp::CPU_CYCLES_PER_TIM2_TICK);
 
@@ -95,7 +113,7 @@ impl StreamStats {
     }
 }
 
-fn sort_samples(buf: &mut [u32]) {
+fn sort_samples<T: Ord + Copy>(buf: &mut [T]) {
     let mut i = 1;
     while i < buf.len() {
         let key = buf[i];
@@ -135,6 +153,31 @@ pub(crate) fn set_clocks(cpu_hz: u32, tim2_hz: u32) {
 pub(crate) fn on_tim2_irq() {
     let t_isr_entry = tim2_cnt();
     let sr = tim2_read(TIM2_SR_ADDR);
+    #[cfg(feature = "hybrid-m6")]
+    if M6_MODE.load(Ordering::Relaxed) {
+        // Tasks have only a read-only TIM2 mapping. CC2 opens a bounded
+        // interference window; mirror its actual CC1 count in unused CCR3.
+        unsafe {
+            if tim2_read(TIM2_DIER_ADDR) == 1 << 2 {
+                if sr & (1 << 2) == 0 {
+                    return;
+                }
+                (TIM2_CCR1_ADDR as *mut u32).write_volatile(t_isr_entry.wrapping_add(TIM2_PERIOD_TICKS));
+                (TIM2_SR_ADDR as *mut u32).write_volatile(0);
+                (TIM2_DIER_ADDR as *mut u32).write_volatile(1 << 1);
+            } else if sr & (1 << 1) != 0 {
+                (TIM2_SR_ADDR as *mut u32).write_volatile(!(1 << 1));
+                let count = M6_IRQ_COUNT.fetch_add(1, Ordering::Relaxed) + 1;
+                (TIM2_CCR3_ADDR as *mut u32).write_volatile(count);
+                let next = tim2_read(TIM2_CCR1_ADDR).wrapping_add(TIM2_PERIOD_TICKS);
+                (TIM2_CCR1_ADDR as *mut u32).write_volatile(next);
+                if count == M6_IRQ_LIMIT {
+                    (TIM2_DIER_ADDR as *mut u32).write_volatile(0);
+                }
+            }
+        }
+        return;
+    }
     if sr & (1 << 1) == 0 {
         return;
     }
@@ -154,6 +197,16 @@ pub(crate) fn on_tim2_irq() {
     } else if TIM2_M4_SEQ.load(Ordering::Relaxed) >= M4_TARGET_SEQS {
         unsafe {
             (TIM2_DIER_ADDR as *mut u32).write_volatile(0);
+            #[cfg(feature = "hybrid-m6")]
+            {
+                // No polling interrupts during M1-M5 or M6-A/B.
+                let start = tim2_cnt().wrapping_add(11_000 * TIM2_PERIOD_TICKS);
+                (TIM2_CCR2_ADDR as *mut u32).write_volatile(start);
+                (TIM2_CCR3_ADDR as *mut u32).write_volatile(0);
+                (TIM2_SR_ADDR as *mut u32).write_volatile(0);
+                M6_MODE.store(true, Ordering::Relaxed);
+                (TIM2_DIER_ADDR as *mut u32).write_volatile(1 << 2);
+            }
         }
     } else {
         let now = tim2_cnt();
@@ -260,6 +313,8 @@ pub(crate) enum Error {
 }
 
 pub(crate) struct DriverPrivate {
+    #[cfg(feature = "hybrid-m6")]
+    m6: m6::Storage,
     samples: [u32; SAMPLES],
     tx_buf: [u8; 512],
     rx_pkt: [u8; 520],
@@ -267,6 +322,8 @@ pub(crate) struct DriverPrivate {
 }
 
 pub(crate) struct PeerPrivate {
+    #[cfg(feature = "hybrid-m6")]
+    parse_pkt: [u8; 204],
     e2e_samples: [u32; SAMPLES],
     rpc_pkt: [u8; 96],
     rpc_rep: [u8; 64],
@@ -290,7 +347,7 @@ pub(crate) fn register() -> Result<(), Error> {
     let images = unsafe {
         [
             BootImage::zeroed_static::<DriverPrivate>(BENCH_DOMAINS[0], 2).map_err(Error::Image)?,
-            BootImage::zeroed_static::<PeerPrivate>(BENCH_DOMAINS[1], 1).map_err(Error::Image)?,
+            BootImage::zeroed_static::<PeerPrivate>(BENCH_DOMAINS[1], PEER_PRIO).map_err(Error::Image)?,
         ]
     };
     let planned = kernel::plan_protected_images(&images).map_err(Error::Image)?;
@@ -328,14 +385,22 @@ pub(crate) fn register() -> Result<(), Error> {
     b.grant(peer, RPC_REQ, Op::RpcAccept).map_err(err)?;
     b.grant(peer, RPC_REP, Op::RpcReply).map_err(err)?;
 
-    let rpcs = [RpcSpec {
-        request: 6,
-        reply: 7,
-        server: peer,
-        clients: 1 << driver,
-    }];
+    #[cfg(feature = "hybrid-m6")]
+    {
+        assert_eq!(b.define(8, Kind::MessageQueue).map_err(err)?, m6::PARSE_REQ);
+        assert_eq!(b.define(9, Kind::MessageQueue).map_err(err)?, m6::PARSE_REP);
+        b.grant(driver, m6::PARSE_REQ, Op::RpcSubmit).map_err(err)?;
+        b.grant(driver, m6::PARSE_REP, Op::RpcWait).map_err(err)?;
+        b.grant(peer, m6::PARSE_REQ, Op::RpcAccept).map_err(err)?;
+        b.grant(peer, m6::PARSE_REP, Op::RpcReply).map_err(err)?;
+    }
+    let rpcs = [
+        RpcSpec { request: 6, reply: 7, server: peer, clients: 1 << driver },
+        #[cfg(feature = "hybrid-m6")]
+        RpcSpec { request: 8, reply: 9, server: peer, clients: 1 << driver },
+    ];
     #[cfg(not(feature = "trace-counters"))]
-    kernel::create_protected_device_system(&images, &planned, b.finish(), &CHANNELS, &rpcs, &UARTS)
+    kernel::create_protected_device_system(&images, &planned, b.finish(), CHANNELS, &rpcs, &UARTS)
         .map_err(Error::Boot)?;
     #[cfg(feature = "trace-counters")]
     {
@@ -355,7 +420,7 @@ pub(crate) fn register() -> Result<(), Error> {
             watchdog_ms: None,
         };
         kernel::create_protected_health_system(
-            &images, &planned, b.finish(), &CHANNELS, &rpcs, &UARTS, health,
+            &images, &planned, b.finish(), CHANNELS, &rpcs, &UARTS, health,
         )
         .map_err(Error::Boot)?;
     }
@@ -463,6 +528,8 @@ fn peer_task(state: &'static mut PeerPrivate) -> ! {
             .expect("m5 rpc_accept failed");
         kernel::rpc_reply(RPC_REP, req.id, &state.rpc_rep).expect("m5 rpc_reply failed");
     }
+    #[cfg(feature = "hybrid-m6")]
+    m6::serve(&mut state.parse_pkt);
 
     loop {
         let _ = kernel::clock_sleep(CLOCK, 1000);
@@ -606,6 +673,9 @@ fn driver_task(state: &'static mut DriverPrivate) -> ! {
         }
     }
     report_samples(&mut state.line, "m5_rpc_rtt_64b", &mut state.samples);
+
+    #[cfg(feature = "hybrid-m6")]
+    m6::run(state);
 
     #[cfg(feature = "trace-counters")]
     {

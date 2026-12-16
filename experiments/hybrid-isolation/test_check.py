@@ -14,6 +14,7 @@ VECTORS = HERE / 'parser_vectors.json'
 COLLECTOR = 'scripts/bench/collect_release_bench.ps1'
 CONFIG = 'crates/cortexos-types/src/config.rs'
 APP_PROTOCOL = 'apps/app-protected-ref/src/app_protocol.rs'
+BENCH = 'apps/app-protected-bench/src/protected_bench.rs'
 BASELINE = 'b38de9377c12b47edf994e20bcb2913f8c9f604d'
 
 # Independent of the checker's allowlist. Match the firmware's two stats formats.
@@ -81,12 +82,12 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(self.cli(), f'VECTOR FORMAT OK 45\nvector_sha256 {digest}\n')
 
     def baseline_tree(self, watch):
-        # Restore only the P1 extraction in the temporary positive control.
-        # The other 18 live files must still match the frozen G0 hashes.
+        # Restore the P1 extraction and P3 bench in the temporary positive
+        # control. All other live files must still match their frozen G0 hashes.
         for name in watch['files']:
             copy = self.tmp / name
             copy.parent.mkdir(parents=True, exist_ok=True)
-            if name == APP_PROTOCOL:
+            if name in (APP_PROTOCOL, BENCH):
                 data = subprocess.check_output(['git', 'show', f'{BASELINE}:{name}'], cwd=REPO)
             else:
                 data = (REPO / name).read_bytes()
@@ -94,7 +95,8 @@ class CheckTests(unittest.TestCase):
 
     def test_g1_cannot_inherit_g0_budget(self):
         output = self.cli('--source', '.', code=1)
-        self.assertEqual(output.split('REVIEW:')[0].splitlines(), ['changed ' + APP_PROTOCOL])
+        self.assertEqual(output.split('REVIEW:')[0].splitlines(),
+                         ['changed ' + BENCH, 'changed ' + APP_PROTOCOL])
         self.assertNotIn('production pool:', output)
 
     def test_source(self):

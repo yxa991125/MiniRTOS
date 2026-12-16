@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
+hybrid-m6 = []
+m6-peer-low-prio = ["hybrid-m6"]
 trace-counters = ["app-protected-ref/trace-counters"]
 default = ["f411"]
 f303 = ["cortexos-bsp/f303", "app-protected-ref/f303"]
@@ -12,6 +14,8 @@ f407 = ["cortexos-bsp/f407", "app-protected-ref/f407"]
 f407-168mhz = ["f407", "cortexos-bsp/f407-168mhz"]
 
 [dependencies]
+cortexos-command-parser.workspace = true
+cortexos-parse-service.workspace = true
 cortexos-types.workspace = true
 app-protected-ref = { path = "../app-protected-ref", default-features = false }
 cortexos-bsp = { workspace = true, features = ["mpu-bench"] }
