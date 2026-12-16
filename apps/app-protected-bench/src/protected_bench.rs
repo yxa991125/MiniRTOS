@@ -18,7 +18,13 @@ use app_protected_ref::{
 #[cfg(all(feature = "hybrid-m6", feature = "trace-counters"))]
 compile_error!("hybrid-m6 uses slots 8/9; disable trace-counters");
 
-#[cfg(feature = "hybrid-m6")]
+// m6-peer-low-prio also enables hybrid-m6.
+#[cfg(all(feature = "m6-local-only", feature = "hybrid-m6"))]
+compile_error!("m6-local-only cannot be combined with hybrid-m6 or m6-peer-low-prio");
+#[cfg(all(feature = "route-a-bench-l", feature = "hybrid-m6"))]
+compile_error!("hybrid-m6 needs the larger route-a-bench-h pool");
+
+#[cfg(any(feature = "hybrid-m6", feature = "m6-local-only"))]
 #[path = "m6_hybrid.rs"]
 mod m6;
 
@@ -61,11 +67,11 @@ const CHANNELS: &[ChannelSpec] = &[
 const UARTS: [UartSpec; 1] = [UartSpec { slot: 1, port: UartPort::App }];
 
 static TIM2_M4_SEQ: AtomicU32 = AtomicU32::new(0);
-#[cfg(feature = "hybrid-m6")]
+#[cfg(any(feature = "hybrid-m6", feature = "m6-local-only"))]
 static M6_IRQ_COUNT: AtomicU32 = AtomicU32::new(0);
-#[cfg(feature = "hybrid-m6")]
+#[cfg(any(feature = "hybrid-m6", feature = "m6-local-only"))]
 static M6_MODE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-#[cfg(feature = "hybrid-m6")]
+#[cfg(any(feature = "hybrid-m6", feature = "m6-local-only"))]
 const M6_IRQ_LIMIT: u32 = 1500;
 static CPU_HZ: AtomicU32 =
     AtomicU32::new(TIM2_PERIOD_TICKS * 1_000 * cortexos_bsp::CPU_CYCLES_PER_TIM2_TICK);
@@ -153,7 +159,7 @@ pub(crate) fn set_clocks(cpu_hz: u32, tim2_hz: u32) {
 pub(crate) fn on_tim2_irq() {
     let t_isr_entry = tim2_cnt();
     let sr = tim2_read(TIM2_SR_ADDR);
-    #[cfg(feature = "hybrid-m6")]
+    #[cfg(any(feature = "hybrid-m6", feature = "m6-local-only"))]
     if M6_MODE.load(Ordering::Relaxed) {
         // Tasks have only a read-only TIM2 mapping. CC2 opens a bounded
         // interference window; mirror its actual CC1 count in unused CCR3.
@@ -197,7 +203,7 @@ pub(crate) fn on_tim2_irq() {
     } else if TIM2_M4_SEQ.load(Ordering::Relaxed) >= M4_TARGET_SEQS {
         unsafe {
             (TIM2_DIER_ADDR as *mut u32).write_volatile(0);
-            #[cfg(feature = "hybrid-m6")]
+            #[cfg(any(feature = "hybrid-m6", feature = "m6-local-only"))]
             {
                 // No polling interrupts during M1-M5 or M6-A/B.
                 let start = tim2_cnt().wrapping_add(11_000 * TIM2_PERIOD_TICKS);
@@ -313,7 +319,7 @@ pub(crate) enum Error {
 }
 
 pub(crate) struct DriverPrivate {
-    #[cfg(feature = "hybrid-m6")]
+    #[cfg(any(feature = "hybrid-m6", feature = "m6-local-only"))]
     m6: m6::Storage,
     samples: [u32; SAMPLES],
     tx_buf: [u8; 512],
@@ -674,7 +680,7 @@ fn driver_task(state: &'static mut DriverPrivate) -> ! {
     }
     report_samples(&mut state.line, "m5_rpc_rtt_64b", &mut state.samples);
 
-    #[cfg(feature = "hybrid-m6")]
+    #[cfg(any(feature = "hybrid-m6", feature = "m6-local-only"))]
     m6::run(state);
 
     #[cfg(feature = "trace-counters")]

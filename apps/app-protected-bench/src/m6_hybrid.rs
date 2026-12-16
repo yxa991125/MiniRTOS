@@ -3,23 +3,38 @@ use super::*;
 use core::hint::black_box;
 use cortexos_command_parser::ParsedCommand as Cmd;
 use cortexos_parse_service::{
-    LocalDirectAdapter, LocalWireAdapter, OP_PARSE_COMMAND, ParseResult, ParseService,
-    ParseServiceError as Error, REQUEST_MAX_LEN, decode_and_recover, handle_request,
+    LocalDirectAdapter, LocalWireAdapter, ParseResult, ParseService, ParseServiceError as Error,
 };
+#[cfg(feature = "hybrid-m6")]
+use cortexos_parse_service::{
+    OP_PARSE_COMMAND, REQUEST_MAX_LEN, decode_and_recover, handle_request,
+};
+#[cfg(feature = "hybrid-m6")]
 use kernel::ServiceErrorCode as Code;
 
 #[path = "../../../host_tests/src/bin/parser_replay/d0.rs"]
 mod d0;
 include!(concat!(env!("OUT_DIR"), "/m6_vectors.rs"));
 
+#[cfg(feature = "hybrid-m6")]
 pub(super) const PARSE_REQ: Handle = Handle::from_raw(0xC001_0208);
+#[cfg(feature = "hybrid-m6")]
 pub(super) const PARSE_REP: Handle = Handle::from_raw(0xC001_0209);
+#[cfg(feature = "hybrid-m6")]
 const INVALID: u32 = 2;
+#[cfg(feature = "hybrid-m6")]
 const DELAY: u32 = 3;
+#[cfg(feature = "hybrid-m6")]
 const STOP: u32 = 4;
+#[cfg(feature = "hybrid-m6")]
 const BOUNDED: Wait = Wait::For(20);
+#[cfg(feature = "hybrid-m6")]
 const NAMES: [&str; 4] = ["D0", "L", "W", "H"];
+#[cfg(not(feature = "hybrid-m6"))]
+const NAMES: [&str; 3] = ["D0", "L", "W"];
+const DEPLOYS: usize = NAMES.len();
 
+#[cfg(feature = "hybrid-m6")]
 pub(super) fn serve(packet: &mut [u8; 204]) {
     loop {
         let req = kernel::rpc_accept(PARSE_REQ, packet, Wait::Forever).expect("M6 accept");
@@ -49,6 +64,7 @@ pub(super) fn serve(packet: &mut [u8; 204]) {
     }
 }
 
+#[cfg(feature = "hybrid-m6")]
 fn transport(e: kernel::ServiceError) -> Error {
     match e.code {
         Code::TimeoutNotSubmitted | Code::OutcomeUnknown | Code::TimedOut => Error::Timeout,
@@ -57,6 +73,7 @@ fn transport(e: kernel::ServiceError) -> Error {
     }
 }
 
+#[cfg(feature = "hybrid-m6")]
 fn remote<'a>(packet: &mut [u8; 24], opcode: u32, input: &'a [u8], wait: Wait) -> ParseResult<'a> {
     if input.len() > REQUEST_MAX_LEN {
         return Err(Error::PayloadTooLong);
@@ -69,6 +86,7 @@ fn remote<'a>(packet: &mut [u8; 24], opcode: u32, input: &'a [u8], wait: Wait) -
 
 struct Adapters {
     wire: LocalWireAdapter,
+    #[cfg(feature = "hybrid-m6")]
     packet: [u8; 24],
 }
 
@@ -81,6 +99,7 @@ impl Adapters {
             )),
             1 => LocalDirectAdapter.parse(input),
             2 => self.wire.parse(input),
+            #[cfg(feature = "hybrid-m6")]
             3 => remote(&mut self.packet, OP_PARSE_COMMAND, input, BOUNDED),
             _ => unreachable!(),
         }
@@ -141,6 +160,7 @@ fn replay(state: &mut DriverPrivate, adapters: &mut Adapters) {
     );
 }
 
+#[cfg(feature = "hybrid-m6")]
 fn edges(state: &mut DriverPrivate, packet: &mut [u8; 24]) {
     let normal =
         remote(packet, OP_PARSE_COMMAND, b"ECHO hello", BOUNDED) == Ok(Ok(Cmd::Echo("hello")));
@@ -186,7 +206,7 @@ struct Stats {
 // Four u32 sample streams would exhaust the entire arena without a stack.
 // Store common values inline and retain full-width outliers in arrival order.
 pub(super) struct Storage {
-    wide: [[u32; 24]; 4],
+    wide: [[u32; 24]; DEPLOYS],
 }
 
 fn report(
@@ -263,8 +283,6 @@ fn matrix(
     input: &[u8],
     irq: bool,
 ) {
-    const BATCH: usize = SAMPLES / 4;
-    const PRE: usize = WARMUP / 4;
     // Use the same private SRAM source for all adapters. Only the H packet
     // crosses the protection boundary, never a pointer into this buffer.
     state.rx_pkt[..input.len()].copy_from_slice(input);
@@ -277,26 +295,38 @@ fn matrix(
         irqs: 0,
         sum: 0,
         wide: 0,
-    }; 4];
+    }; DEPLOYS];
     // SAFETY: exclusive scratch, u32 is at least u16-aligned, and both
     // integer types accept all bit patterns. M5 no longer needs these bytes.
     let (_, scratch, _) = unsafe { state.samples.align_to_mut::<u16>() };
     let (d0, local) = scratch.split_at_mut(SAMPLES);
     let mut wire = [0u16; SAMPLES];
+    #[cfg(feature = "hybrid-m6")]
     let mut hybrid = [0u16; SAMPLES];
-    let mut streams = [d0, local, &mut wire[..], &mut hybrid[..]];
-    for round in 0..4 {
-        for position in 0..4 {
-            let i = (round + position) % 4;
+    let mut streams = [
+        d0,
+        local,
+        &mut wire[..],
+        #[cfg(feature = "hybrid-m6")]
+        &mut hybrid[..],
+    ];
+    for round in 0..DEPLOYS {
+        // Split at cumulative boundaries: 500 samples and 16 warmups do not
+        // divide evenly by three. Hybrid retains four batches of 125 + 4.
+        let first = round * SAMPLES / DEPLOYS;
+        let batch = (round + 1) * SAMPLES / DEPLOYS - first;
+        let pre = (round + 1) * WARMUP / DEPLOYS - round * WARMUP / DEPLOYS;
+        for position in 0..DEPLOYS {
+            let i = (round + position) % DEPLOYS;
             let s = &mut stats[i];
             let before = tim2_read(TIM2_CCR3_ADDR);
-            for n in 0..PRE + BATCH {
+            for n in 0..pre + batch {
                 let bytes = black_box(input);
                 let start = tim2_cnt();
                 let result = black_box(adapters.parse(i, bytes));
                 let cycles = elapsed_cycles(tim2_cnt(), start);
                 s.chk = black_box(consume(s.chk, result));
-                if n < PRE {
+                if n < pre {
                     assert_eq!(result, expected, "M6 warmup");
                     continue;
                 }
@@ -309,7 +339,7 @@ fn matrix(
                         .expect("M6 outlier capacity") = cycles;
                     s.wide += 1;
                 }
-                streams[i][round * BATCH + n - PRE] = cycles.min(u16::MAX.into()) as u16;
+                streams[i][first + n - pre] = cycles.min(u16::MAX.into()) as u16;
             }
             stats[i].irqs += tim2_read(TIM2_CCR3_ADDR).wrapping_sub(before);
             // A priority-3 server is preempted inside its final reply SVC.
@@ -335,15 +365,23 @@ fn matrix(
 
 #[inline(never)]
 pub(super) fn run(state: &mut DriverPrivate) {
+    #[cfg(feature = "hybrid-m6")]
     write_line(
         &mut state.line,
         format_args!("m6:meta driver_prio=2 peer_prio={PEER_PRIO} irq_hz=1000"),
     );
+    #[cfg(not(feature = "hybrid-m6"))]
+    write_line(
+        &mut state.line,
+        format_args!("m6:meta driver_prio=2 peer_prio={PEER_PRIO} irq_hz=1000 mode=local_only"),
+    );
     let mut adapters = Adapters {
         wire: LocalWireAdapter::default(),
+        #[cfg(feature = "hybrid-m6")]
         packet: [0; 24],
     };
     replay(state, &mut adapters);
+    #[cfg(feature = "hybrid-m6")]
     edges(state, &mut adapters.packet);
     let payloads: [(&str, &[u8]); 7] = [
         ("short_4b", b"PING"),
@@ -370,7 +408,10 @@ pub(super) fn run(state: &mut DriverPrivate) {
     while tim2_read(TIM2_DIER_ADDR) != 0 {
         kernel::clock_sleep(CLOCK, 5).expect("M6 stop");
     }
-    let id = kernel::rpc_submit(PARSE_REQ, STOP, &[], BOUNDED).expect("stop Peer");
-    kernel::rpc_wait_reply(PARSE_REP, id, &mut adapters.packet, BOUNDED).expect("Peer stopped");
+    #[cfg(feature = "hybrid-m6")]
+    {
+        let id = kernel::rpc_submit(PARSE_REQ, STOP, &[], BOUNDED).expect("stop Peer");
+        kernel::rpc_wait_reply(PARSE_REP, id, &mut adapters.packet, BOUNDED).expect("Peer stopped");
+    }
     write_line(&mut state.line, format_args!("m6 complete"));
 }

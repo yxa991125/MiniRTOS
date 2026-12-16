@@ -1,4 +1,5 @@
 // Protected task gate and a bounded strict-deadline signal service.
+pub use crate::copy_staging::CopyStaging;
 use crate::mpu as hardware;
 use core::cell::RefCell;
 use cortex_m::interrupt::Mutex;
@@ -68,8 +69,7 @@ pub enum BootError {
 
 static SERVICES: Mutex<RefCell<Slot<ServicePolicy>>> = Mutex::new(RefCell::new(Slot::Empty));
 // Per-task send staging, retained only while blocked; shared by queues, RPC and UART.
-pub static COPIES: Mutex<RefCell<[[u8; 512]; scheduler::MAX_TASKS]>> =
-    Mutex::new(RefCell::new([[0; 512]; scheduler::MAX_TASKS]));
+pub static COPIES: Mutex<RefCell<CopyStaging>> = Mutex::new(RefCell::new(CopyStaging::new()));
 
 #[cfg(any(feature = "mpu-probe-fixture", feature = "uart-fixture"))]
 pub fn probe_services_installed() -> bool {

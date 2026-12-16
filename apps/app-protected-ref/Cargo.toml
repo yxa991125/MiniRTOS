@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
+route-a-ref = ["cortexos-services/route-a-ref"]
+route-a-ref-p4 = ["cortexos-services/route-a-ref-p4"]
 trace-counters = ["cortexos-bsp/trace-counters"]
 default = ["f411"]
 f303 = ["cortexos-bsp/f303", "mpu"]

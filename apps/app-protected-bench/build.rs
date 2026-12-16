@@ -5,7 +5,9 @@ use std::{env, fmt::Write, fs, path::PathBuf};
 
 fn main() {
     firmware::build(cortexos_types::firmware_identity::PROTECTED_BENCH);
-    if env::var_os("CARGO_FEATURE_HYBRID_M6").is_some() {
+    if env::var_os("CARGO_FEATURE_HYBRID_M6").is_some()
+        || env::var_os("CARGO_FEATURE_M6_LOCAL_ONLY").is_some()
+    {
         generate_vectors();
     }
 }

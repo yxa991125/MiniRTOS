@@ -158,6 +158,14 @@ impl<const OBJECTS: usize, const TASKS: usize> Policy<OBJECTS, TASKS> {
             .any(|grants| grants.iter().any(|&bits| bits & operation.mask() != 0))
     }
 
+    /// Boot-time grant inspection by resource slot, without forging a handle.
+    pub fn granted_at(&self, caller: usize, slot: usize, operation: Operation) -> bool {
+        self.grants
+            .get(caller)
+            .and_then(|grants| grants.get(slot))
+            .is_some_and(|bits| bits & operation.mask() != 0)
+    }
+
     pub fn kind_at(&self, slot: usize) -> Option<ObjectKind> {
         self.objects.get(slot).copied().flatten()
     }

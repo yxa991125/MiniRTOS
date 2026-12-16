@@ -115,6 +115,10 @@ pub(crate) fn submit<B: PlatformBackend>(
                 Ok(id.raw())
             }
             Err(MessageError::Full) => {
+                if pid >= scheduler::MAX_TASKS || len > gate::CopyStaging::cap(pid) {
+                    state.rpc.clear(pid, id).unwrap();
+                    return Err(Error::new(ErrorCode::Capacity));
+                }
                 let ticket = match gate::begin_wait(
                     waits,
                     pid,
@@ -133,7 +137,12 @@ pub(crate) fn submit<B: PlatformBackend>(
                         });
                     }
                 };
-                COPIES.borrow(cs).borrow_mut()[pid][..len].copy_from_slice(user_bytes);
+                COPIES
+                    .borrow(cs)
+                    .borrow_mut()
+                    .slice_mut(pid, len)
+                    .expect("validated staging capacity")
+                    .copy_from_slice(user_bytes);
                 state.sending[pid] = Slot::Occupied(Sending {
                     ticket,
                     tag: id.raw(),

@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
+bench = []
+route-a-bench-l = []
+route-a-bench-h = []
+route-a-ref = []
+route-a-ref-p4 = []
 trace-counters = []
 mpu-reference = []
 mpu-bench = ["mpu-reference"]

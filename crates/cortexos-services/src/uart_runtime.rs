@@ -167,7 +167,7 @@ pub(super) fn discard(cs: &CriticalSection, completion: &Completion) -> Option<R
         let pending = state.pending[pid].take().expect("UART completion owner");
         assert_eq!(pending.ticket, completion.ticket());
         if let Action::Write { len } = pending.action {
-            COPIES.borrow(cs).borrow_mut()[pid][..len].fill(0);
+            COPIES.borrow(cs).borrow_mut().clear(pid, len);
             return Some(Reply::error(Error::new(
                 if completion.outcome() == Outcome::TimedOut {
                     ErrorCode::TimeoutNotSubmitted
@@ -210,7 +210,11 @@ fn attempt<U: UartBackend>(
             Ok(Some(count as u32))
         }
         Action::Write { len } => {
-            let committed = U::write(role, &COPIES.borrow(cs).borrow()[pid][..len]);
+            let copies = COPIES.borrow(cs).borrow();
+            let bytes = copies
+                .slice(pid, len)
+                .ok_or(Error::new(ErrorCode::Capacity))?;
+            let committed = U::write(role, bytes);
             Ok(committed.then_some(len as u32))
         }
         Action::RxReady => Ok((U::stats(role).rx_pending != 0).then_some(0)),
@@ -256,7 +260,7 @@ fn pump<U: UartBackend>(
                 .unwrap();
             state.pending[ticket.pid()] = Slot::Empty;
             if let Action::Write { len } = pending.action {
-                COPIES.borrow(cs).borrow_mut()[ticket.pid()][..len].fill(0);
+                COPIES.borrow(cs).borrow_mut().clear(ticket.pid(), len);
             }
             deliver(
                 cs,
@@ -426,6 +430,9 @@ pub(super) fn write<U: UartBackend>(
             return Ok(len as u32);
         }
         let action = Action::Write { len };
+        if pid >= scheduler::MAX_TASKS || len > gate::CopyStaging::cap(pid) {
+            return Err(Error::new(ErrorCode::Capacity));
+        }
         let ticket = gate::begin_wait(
             waits,
             pid,
@@ -441,7 +448,12 @@ pub(super) fn write<U: UartBackend>(
                 native_wait_error(e)
             }
         })?;
-        COPIES.borrow(cs).borrow_mut()[pid][..len].copy_from_slice(user_bytes);
+        COPIES
+            .borrow(cs)
+            .borrow_mut()
+            .slice_mut(pid, len)
+            .expect("validated staging capacity")
+            .copy_from_slice(user_bytes);
         state.pending[pid] = Slot::Occupied(Pending { ticket, action });
         scheduler::block_current_in(cs, None);
         Ok(0)

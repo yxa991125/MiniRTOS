@@ -80,6 +80,9 @@ fn preflight_services<B: PlatformBackend>(
     gate::preflight(policy, planned, || {
         channels::preflight(policy, specs, rpcs)?;
         uarts::preflight::<B>(policy, uart_specs)?;
+        if !gate::CopyStaging::fits(policy, specs, uart_specs) {
+            return Err(InstallError::ResourceCapacity);
+        }
         health::preflight::<B, B>(policy, health_spec, planned)?;
         Ok(())
     })

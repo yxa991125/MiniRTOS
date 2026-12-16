@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
+route-a-bench-l = ["cortexos-types/route-a-bench-l"]
+route-a-bench-h = ["cortexos-types/route-a-bench-h"]
+route-a-ref = ["cortexos-types/route-a-ref"]
+route-a-ref-p4 = ["cortexos-types/route-a-ref-p4"]
 trace-counters = ["cortexos-core/trace-counters"]
 mpu = ["cortexos-core/mpu"]
 mpu-reference = ["mpu", "cortexos-core/mpu-reference"]

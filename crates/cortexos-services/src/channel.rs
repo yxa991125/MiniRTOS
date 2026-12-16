@@ -134,7 +134,7 @@ pub(super) fn discard(cs: &CriticalSection, completion: &Completion) -> Option<R
                 state.rpc.clear(pid, call.id).unwrap();
             }
             state.sending[pid] = Slot::Empty;
-            COPIES.borrow(cs).borrow_mut()[pid][..sending.len].fill(0);
+            COPIES.borrow(cs).borrow_mut().clear(pid, sending.len);
         }
         if state.receiving[pid]
             .as_ref()
@@ -302,22 +302,23 @@ fn consume(
     } else {
         0
     };
-    state
-        .bank
-        .send_meta(
-            slot,
-            sending.tag,
-            extra,
-            &COPIES.borrow(cs).borrow()[ticket.pid()][..sending.len],
-        )
-        .unwrap();
+    {
+        let mut copies = COPIES.borrow(cs).borrow_mut();
+        let bytes = copies
+            .slice_mut(ticket.pid(), sending.len)
+            .expect("validated pending send");
+        state
+            .bank
+            .send_meta(slot, sending.tag, extra, bytes)
+            .unwrap();
+        bytes.fill(0);
+    }
     if sending.rpc {
         state
             .rpc
             .submitted(ticket.pid(), RequestId::from_raw(sending.tag).unwrap());
     }
     state.sending[ticket.pid()] = Slot::Empty;
-    COPIES.borrow(cs).borrow_mut()[ticket.pid()][..sending.len].fill(0);
     deliver(
         cs,
         completion,
@@ -444,6 +445,9 @@ fn send_inner<B: PlatformBackend>(
                 if matches!(wait, Wait::Poll | Wait::For(0)) {
                     return Err(Error::new(ErrorCode::TimeoutNotSubmitted));
                 }
+                if pid >= scheduler::MAX_TASKS || len > gate::CopyStaging::cap(pid) {
+                    return Err(Error::new(ErrorCode::Capacity));
+                }
                 let ticket = gate::begin_wait(
                     waits,
                     pid,
@@ -453,7 +457,12 @@ fn send_inner<B: PlatformBackend>(
                     live.start | VERSIONED_CONTEXT,
                 )
                 .map_err(native_wait_error)?;
-                COPIES.borrow(cs).borrow_mut()[pid][..len].copy_from_slice(user_bytes);
+                COPIES
+                    .borrow(cs)
+                    .borrow_mut()
+                    .slice_mut(pid, len)
+                    .expect("validated staging capacity")
+                    .copy_from_slice(user_bytes);
                 state.sending[pid] = Slot::Occupied(Sending {
                     ticket,
                     tag,

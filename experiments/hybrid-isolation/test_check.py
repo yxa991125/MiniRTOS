@@ -81,13 +81,23 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)
         self.assertEqual(self.cli(), f'VECTOR FORMAT OK 45\nvector_sha256 {digest}\n')
 
+    # Exact G1 differences from the frozen G0 source watch, in watch order.
+    changed_files = (
+        BENCH, APP_PROTOCOL,
+        'crates/cortexos-isolation/src/gate.rs',
+        'crates/cortexos-services/src/channel.rs',
+        'crates/cortexos-services/src/rpc_runtime.rs',
+        CONFIG,
+        'crates/cortexos-types/src/service_policy.rs',
+    )
+
     def baseline_tree(self, watch):
-        # Restore the P1 extraction and P3 bench in the temporary positive
-        # control. All other live files must still match their frozen G0 hashes.
+        # Restore only intentional changes in the temporary positive control.
+        # All other live files must still match their frozen G0 hashes.
         for name in watch['files']:
             copy = self.tmp / name
             copy.parent.mkdir(parents=True, exist_ok=True)
-            if name in (APP_PROTOCOL, BENCH):
+            if name in self.changed_files:
                 data = subprocess.check_output(['git', 'show', f'{BASELINE}:{name}'], cwd=REPO)
             else:
                 data = (REPO / name).read_bytes()
@@ -96,7 +106,7 @@ class CheckTests(unittest.TestCase):
     def test_g1_cannot_inherit_g0_budget(self):
         output = self.cli('--source', '.', code=1)
         self.assertEqual(output.split('REVIEW:')[0].splitlines(),
-                         ['changed ' + BENCH, 'changed ' + APP_PROTOCOL])
+                         ['changed ' + name for name in self.changed_files])
         self.assertNotIn('production pool:', output)
 
     def test_source(self):

@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
+m6-local-only = []
+route-a-bench-l = ["cortexos-services/route-a-bench-l"]
+route-a-bench-h = ["cortexos-services/route-a-bench-h"]
 hybrid-m6 = []
 m6-peer-low-prio = ["hybrid-m6"]
 trace-counters = ["app-protected-ref/trace-counters"]
