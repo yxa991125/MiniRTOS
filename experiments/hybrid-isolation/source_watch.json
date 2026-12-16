@@ -1,0 +1,25 @@
+{
+  "repo": "yxa991125/MiniRTOS",
+  "ref": "04e36b59e210f5c1d56a287712223eabffc8136f",
+  "format": "sha256 UTF-8, LF, no leading BOM",
+  "files": {
+    "apps/app-protected-bench/src/protected_bench.rs": "559ac792d9a5babbf2cc0a8a0d12c6b9a99ced027b5f5faefc1737b5e990e0e1",
+    "apps/app-protected-ref/src/app_protocol.rs": "109616ab940652424617f63a397da6dadbfd5e9e1e4bb3fb4d7a0e96aa9b32e6",
+    "apps/app-protected-ref/src/command_worker.rs": "6b1ab02ae6155aa125ab9b9ebcafaa54e5aea0de946f18aea598fae960c99ece",
+    "apps/app-protected-ref/src/reference_app_config.rs": "088c5c8ecc82d25b56811855afa90658911718bba73e2e15978096424539dc27",
+    "apps/app-protected-ref/src/reference_boot.rs": "096920782f8f12a1de2e0ba9708aba30ea6a96dd5a9918b4c068e52e6015ec2e",
+    "apps/app-protected-ref/src/rx_stats.rs": "cf6d676367c2ef74acc060c416900bbeb19c77c421dd909720f34e1ded14e951",
+    "apps/app-protected-ref/src/rx_stats_services.rs": "c4be5d3ddbf3a0014278869426651a7af24a11686f7a3470b0fd5335f1d3eacd",
+    "crates/cortexos-arch-cm/src/mpu.rs": "339826a5badc49496118f7315f044e6c76e0c11a88f9193c8fbb3dff433de044",
+    "crates/cortexos-core/src/task/image.rs": "ed3f0ec084106885db47d330e4b36c49f8f7b86add728b57f8b0cd5f2cdf3d89",
+    "crates/cortexos-isolation/src/gate.rs": "f73905fc32fcaff27eb7de9554c2c35d904e5f3b14012bd7864f8bbd49f9d98d",
+    "crates/cortexos-services/src/channel.rs": "4dae32e978fe3878f418e0e408a4a4518ec7ded65312f5178a4c77af2515d4d7",
+    "crates/cortexos-services/src/rpc_runtime.rs": "87d2a38d5f424510a43ed81877dac5d9adb88a2206c72ff7d3fde347258330fc",
+    "crates/cortexos-types/src/domain.rs": "cf26a68897c33b5f6cc7e3ca08ea70e9ea73cebcb35e4acf47dc4535535b3fff",
+    "crates/cortexos-types/src/health.rs": "e2a5e8be93d46068a429a2d07240b85e0bbbf17b760543910e3bb8d5f4cdd1ca",
+    "crates/cortexos-types/src/message.rs": "e04dca5d57b859097561b284e7e5e24c999fe75e97f100667774656796787b09",
+    "crates/cortexos-types/src/rpc.rs": "780ff7039ef0657d176712a7fbdcfc0ac931550267439866db6de7bd0b6438a9",
+    "crates/cortexos-types/src/service_policy.rs": "90ba5c0a7b79b610535be5813f90c638c91388847687cad5ea2a8478481b6a9c",
+    "scripts/bench/collect_release_bench.ps1": "2788acaf60c5e31fe6bfc9dcb59a48261a884f4093b44353210bcb4515b1f76f"
+  }
+}

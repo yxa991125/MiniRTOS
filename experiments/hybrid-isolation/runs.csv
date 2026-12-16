@@ -1,0 +1,1 @@
+﻿run_id,block_id,board_id,source_sha,dirty_patch_sha256,elf_sha256,input_sha256,firmware_tag,toolchain,optimization,clock_hz,flash_ws,art,deployment,tuning,workload,irq_mode,offered_rate,priority_map,trace_mode,warmup_n,samples_n,reset_reason,raw_log_path,status,exclusion_reason
