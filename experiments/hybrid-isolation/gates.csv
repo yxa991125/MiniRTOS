@@ -1,6 +1,6 @@
 ﻿阶段,项目,通过依据,状态,证据路径,结论
-G0,固定版本与板卡,导览分支和 main 分账，记录工具链、ELF 哈希与旧基线复跑结果,未执行,,
-G0,采集器自检,原日志整组解析，空文件、错角色和缺项均被拒绝,未执行,,
+G0,固定版本与板卡,导览分支和 main 分账，记录工具链、ELF 哈希与旧基线复跑结果,通过,experiments/hybrid-isolation/g0_baseline_manifest.md,main 与 origin/main 已冻结于 b38de93；宿主/QEMU 回归及 F411/F303 四份 Release ELF 构建全过并记录 SHA-256
+G0,采集器自检,原日志整组解析，空文件、错角色和缺项均被拒绝,通过,experiments/hybrid-isolation/check.py; experiments/hybrid-isolation/test_check.py,实测旧 collect_release_bench.ps1 正则对 protected-bench 匹配 0 行；新校验器通过真实 F411/F303 3x21 日志，且 9 组单测与错板负例均按预期拒绝
 G1,功能合同,同一语料回放 D0、L、W、H，逐项对比规范化结果，控制操作只分类,未执行,,
 G1,Rust 边界,组件依赖闭包与可见 API 复核，拒编及允许编译样例成对,未执行,,
 G1,硬件边界,既有隔离夹具、授权、栈和超时回归，复核每任务实际映射,未执行,,
