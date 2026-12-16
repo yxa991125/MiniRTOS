@@ -41,6 +41,22 @@ D0 为未加适配器的原始函数。L 为独立安全 Rust 组件的同任务
 
 检查器要求 45 个唯一 ID 一次各出现一遍，缺失、额外、重复或结果不符会失败。功能记录按 case_id 比对，时序和重复提交必须另查。只看见 MATCH 不能推导时延、权限、故障恢复或硬件隔离结论。性能跑使用独立压力输入，逐请求写原始记录。
 
+### G1：P1 / P2 宿主回放与语言边界
+
+在仓库根目录运行（D0 原文核验需要本地 Git 历史含 `b38de93`）：
+
+```powershell
+cargo test --manifest-path host_tests/Cargo.toml --release --bin parser_replay
+python experiments/hybrid-isolation/boundary_check.py
+python experiments/hybrid-isolation/replay.py
+```
+
+`replay.py` 从 Cargo 构建记录定位 Release 可执行文件，运行前后核对 SHA-256。三个部署使用同一二进制，故三个摘要相同。Rust 进程仅接收逐条长度和原始输入，不读取期望值；长度字节仅供宿主标准输入分帧，不进入 W 载荷。脚本生成并检查 `replays/{d0,l,w}_host_replay.json`。此阶段不运行 H，不更改 G0 的 `source_watch.json`；提取解析器后，旧基线的源文件核对预期不再匹配。
+
+V1 的 tag 1 至 9 依次为 Ping、Echo、Led、Pwm、Stat、Empty、Unknown、InvalidLed、InvalidPwm；LED 值 1 至 3 依次为 On、Off、Toggle。请求 ID 在同一调用会话内单调分配，不回绕复用；更换会话前须清空迟到回复。解码只验证结构、关联和字节边界，不重新判定命令语义。
+
+`boundary_check.py` 审计两个库的完整声明依赖，按 Cargo 实际生成的解析器 rlib 编译宿主样例并核对诊断码。拒绝 unsafe 来自样例自身的 forbid（依赖库的 lint 不传递），设备访问正对照仅改变字段可见性。这些检查不证明 MPU 隔离。
+
 ## 3. 离线核对 protected-bench 日志
 
 在本目录执行，日志路径换成对应板卡的实际记录：

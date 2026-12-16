@@ -13,6 +13,7 @@ CHECK = HERE / 'check.py'
 VECTORS = HERE / 'parser_vectors.json'
 COLLECTOR = 'scripts/bench/collect_release_bench.ps1'
 CONFIG = 'crates/cortexos-types/src/config.rs'
+APP_PROTOCOL = 'apps/app-protected-ref/src/app_protocol.rs'
 BASELINE = 'b38de9377c12b47edf994e20bcb2913f8c9f604d'
 
 # Independent of the checker's allowlist. Match the firmware's two stats formats.
@@ -79,12 +80,30 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)
         self.assertEqual(self.cli(), f'VECTOR FORMAT OK 45\nvector_sha256 {digest}\n')
 
+    def baseline_tree(self, watch):
+        # Restore only the P1 extraction in the temporary positive control.
+        # The other 18 live files must still match the frozen G0 hashes.
+        for name in watch['files']:
+            copy = self.tmp / name
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            if name == APP_PROTOCOL:
+                data = subprocess.check_output(['git', 'show', f'{BASELINE}:{name}'], cwd=REPO)
+            else:
+                data = (REPO / name).read_bytes()
+            copy.write_bytes(data)
+
+    def test_g1_cannot_inherit_g0_budget(self):
+        output = self.cli('--source', '.', code=1)
+        self.assertEqual(output.split('REVIEW:')[0].splitlines(), ['changed ' + APP_PROTOCOL])
+        self.assertNotIn('production pool:', output)
+
     def test_source(self):
         watch = json.loads((HERE / 'source_watch.json').read_text(encoding='utf-8'))
         self.assertEqual(watch['ref'], BASELINE)
         self.assertEqual(len(watch['files']), 19)
         self.assertIn(CONFIG, watch['files'])
-        output = self.cli('--source', '.')
+        self.baseline_tree(watch)
+        output = self.cli('--source', self.tmp)
         for line in (
             'REFERENCE FILES MATCH 19',
             'production pool: 28 / 9824; fixture/exp pool: 37 / 11552',
@@ -99,10 +118,10 @@ class CheckTests(unittest.TestCase):
 
     def test_source_normalized_then_tampered(self):
         watch = json.loads((HERE / 'source_watch.json').read_text(encoding='utf-8'))
+        self.baseline_tree(watch)
         for name in watch['files']:
             copy = self.tmp / name
-            copy.parent.mkdir(parents=True, exist_ok=True)
-            text = (REPO / name).read_text(encoding='utf-8-sig')
+            text = copy.read_text(encoding='utf-8-sig')
             copy.write_bytes(text.replace('\n', '\r\n').encode('utf-8-sig'))
         self.cli('--source', self.tmp)
         config = self.tmp / CONFIG
