@@ -3,8 +3,9 @@
 One directory per condition. Run from the firmware checkout; -SourceSha
 defaults to HEAD. Python 3 (stdlib only) plans before reset and decodes
 after capture; no subprocess or reply parsing in the traffic loop.
-RateHz counts input lines, including silent ones. Each silent_cpu write
-contains up to SilentPerProbe space/LFs followed by one PING or STAT.
+RateHz counts input lines, including silent ones. In silent_cpu, writes
+carry up to four space/LFs or one tagged ECHO or STAT. SilentPerProbe is
+the number of silent lines between probes, not the size of a write.
 Timestamps measure Write return and ReadExisting return, not UART pin edges.
 #>
 [CmdletBinding()]
@@ -174,7 +175,7 @@ try {
     finally { $inputs.Dispose() }
     if ($inputHash -cne $plan.input_sha256) { throw 'Serialized stream mismatch' }
     if ($plan.traffic_bytes * 10 -gt $Baud * $DurationSec -and $Suite -ne 'contract') {
-        Write-Warning 'Offered traffic exceeds 8N1 input bandwidth. Host writes can queue; check achieved_hz. For 5500 cmd/s at 115200 use -SilentPerProbe 63.'
+        Write-Warning 'Offered traffic exceeds 8N1 input bandwidth. Host writes can queue; check achieved_hz. For silent_cpu at 5500 lines/s and 115200 baud, use -SilentPerProbe 127.'
     }
     Write-Host "ELF SHA-256: $($config.elf_sha256) input SHA-256: $inputHash"
     if (!$NoFlash) { Invoke-Probe (@('download') + $targetArgs + @('--verify', $elf)) }

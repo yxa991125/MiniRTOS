@@ -1,6 +1,7 @@
 """Synthetic G3-A protocol fixtures only. No devices, probes or measured data."""
 import csv
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -39,11 +40,13 @@ def fixture(c, lost=(), unknown=False, delay=1000):
     for i, frame in enumerate(frames):
         t = sends[i] + delay
         wire = frame["wire"]
-        command = wire.splitlines()[-1].strip()
-        parses += wire.count(" \n")
         if i in lost:
-            cmd_drop += 1
+            cmd_drop += wire.count("\n")
             continue
+        if frame["expected"] is None:
+            parses += wire.count("\n")
+            continue
+        command = wire.strip()
         if len(command) > 192:
             line_drop += 1
             events.append((t + 50, "ERR line_drop"))  # async, after recovery PONG
@@ -148,8 +151,11 @@ class P4Tests(unittest.TestCase):
         self.assertEqual(result["replies"][1]["status"], "timed_out")
 
     def test_zero_completions_are_not_zero_latency(self):
-        result = replay(*fixture(config("silent_cpu"), lost=range(4)))
+        c = config("silent_cpu")
+        lost = [i for i, f in enumerate(p4.plan(c)["frames"][:-1]) if f["expected"] is not None]
+        result = replay(*fixture(c, lost=lost))
         self.assertEqual(result["completion_rate"], 0)
+        self.assertEqual(result["counts"]["timed_out"], 4)
         self.assertIsNone(result["latency_ms"]["p50"])
         self.assertIsNone(p4.estimate([None, 1])["median"])
 
@@ -161,9 +167,9 @@ class P4Tests(unittest.TestCase):
         self.assertEqual(result["health_during_traffic"], 1)
         self.assertEqual(result["final_stat"]["line_drop"], 0)
 
-    def test_silent_parse_errors_not_assigned_to_ping(self):
+    def test_silent_parse_errors_not_assigned_to_probe(self):
         record, raw = fixture(config("silent_cpu"))
-        raw = raw.replace(b"PONG", b"ERR parse_timeout\r\nPONG", 1)
+        raw = raw.replace(b"p0000", b"ERR parse_timeout\r\np0000", 1)
         record["recv_end_us"].insert(4, record["recv_end_us"][4])
         raw = raw.replace(b"parse_ok=53", b"parse_ok=52").replace(
             b"parse_ok=48", b"parse_ok=47").replace(b"parse_timeout=0", b"parse_timeout=1")
@@ -186,17 +192,84 @@ class P4Tests(unittest.TestCase):
         c = config("silent_cpu", rate_hz=5500, silent_per_probe=63)
         plan = p4.plan(c)
         frames = plan["frames"]
-        self.assertEqual(frames[0]["wire"], " \n"*63 + "PING\n")
-        self.assertEqual(frames[2]["wire"], " \n"*63 + "STAT\n")
+        self.assertEqual(frames[0]["wire"], " \n" * 4)
+        self.assertEqual(frames[16]["wire"], "ECHO p0000\n")
+        self.assertEqual(frames[50]["wire"], "STAT\n")
         self.assertEqual(frames[-1]["wire"], "STAT\r\n")
-        self.assertEqual(frames[1]["due_us"], round(64e6 / 5500))
+        self.assertEqual(frames[16]["due_us"], round(63 / 5500 * 1e6))
+        self.assertEqual(frames[17]["due_us"], round(64 / 5500 * 1e6))
         self.assertEqual(sum(f["wire"].count("\n") for f in frames[:-1]), 35750)
-        self.assertLess(plan["traffic_bytes"] * 10 / 6.5, 115200)
+        self.assertGreater(plan["traffic_bytes"] * 10 / 6.5, 115200)
+        sparse = p4.plan(dict(c, silent_per_probe=127))
+        self.assertLess(sparse["traffic_bytes"] * 10 / 6.5, 115200)
         self.assertEqual(plan["input_sha256"], p4.sha("".join(f["wire"] for f in frames).encode()))
         self.assertEqual(len(p4.plan(config("wire_heavy"))["frames"][0]["expected"]), 120)
         a = config("cli_mix")
         self.assertEqual(p4.plan(a), p4.plan(a))
         self.assertNotEqual(p4.plan(a)["input_sha256"], p4.plan(dict(a, seed=7))["input_sha256"])
+
+    def test_silent_cpu_chunking_and_line_deadlines(self):
+        for rate, chunk in ((500, 1), (1000, 1), (2500, 3), (4800, 4)):
+            with self.subTest(rate=rate):
+                c = config("silent_cpu", rate_hz=rate)
+                frames = p4.plan(c)["frames"]
+                total = math.ceil(c["duration_sec"] * rate)
+                line_idx = 0
+                for f in frames[:-1]:
+                    n = f["wire"].count("\n")
+                    self.assertEqual(f["due_us"], round(line_idx / rate * 1e6))
+                    probe = min(line_idx // 16 * 16 + 15, total - 1)
+                    if line_idx == probe:
+                        i = line_idx // 16
+                        expected = "STAT" if (i + 1) % 3 == 0 else f"p{i:04x}"
+                        self.assertEqual(f["expected"], expected)
+                        self.assertEqual(f["wire"], "STAT\n" if expected == "STAT" else f"ECHO {expected}\n")
+                    else:
+                        self.assertLessEqual(n, 4)
+                        self.assertEqual(n, min(chunk, probe - line_idx))
+                        self.assertEqual(f["wire"], " \n" * n)
+                        self.assertIsNone(f["expected"])
+                    line_idx += n
+                self.assertEqual(line_idx, total)
+
+    def test_silent_cpu_matches_exact_probe_after_middle_drop(self):
+        c = config("silent_cpu", stat_every_probes=4)
+        frames = p4.plan(c)["frames"]
+        probes = {f["expected"]: i for i, f in enumerate(frames[:-1]) if f["expected"] is not None}
+        record, raw = fixture(c, lost=[probes["p0001"]])
+        record["recv_end_us"][raw.splitlines().index(b"p0002")] += 1250
+        result = replay(record, raw)
+        self.assertEqual(result["counts"], dict(expected=4, received=3, matched=3,
+                                                mismatched=0, timed_out=1))
+        self.assertEqual(result["offered_commands"], 52)
+        self.assertEqual(result["parser_completion_rate"], 51 / 52)
+        self.assertEqual(result["final_stat"]["cmd_drop"], 1)
+        self.assertEqual(result["latency_ms"], dict(p50=1.012, p95=2.25, max=2.25, count=3))
+        rows = result["replies"]
+        self.assertEqual([r["expected"] for r in rows], ["p0000", "p0001", "p0002", "STAT", "STAT"])
+        for row, status, latency in zip(rows, ("matched", "timed_out", "matched"), (1.0, None, 2.25)):
+            self.assertEqual(row["send_end_us"], record["send_end_us"][probes[row["expected"]]])
+            self.assertEqual(row["status"], status)
+            self.assertEqual(row["latency_ms"], latency)
+            self.assertEqual(row["received"], row["expected"] if status == "matched" else None)
+        self.assertEqual(rows[-1]["send_end_us"], record["send_end_us"][-1])
+        self.assertEqual(rows[-1]["latency_ms"], 1.012)
+
+    def test_silent_cpu_validates_all_frame_timestamps(self):
+        record, raw = fixture(config("silent_cpu"))
+        sends = record["send_end_us"]
+        for bad in (sends[1:], [sends[0], sends[1] - 2, *sends[2:]]):
+            with self.assertRaisesRegex(ValueError, "invalid schedule"):
+                replay(dict(record, send_end_us=bad), raw)
+
+    def test_silent_cpu_keeps_quiet_stat_separate_from_traffic(self):
+        frames = p4.plan(config("silent_cpu"))["frames"]
+        sends = [f["due_us"] for f in frames]
+        replies = [("STAT", sends[-1] - 1), ("p0003", sends[-1]), ("STAT", sends[-1])]
+        rows, _ = p4.match(frames, sends, replies, [], "silent_cpu")
+        self.assertEqual(rows[2]["recv_end_us"], sends[-1] - 1)
+        self.assertEqual(rows[3]["received"], "p0003")
+        self.assertEqual(rows[-1]["recv_end_us"], sends[-1])
 
     def test_condition_aggregation_and_bootstrap(self):
         dirs = [self.capture(s, blocks=2) for s in ("cli_mix", "wire_heavy", "silent_cpu")]

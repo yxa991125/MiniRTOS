@@ -61,7 +61,7 @@ def plan(c):
             and c["silent_per_probe"] > 0 and c["phase_offset_ms"] >= 0, "invalid pacing")
     frames = []
 
-    def add(due, command, silent=0):
+    def add(due, command, ending="\r\n"):
         text = command.strip()
         if len(command) > 192:
             expected = "ERR line_drop"
@@ -69,8 +69,7 @@ def plan(c):
             expected = text[5:].strip()
         else:
             expected = {**INVALID, "PING": "PONG", "STAT": "STAT"}[text]
-        wire = " \n" * silent + command + ("\n" if silent else "\r\n")
-        frames.append(dict(due_us=round(due * 1e6), wire=wire, expected=expected))
+        frames.append(dict(due_us=round(due * 1e6), wire=command + ending, expected=expected))
 
     if suite == "contract":
         commands = ["PING", "  ECHO   keep  inner spaces  ", *INVALID, "STAT",
@@ -79,18 +78,25 @@ def plan(c):
             # No quiet gap between the overlength line and its recovery PING.
             add(min(i, len(commands) - 2) * 0.25, command)
         duration = len(commands) * 0.25
+    elif suite == "silent_cpu":
+        lines = math.ceil(duration * rate)
+        silent = c["silent_per_probe"]
+        cadence = c["stat_every_probes"]
+        chunk = max(1, min(4, math.ceil(rate / 1000)))
+        for i, start in enumerate(range(0, lines, silent + 1)):
+            probe = min(start + silent, lines - 1)
+            for line_idx in range(start, probe, chunk):
+                frames.append(dict(due_us=round(line_idx / rate * 1e6),
+                                   wire=" \n" * min(chunk, probe - line_idx), expected=None))
+            command = "STAT" if (i + 1) % cadence == 0 else f"ECHO p{i:04x}"
+            add(probe / rate, command, "\n")
     else:
         rng = random.Random(c["seed"])
-        silent = c["silent_per_probe"] if suite == "silent_cpu" else 0
         cadence = c["stat_every_probes"]
-        lines = math.ceil(duration * rate)
-        count = math.ceil(lines / (silent + 1))
         mix = []
-        for i in range(count):
+        for i in range(math.ceil(duration * rate)):
             if (i + 1) % cadence == 0:
                 command = "STAT"
-            elif suite == "silent_cpu":
-                command = "PING"
             else:
                 if suite == "wire_heavy":
                     item = c["echo_bytes"]
@@ -101,8 +107,7 @@ def plan(c):
                     item = mix.pop()
                 command = ("ECHO " + f"{i:08x}".ljust(item, "x")[-item:]
                            if isinstance(item, int) else item)
-            sent = i * (silent + 1)
-            add(sent / rate, command, min(silent, lines - sent - 1))
+            add(i / rate, command)
     add(duration + 0.7, "STAT")
     data = "".join(f["wire"] for f in frames).encode("ascii")
     return dict(frames=frames, input_sha256=sha(data), duration_us=round(duration * 1e6),
@@ -206,8 +211,12 @@ def match(frames, sends, replies, drops, suite):
     # A missing reply must not shift all subsequent signatures. Advance only
     # to an already sent compatible request; identical signatures stay FIFO.
     rows = [dict(send_end_us=t, expected=f["expected"], received=None, recv_end_us=None,
-                 latency_ms=None, status="timed_out") for f, t in zip(frames, sends)]
+                 latency_ms=None, status="timed_out") for f, t in zip(frames, sends)
+            if f["expected"] is not None]
     pending = list(range(len(rows) - 1))
+    probes = {}
+    if suite == "silent_cpu":
+        probes = {rows[i]["expected"]: i for i in pending if rows[i]["expected"] != "STAT"}
     if suite == "contract":
         require(len(drops) == 1, "contract: expected one ERR line_drop")
         drop = next(i for i in pending if rows[i]["expected"] == "ERR line_drop")
@@ -218,26 +227,33 @@ def match(frames, sends, replies, drops, suite):
     for value, us in replies:
         if value == "ERR line_drop":
             index = drop
+        elif suite == "silent_cpu" and value != "STAT":
+            if value in ("ERR parse_service", "ERR parse_timeout"):
+                # A parse error may be from a silent line or a probe.
+                unattributed.append(dict(received=value, recv_end_us=us))
+                continue
+            # A tagged reply can never stand in for a dropped probe or STAT.
+            require(value in probes, "unsolicited reply")
+            index = probes[value]
+            pos = max(pos, index + 1)
         elif us >= sends[-1]:
             index = len(rows) - 1
-        elif value in ("ERR parse_service", "ERR parse_timeout") and suite == "silent_cpu":
-            # No identifier distinguishes a failed silent line from a failed probe.
-            unattributed.append(dict(received=value, recv_end_us=us))
-            continue
         else:
-            require(pos < len(pending) and sends[pending[pos]] <= us, "unsolicited reply")
+            require(pos < len(pending) and rows[pending[pos]]["send_end_us"] <= us,
+                    "unsolicited reply")
             index = pending[pos]
             for i in range(pos, len(pending)):
                 candidate = pending[i]
-                if sends[candidate] > us:
+                if rows[candidate]["send_end_us"] > us:
                     break
                 if rows[candidate]["expected"] == value:
                     index, pos = candidate, i
                     break
             pos += 1
         row = rows[index]
-        require(row["received"] is None and us >= sends[index], "unexpected or early reply")
-        row.update(received=value, recv_end_us=us, latency_ms=(us - sends[index]) / 1000,
+        sent = row["send_end_us"]
+        require(row["received"] is None and us >= sent, "unexpected or early reply")
+        row.update(received=value, recv_end_us=us, latency_ms=(us - sent) / 1000,
                    status="matched" if value == row["expected"] else "mismatched")
     return rows, unattributed
 
@@ -278,7 +294,7 @@ def decode(record, raw):
             minimum[key] = min(minimum.get(key, free), free)
     final = stats[-1]
     offered = sum(f["wire"].count("\n") for f in frames[:-1])
-    # Includes silent lines, not just the PING/STAT subset. CNC bypasses the
+    # Includes silent lines, not just the solicited frames. CNC bypasses the
     # service and the deliberate framing rejection is not a parser request.
     parser_inputs = sum(f["wire"].count("\n") for f in frames[:-1]
                         if f["expected"] not in ("ERR unsupported", "ERR line_drop"))
