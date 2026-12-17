@@ -130,10 +130,25 @@
 
 ## 4. 复盘（待实测后填写，严禁事前预填）
 
-### 4.1 G3-A 中途复盘与 G3-B 预测锁定（待 G3-A 完成后回填）
-- G3-A 原始证据目录与 ELF 哈希清单：待回填
-- G3-A 最小复现与最小反例（串口饱和对照 / `L-CPU` 等量计算对照 / `prio 0 vs 3` / F303 `20K+20K` 实装栈高水位）：待回填
-- 基于 G3-A 锁定给 G3-B 的定量预测与周期截止期目标（须在 G3-B 采数前提交）：待回填
+### 4.1 G3-A 中途复盘与 G3-B 预测锁定（2026-12-17 G3-A 实测完成后回填，锁定于 G3-B 任何代码与采数之前）
+- **G3-A 原始证据目录与 ELF 哈希清单**：
+  - 固件基线提交：`exp/hybrid-isolation @ 51d39f6`（默认 4 任务 `app-protected-ref`、`memory/f303-protected.x`、`memory/f411-protected.x` 及内核核心零改动）；串口压测与独立审计工具提交：`df44b0b`（`p4_uart_stress.ps1` / `p4_analyze.py` / `test_p4_analyze.py`，34/34 Python 单测 + PowerShell 5.1 AST 0 错）。
+  - 归档目录：`runs/hybrid-g3a/builds/manifest.json`（19 份 ARM Release ELF 完整 SHA-256、符号尺寸与零 `mpu_audit:` 字符串泄漏检查 + 2 份 `f303-H-U` 编译/链接拒绝负例日志）、`runs/hybrid-g3a/qemu-p4/`（5 任务 QEMU MPU 回归与 4 项非法预检拒绝日志）、`runs/hybrid-g3a/mpu-audit/`（双板 4/5 任务硬件 `MPU->CTRL/RNR/RBAR/RASR` 实读日志，全部 `MPU OK`）、`runs/hybrid-g3a/f411/`（62 组条件 / 278 个冷复位区组）、`runs/hybrid-g3a/f303/`（55 组条件 / 247 个冷复位区组，含 `f303-L-CPU-silent_cpu-4500` 4 成功 + 1 `dropping=true` 原始日志）。
+  - 仓内结构化报告与台账：[g3a_p4_silicon_report.md](g3a_p4_silicon_report.md)、[runs.csv](runs.csv)（追加 525 行）、[memory.csv](memory.csv)（追加 15 份非审计 P4 ELF 与实测栈最低余量）、[findings.csv](findings.csv)（新增 `F05`–`F08`）、[gates.csv](gates.csv)（`G3 参考应用` 置为 `通过`）。
+- **G3-A 最小复现与四项否证条件判决（F05–F08）**：
+  1. **否证 #1（串口饱和与遥测输出混杂）——实证成立（F05）**：在 115200 bps `wire_heavy 95 Hz`（`ECHO 120B`）下，`H-T-p0` 与 `H-T-p3` 几乎重合（F411 `83.01% vs 82.85%`、F303 `83.17% vs 80.58%`、`p50 ≈ 277 ms`），完全掩盖了无 TX 饱和时的 `-41%..-43%` 优先级吞吐崩塌；且在 `cli_mix 180 Hz` 处仅多输出 75 B `P4STAT` 或 105 B `TASK pid=5` 即可使 `p50` 漂移 `+6.4..51 ms`。通过零 TX 静默解析流（`silent_cpu` + 唯一标签 `ECHO pXXXX`）成功彻底剥离串口带宽混杂。
+  2. **否证 #2（`L-CPU` 等量本地负载对照）——精确劈分（F06）**：
+     - 对 **`H-T-p0`（`Parser prio=0 > Command prio=1 > RX prio=2`）**：否证条件 #2 **成立**。在 72 MHz 无 ART 的 F303 `silent_cpu 4500 Hz` 下，`H-T-p0`（完成率 `47.74%`、`rxov=23,527`、`line_drop=582`、`p50=51.0 ms`）与 `L-CPU`（`48.79%`、`rxov=20,495`、`line_drop=621`、`p50=48.1 ms`）高度一致（`3000 Hz` 下 `76.83% vs 77.82%`），说明 `H-T-p0` 的吞吐天花板与 `RX` 饿死溢出主要由纯 CPU 执行耗时（`~135..208 μs`）驱动。
+     - 对 **`H-T-p3`（`Parser prio=3 < RX prio=2`，与 `TX prio=3` 同级）**：否证条件 #2 **不成立——暴露出同域方案（`L`）不存在的“优先级隔离两难”**。`H-T-p3` 在 F303 `4500 Hz` 上将串口溢出彻底清零（`rxov: 23,527 -> 0`、`line_drop: 582 -> 0`、`p50: 51.0 -> 20.1 ms`），将不可控硬件丢字节收敛为有界 `cmd_drop`，但付出两项超出 `L-CPU` 的残余代价：① 吞吐再降 `-40.7%`（F411: `72.37% -> 42.90%`）至 `-43.0%`（F303: `47.74% -> 27.19%`）；② 即便在 **100% 零丢包的可持续 `cli_mix 72/108 Hz`** 下，因与 `TX(prio=3)` 共享时间片，双板端到端延迟均出现 95% CI 完全不重叠的稳定抬升（`p50 +6.9..8.1 ms`，`p95 +8.5..14.8 ms`）。
+  3. **否证 #3（双客户端旧请求队列挤压）——实证排除并诚实撤回（F07）**：双板 525 个区组（含 `H-T-d1` `depth=1` 与 `PhaseOffsetMs=250` 相位错开）全程 `parse_timeout=0`、`rx_unknown=0`、`health_rx_unknown=0`、`stale_tasks=0`；`depth=1` 与相位 250 ms 结果无统计变化。按预登记纪律**明确撤回** G3-A 下的“双客户端旧请求占槽挤压”解释；唯一捕获的边缘恢复异常是 `f303-L-CPU 4500 Hz` block 5 中密集 `rxov` 尾端留下的 `LineAssembler.dropping=true` 吞掉了后续单条 `STAT`（整机存活无复位）。
+  4. **否证 #4（F303 5 任务 `20K+20K` 与 `2 KiB` 栈可行性）——实机通过（F08）**：`f303-H-U` 编译/链接分别拒绝与溢出 `+2,412 B`；路线 A `f303-H-T` 精确止于 `18,644 B`（`__sheap=0x200048d8`，低于 `0x20005000` 达 `1,836 B`），双板真实硬件 MPU 读回全过 `MPU OK tasks=4/5`，F303 5 任务 113 个压力区组实测最低栈余量 `pid=4 Health 936 B (46.4%)`、`pid=1 Command 1,168 B (57.9%)`、`pid=5 Parser 1,792 B (88.9%)`，全程 `0` 栈预警。
+- **基于 G3-A 锁定给 G3-B（`apps/app-an336-exp` 周期系统）的定量预测与周期截止期目标（冻结于 G3-B 实施前）**：
+  - **受控拓扑与资源边界**：`L-T` 3 个非特权任务（`Sampler+Processor prio=1` + 独立 MPU `Verifier prio=2` + 低优先级 UART `Publisher prio=3`；配 `L-CPU` 等量计算对照）；`H-T` 4 个非特权任务（`Sampler prio=1` + 独立 MPU `Processor prio=0` vs `prio=3` + 独立 MPU `Verifier prio=2` + `Publisher prio=3`），双板（含 F303 原生 `24K+16K` 4×4 KiB 布局）均借助路线 A 静态特化物理可装且全程 `0` 栈预警。
+  - **锁定周期与截止期目标**：主实验采用三个离散采样周期 **`T = 5 ms (200 Hz)`、`T = 2 ms (500 Hz)`、`T = 1 ms (1,000 Hz)`**，以 **`Verifier` 必须在当期下一次采样前完成校验（硬截止期 `D = T`，并同步观测端到端 `data_age`）** 作为外部周期截止期目标；每个周期下强制做 **`Publisher` 关闭（零串口背压） vs `Publisher` 突发饱和（115200 bps 串口背压）** 配对对照。
+  - **定量预测 P1（无 `Publisher` 饱和时的纯净跨域增量与 `L-CPU` 重合）**：`Publisher` 关闭时，相对 `L-T`，`H-T-p0` 使单次 `Sampler -> Processor` 处理耗时增加 **`+10,000..+11,500 cy`（F411，`~120..137 μs`）** 与 **`+12,500..+14,500 cy`（F303，`~174..201 μs`）**，`Verifier` `data_age` 同步右移同幅度；在 `T = 5 ms / 2 ms` 下 `L-T / L-CPU / H-T-p0` 均保持 **`0%` 截止期错失**且 `H-T-p0` 与 `L-CPU` 的周期耗时差在 `<= 15%` 内。
+  - **定量预测 P2（`Publisher` 开启触发 G3-A F06 优先级时间片争用迁移）**：当 `Processor` 设为低于 `Verifier`、与 `Publisher` 同级的 `prio=3`（`H-T-p3`）时：① `Publisher` **关闭**下 `H-T-p3` 相对 `H-T-p0` 仅增加 G2 F03 的双拷贝与调度差（`+200..+800 cy`，`T = 5 ms` 仍为 **`0%` 错失**）；② `Publisher` **突发饱和开启**后，`Publisher(prio=3)` 与 `Processor(prio=3)` 发生同级时间片争用，`H-T-p3` 的 `Verifier` `data_age` p95 将跳升 **`+8..+15 ms`** 并在 **`T = 5 ms` 与 `T = 2 ms` 下确定性触发 `deadline_miss > 5%`**，而同期 `L-T`、`L-CPU` 与 `H-T-p0`（及将 `Publisher` 降至 `prio=4` 的常规修复组）均保持 **`0%` 错失**。
+  - **定量预测 P3（高频 `T = 1 ms` 窗口拉伸与 G3-B 否证条件 #5）**：在 `T = 1 ms` 且关闭 `Publisher` 时，`H-T-p0` 占用 ~`15%..25%` 周期但仍应维持低/零错失；若在关闭 `Publisher` 且调整优先级（`Processor prio=0` 或 `Publisher prio=4`）后，`H` 与 `L-CPU` 在全部 `T = 5 / 2 / 1 ms` 下均不再存在超期差距，则按否证条件 #5 将 F06 严谨限定为**“静态优先级配置约束（隔离服务优先级须高于低优先级发布任务，或避免与其同级）”**，不夸大为不可规避的跨域 IPC 失效。
+  - **定量预测 P4（第二组件复用成本）**：将 G1–G3A 的窄接口 + `L/H` 双部署模式复用到独立业务组件 `TrafficProcessor`（`apps/app-an336-exp`）时，触碰的**内核/BSP 共享文件数 `<= 2`**（核心微内核零改动），并在 G3-B 实测后精确统计新增/修改文件数与代码行数。
 
 ### 4.2 G3 最终复盘与 G4 门控决定（待 G3-B 完成后回填）
 - G3-B 原始证据目录与反例核验结果：待回填
