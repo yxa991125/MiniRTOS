@@ -8,11 +8,11 @@ pub mod monitor;
 pub mod protection;
 
 /// Checked after Cargo feature unification by product firmware.
-pub const FIXTURES_ENABLED: bool = cfg!(any(
+pub const FIXTURES_ENABLED: bool = NON_MESSAGE_FIXTURES_ENABLED || cfg!(feature = "message-fixture");
+pub const NON_MESSAGE_FIXTURES_ENABLED: bool = cfg!(any(
     feature = "mpu-probe-fixture",
     feature = "uart-fixture",
     feature = "boundary-fault-fixture",
     feature = "aux-uart-fixture",
     feature = "rpc-identity-fixture",
-    feature = "message-fixture",
 ));

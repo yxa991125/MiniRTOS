@@ -61,6 +61,7 @@ dependencies = [
  "cortexos-command-parser",
  "cortexos-core",
  "cortexos-isolation",
+ "cortexos-parse-service",
  "cortexos-services",
  "cortexos-types",
  "panic-halt",

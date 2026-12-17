@@ -77,6 +77,8 @@ pub const MAX_TASKS: usize = scheduler::MAX_TASKS;
 
 #[cfg(feature = "mpu")]
 pub use crate::task::protection::is_unprivileged_thread;
+#[cfg(feature = "p4-mpu-audit")]
+pub(crate) use crate::task::protection::activate;
 
 #[inline]
 pub fn init() {

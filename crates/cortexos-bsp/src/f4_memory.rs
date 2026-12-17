@@ -47,6 +47,14 @@ pub const REFERENCE_DOMAINS: [Domain; 4] = [
     PROTECTED_DOMAINS[4],
     PROTECTED_DOMAINS[2],
 ];
+/// P4 uses only the first 4 KiB of the reserved 32 KiB arena.
+pub const REFERENCE_DOMAINS_P4: [Domain; 5] = [
+    REFERENCE_DOMAINS[0],
+    REFERENCE_DOMAINS[1],
+    REFERENCE_DOMAINS[2],
+    REFERENCE_DOMAINS[3],
+    Domain::from_arena(PROTECTED_DOMAINS[0].arena.start, 4 * 1024, 2 * 1024).unwrap(),
+];
 /// Driver, peer.
 pub const BENCH_DOMAINS: [Domain; 2] = [PROTECTED_DOMAINS[1], PROTECTED_DOMAINS[2]];
 

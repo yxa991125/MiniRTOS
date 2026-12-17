@@ -1,5 +1,6 @@
 ﻿/target
 /host_tests/target
+/host_tests/p4/target
 /tests/qemu_mpu/target
 /tests/qemu_scheduler/target
 /tests/fixtures/app_isolation_probe/target

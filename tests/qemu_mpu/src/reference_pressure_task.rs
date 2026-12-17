@@ -16,7 +16,15 @@ pub mod protection{
     use cortexos_isolation::gate::{WAITS, COPIES};
     use cortexos_types::wait::{WaitKey, WaitKind};
     pub fn reference_queues()->[u32;5]{[5,8,9,10,11].map(|slot|channels::inspect(slot).unwrap())}
-    pub fn reference_copies_zero()->bool{free(|cs|COPIES.borrow(cs).borrow().iter().all(|row|row.iter().all(|b|*b==0)))}
+    pub fn reference_copies_zero() -> bool {
+        free(|cs| {
+            let copies = COPIES.borrow(cs).borrow();
+            (0..crate::kernel::MAX_TASKS).all(|pid| {
+                let row = copies.slice(pid, cortexos_types::config::MESSAGE_MAX_PAYLOAD).unwrap();
+                row.iter().all(|&b| b == 0)
+            })
+        })
+    }
     pub fn reference_pending(pid:usize)->bool{free(|cs|WAITS.borrow(cs).borrow().ticket(pid).is_some())}
     pub fn reference_tx_waiting(pid:usize)->bool{
         free(|cs|{

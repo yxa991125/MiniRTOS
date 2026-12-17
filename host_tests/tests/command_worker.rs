@@ -1,5 +1,9 @@
 #![allow(dead_code)]
 #[path = "../../apps/app-protected-ref/src/app_protocol.rs"]
+#[cfg_attr(
+    any(feature = "p4-parse-local", feature = "p4-parse-remote"),
+    allow(unused_imports)
+)]
 mod app_protocol;
 #[path = "../../apps/app-protected-ref/src/app_state.rs"]
 mod app_state;
@@ -14,6 +18,8 @@ mod kernel {
     pub use crate::health::{HealthSnapshot, TaskInfo};
     pub use crate::syscall_abi::{Error as ServiceError, ErrorCode as ServiceErrorCode};
     pub use crate::uart::UartSnapshot;
+    #[cfg(feature = "p4-parse-remote")]
+    pub use cortexos_types::{message::Received, rpc::RequestId};
 }
 #[path = "../../apps/app-protected-ref/src/command_output.rs"]
 mod command_output;
@@ -23,7 +29,12 @@ use app_protocol::LedCommand;
 use app_state::CommandPrivate;
 use kernel::*;
 use std::collections::VecDeque;
+const P4_LINES: usize = cfg!(any(feature = "p4-parse-local", feature = "p4-parse-remote")) as usize;
 struct Io {
+    #[cfg(feature = "p4-parse-remote")]
+    parse_error: Option<ServiceErrorCode>,
+    #[cfg(feature = "p4-parse-remote")]
+    wrong_id: bool,
     input: VecDeque<Vec<u8>>,
     records: Vec<Vec<u8>>,
     sleeps: Vec<u32>,
@@ -40,6 +51,10 @@ struct Io {
 impl Io {
     fn new() -> Self {
         Self {
+            #[cfg(feature = "p4-parse-remote")]
+            parse_error: None,
+            #[cfg(feature = "p4-parse-remote")]
+            wrong_id: false,
             input: VecDeque::new(),
             records: vec![],
             sleeps: vec![],
@@ -117,6 +132,26 @@ fn t(pid: u32) -> TaskInfo {
     }
 }
 impl command_worker::Io for Io {
+    #[cfg(feature = "p4-parse-remote")]
+    fn parse_rpc(
+        &mut self,
+        input: &[u8],
+        packet: &mut [u8; 24],
+    ) -> Result<(RequestId, Received), ServiceError> {
+        use cortexos_parse_service::{OP_PARSE_COMMAND, handle_request};
+        if let Some(code) = self.parse_error {
+            return Err(ServiceError::new(code));
+        }
+        let id = RequestId::from_raw(73).unwrap();
+        packet[8..].copy_from_slice(&handle_request(OP_PARSE_COMMAND, input).unwrap());
+        Ok((
+            id,
+            Received {
+                tag: id.raw() + u32::from(self.wrong_id),
+                len: 16,
+            },
+        ))
+    }
     fn heartbeat(&mut self) -> Result<(), ServiceError> {
         self.heartbeats += 1;
         Ok(())
@@ -192,6 +227,16 @@ fn state() -> CommandPrivate {
         line: [0; 192],
         output: [0; 512],
         request_sequence: 0,
+        #[cfg(any(feature = "p4-parse-local", feature = "p4-parse-remote"))]
+        parse_ok: 0,
+        #[cfg(any(feature = "p4-parse-local", feature = "p4-parse-remote"))]
+        parse_timeout: 0,
+        #[cfg(any(feature = "p4-parse-local", feature = "p4-parse-remote"))]
+        parse_err: 0,
+        #[cfg(any(feature = "p4-parse-local", feature = "p4-parse-remote"))]
+        rx_rpc_ok: 0,
+        #[cfg(any(feature = "p4-parse-local", feature = "p4-parse-remote"))]
+        rx_rpc_unknown: 0,
     }
 }
 #[test]
@@ -229,7 +274,7 @@ fn stat_queries_rx_and_preserves_full_report_fields() {
     let mut io = Io::new();
     io.command(&mut s, "STAT");
     assert_eq!(io.calls, ["rx"]);
-    assert_eq!(io.records.len(), 3);
+    assert_eq!(io.records.len(), 3 + P4_LINES);
     assert_eq!(
         std::str::from_utf8(&io.records[0]).unwrap(),
         "STAT uptime=1000ms reset=power_on wd=true feeds=7 live=2 hb=1 stale=0 stack_warn=0 rx=10 tx=11 rxov=0 txov=0 rxerr=0 txerr=2 txrec=3 rx_pending=4 tx_pending=5 line_drop=2 cmd_drop=3 queue=0\r\n"
@@ -331,6 +376,14 @@ fn formatters_reject_short_buffers_and_fit_maximum_counters_without_truncation()
 
 struct ReferenceIo(Io);
 impl command_worker::Io for ReferenceIo {
+    #[cfg(feature = "p4-parse-remote")]
+    fn parse_rpc(
+        &mut self,
+        input: &[u8],
+        packet: &mut [u8; 24],
+    ) -> Result<(RequestId, Received), ServiceError> {
+        command_worker::Io::parse_rpc(&mut self.0, input, packet)
+    }
     fn heartbeat(&mut self) -> Result<(), ServiceError> {
         command_worker::Io::heartbeat(&mut self.0)
     }
@@ -470,7 +523,7 @@ fn reference_stat_uses_only_rx_and_the_actual_task_list_without_cnc_lines() {
     let mut s = state();
     io.command(&mut s, "STAT").unwrap();
     assert_eq!(io.0.calls, ["rx"]);
-    assert_eq!(io.0.records.len(), 6);
+    assert_eq!(io.0.records.len(), 6 + P4_LINES);
     assert!(io.0.leds.is_empty() && io.0.pwms.is_empty());
     assert!(
         io.0.text()
@@ -534,7 +587,7 @@ fn reference_backpressure_retries_records_not_controls_or_rx_queries() {
     io.0.backpressure = 2;
     io.command(&mut s, "STAT").unwrap();
     assert_eq!(io.0.calls, ["rx"]);
-    assert_eq!(io.0.records.len(), 4);
+    assert_eq!(io.0.records.len(), 4 + P4_LINES);
     assert_eq!(io.0.sleeps, [1, 1, 1, 1, 1]);
     assert!(io.0.heartbeats >= 10);
 }
@@ -603,4 +656,75 @@ fn ordinary_reference_has_no_timing_command() {
     command_worker::reference_handle(&mut s, &mut io, text.len()).unwrap();
     assert_eq!(io.text(), "ERR unknown\r\n");
     assert!(io.calls.is_empty());
+}
+
+#[cfg(any(feature = "p4-parse-local", feature = "p4-parse-remote"))]
+#[test]
+fn p4_stat_counts_completions_not_cnc_or_output_retries() {
+    let mut s = state();
+    let mut io = Io::new();
+    for text in [
+        "  CNC BAD",
+        "  ECHO   hello   world  ",
+        "PWM 101",
+        "LED BAD",
+    ] {
+        io.command(&mut s, text);
+    }
+    assert_eq!(
+        io.text(),
+        "ERR unsupported\r\nhello   world\r\nERR pwm\r\nERR led\r\n"
+    );
+    assert!(io.leds.is_empty() && io.pwms.is_empty());
+    io.backpressure = 2;
+    io.command(&mut s, "STAT");
+    assert!(
+        io.text()
+            .ends_with("P4STAT parse_ok=4 parse_timeout=0 parse_err=0 rx_ok=1 rx_unknown=0\r\n")
+    );
+    io.rx_error = Some(ServiceErrorCode::OutcomeUnknown);
+    io.command(&mut s, "STAT");
+    assert!(
+        io.text()
+            .ends_with("P4STAT parse_ok=5 parse_timeout=0 parse_err=0 rx_ok=1 rx_unknown=1\r\n")
+    );
+    assert_eq!(io.text().matches("P4STAT").count(), 2);
+}
+
+#[cfg(feature = "p4-parse-remote")]
+#[test]
+fn p4_timeout_and_foreign_replies_never_dispatch_controls_or_stat() {
+    let mut s = state();
+    let mut io = Io::new();
+    for code in [
+        ServiceErrorCode::TimeoutNotSubmitted,
+        ServiceErrorCode::OutcomeUnknown,
+        ServiceErrorCode::TimedOut,
+    ] {
+        io.parse_error = Some(code);
+        for text in ["LED ON", "PWM 45", "STAT"] {
+            io.command(&mut s, text);
+        }
+    }
+    io.command(&mut s, "CnC STATUS");
+    assert_eq!(
+        io.text(),
+        "ERR parse_timeout\r\n".repeat(9) + "ERR unsupported\r\n"
+    );
+    io.parse_error = Some(ServiceErrorCode::Denied);
+    io.command(&mut s, "LED ON");
+    io.parse_error = None;
+    io.wrong_id = true;
+    io.command(&mut s, "PWM 45");
+    assert!(
+        io.text()
+            .ends_with("ERR parse_service\r\nERR parse_service\r\n")
+    );
+    assert!(io.leds.is_empty() && io.pwms.is_empty() && io.calls.is_empty());
+    io.wrong_id = false;
+    io.command(&mut s, "STAT");
+    assert!(
+        io.text()
+            .ends_with("P4STAT parse_ok=1 parse_timeout=9 parse_err=2 rx_ok=1 rx_unknown=0\r\n")
+    );
 }

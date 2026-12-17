@@ -21,6 +21,35 @@ impl kernel::StaticTask for HealthPrivate {
     const ENTRY: fn(&'static mut Self) -> ! = health;
 }
 
+#[cfg(feature = "p4-parse-remote")]
+impl kernel::StaticTask for crate::app_state::ParserPrivate {
+    const ENTRY: fn(&'static mut Self) -> ! = parser;
+}
+
+#[cfg(feature = "p4-parse-remote")]
+fn parser(state: &'static mut crate::app_state::ParserPrivate) -> ! {
+    use cortexos_parse_service::handle_request;
+    use kernel::{ServiceErrorCode as E, Wait};
+
+    assert!(kernel::is_unprivileged_thread());
+    loop {
+        kernel::heartbeat_own(HEALTH).expect("Parser heartbeat");
+        let req = match kernel::rpc_accept(PARSE_REQ, &mut state.packet, Wait::For(200)) {
+            Ok(req) => req,
+            Err(e) if e.code == E::TimedOut => continue,
+            Err(e) => panic!("Parser accept: {e:?}"),
+        };
+        let payload = req.payload(&state.packet).expect("Parser envelope");
+        // A malformed request gets an invalid version, never a valid command.
+        let reply = handle_request(req.opcode, payload).unwrap_or([0; 16]);
+        match kernel::rpc_reply(PARSE_REP, req.id, &reply) {
+            Ok(()) => {}
+            Err(e) if e.code == E::StaleRequest => continue,
+            Err(e) => panic!("Parser reply: {e:?}"),
+        }
+    }
+}
+
 pub(crate) fn command(state: &'static mut CommandPrivate) -> ! {
     assert!(kernel::is_unprivileged_thread());
     command_worker::reference_run(

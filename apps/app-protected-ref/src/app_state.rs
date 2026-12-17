@@ -29,6 +29,21 @@ pub struct CommandPrivate {
     pub line: [u8; MAX_LINE_LEN],
     pub output: [u8; OUTPUT_RECORD_BYTES],
     pub request_sequence: u32,
+    #[cfg(any(feature = "p4-parse-local", feature = "p4-parse-remote"))]
+    pub parse_ok: u32,
+    #[cfg(any(feature = "p4-parse-local", feature = "p4-parse-remote"))]
+    pub parse_timeout: u32,
+    #[cfg(any(feature = "p4-parse-local", feature = "p4-parse-remote"))]
+    pub parse_err: u32,
+    #[cfg(any(feature = "p4-parse-local", feature = "p4-parse-remote"))]
+    pub rx_rpc_ok: u32,
+    #[cfg(any(feature = "p4-parse-local", feature = "p4-parse-remote"))]
+    pub rx_rpc_unknown: u32,
+}
+
+#[cfg(feature = "p4-parse-remote")]
+pub struct ParserPrivate {
+    pub packet: [u8; 204],
 }
 
 pub struct TxPrivate {

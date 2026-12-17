@@ -1,4 +1,9 @@
-//! Fixed peer and trusted observations; all four task loops and kernel paths are production.
+//! Fixed peer and trusted observations; task loops and kernel paths are production.
+const P4: bool = cfg!(feature = "p4-parse-remote");
+const N: usize = if P4 { 5 } else { 4 };
+const LIVE: &str = if P4 { "6" } else { "5" };
+const HEARTBEATS: &str = if P4 { "5" } else { "4" };
+const FIRST: usize = if P4 && !cfg!(feature = "p4-parser-low-prio") { 4 } else { 0 };
 use crate::{
     kernel, reference_case as plan,
     task::{
@@ -18,10 +23,10 @@ use cortexos_types::mpu_region;
 
 static SELECTED: AtomicU32 = AtomicU32::new(u32::MAX);
 static CREATED: AtomicU32 = AtomicU32::new(0);
-static IDS: [AtomicU32; 4] = [const { AtomicU32::new(u32::MAX) }; 4];
-static SHAPES: Mutex<RefCell<[[u32; 5]; 4]>> = Mutex::new(RefCell::new([[0; 5]; 4]));
-static CALLS: [[AtomicU32; 30]; 4] = [const { [const { AtomicU32::new(0) }; 30] }; 4];
-static SLEEPS: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
+static IDS: [AtomicU32; N] = [const { AtomicU32::new(u32::MAX) }; N];
+static SHAPES: Mutex<RefCell<[[u32; 5]; N]>> = Mutex::new(RefCell::new([[0; 5]; N]));
+static CALLS: [[AtomicU32; 30]; N] = [const { [const { AtomicU32::new(0) }; 30] }; N];
+static SLEEPS: [AtomicU32; N] = [const { AtomicU32::new(0) }; N];
 #[cfg(feature="reference-authorization")]
 static BLOCKS: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
 static FIRST_SWITCH: AtomicU32 = AtomicU32::new(u32::MAX);
@@ -189,7 +194,9 @@ pub fn run() -> ! {
     );
     #[cfg(feature="reference-preflight")]
     { crate::reference_preflight_fixture::run() }
-    #[cfg(not(feature="reference-preflight"))]
+    #[cfg(feature = "p4-parse-remote")]
+    { crate::reference_p4::run() }
+    #[cfg(not(any(feature="reference-preflight", feature="p4-parse-remote")))]
     { crate::protected_startup::run() }
 }
 
@@ -241,20 +248,27 @@ fn trace(event: TraceEvent) {
     #[cfg(feature="reference-pressure")]
     crate::reference_pressure_fixture::trace(event);
     if event.kind == TraceEventKind::TaskCreate {
-        assert!((1..=4).contains(&event.aux));
-        let index = event.aux - 1;
+        #[cfg(not(feature = "p4-parse-remote"))]
+        let index = {
+            assert!((1..=4).contains(&event.aux));
+            event.aux - 1
+        };
+        #[cfg(feature = "p4-parse-remote")]
+        let index = event.pid - 1;
+        assert!(index < N);
+        assert_eq!(event.aux, expected_priority(index) as usize);
         assert_eq!(
             IDS[index].swap(event.pid as u32, Ordering::AcqRel),
             u32::MAX
         );
         let count = CREATED.fetch_add(1, Ordering::AcqRel) + 1;
-        if count == 4 {
+        if count == N as u32 {
             let priorities = scheduler::task_priorities();
             for (pid, priority) in priorities.iter().enumerate() {
                 assert_eq!(*priority, scheduler::task_priority(pid).unwrap_or(u8::MAX));
             }
-            assert_eq!(priorities.iter().filter(|p| **p != u8::MAX).count(), 5);
-            hprintln!("REFERENCE_PRIORITIES slots=8 occupied=5 missing=3 scalar_equivalent=true");
+            assert_eq!(priorities.iter().filter(|p| **p != u8::MAX).count(), N + 1);
+            hprintln!("REFERENCE_PRIORITIES slots=8 occupied={} missing={} scalar_equivalent=true", N + 1, 7 - N);
             assert_eq!(event.tick, 0);
             assert_eq!(kernel::trace_counters().pendsv_requests, 0);
             assert_eq!(uart_io::claimed_mask(), 1);
@@ -263,7 +277,7 @@ fn trace(event: TraceEvent) {
                     let d = crate::reference_app_config::DOMAINS[index];
                     assert_eq!(
                         kernel::task_priority(IDS[index].load(Ordering::Acquire) as usize),
-                        Some((index + 1) as u8)
+                        Some(expected_priority(index))
                     );
                     for offset in 0..shape[1] as usize {
                         assert_eq!(
@@ -295,7 +309,7 @@ fn trace(event: TraceEvent) {
             .is_ok()
             && SELECTED.load(Ordering::Acquire) == 1
         {
-            let pid = IDS[0].load(Ordering::Acquire) as usize;
+            let pid = IDS[FIRST].load(Ordering::Acquire) as usize;
             assert_eq!((event.pid, event.aux), (pid, pid));
             // SysTick may re-pend before lower-priority PendSV under host timing.
             // Prove pre-entry tail-chaining by the saved frame and zero new requests.
@@ -306,8 +320,8 @@ fn trace(event: TraceEvent) {
                     .flatten()
                     .all(|count| count.load(Ordering::Relaxed) == 0)
             );
-            let top = crate::reference_app_config::DOMAINS[0].stack.end().unwrap();
-            let pc = free(|cs| SHAPES.borrow(cs).borrow()[0][3]);
+            let top = crate::reference_app_config::DOMAINS[FIRST].stack.end().unwrap();
+            let pc = free(|cs| SHAPES.borrow(cs).borrow()[FIRST][3]);
             assert_eq!(read(top - 8) & !1, pc & !1);
             assert_eq!(read(top - 40), 3);
             assert_eq!(read(top - 36), 0xFFFF_FFFD);
@@ -321,11 +335,15 @@ fn trace(event: TraceEvent) {
     }
 }
 
+fn expected_priority(role: usize) -> u8 {
+    if role < 4 { (role + 1) as u8 } else if cfg!(feature = "p4-parser-low-prio") { 3 } else { 0 }
+}
+
 pub fn before_svc(sp: *mut u32, exc: u32) {
     let pid = kernel::current_pid().unwrap();
     let r = role(pid);
     let domain = crate::reference_app_config::DOMAINS[r];
-    assert_eq!(kernel::task_priority(pid), Some((r + 1) as u8));
+    assert_eq!(kernel::task_priority(pid), Some(expected_priority(r)));
     assert!(
         matches!(scheduler::current_privilege(), Some(TaskPrivilege::Protected(d)) if d == domain)
     );
@@ -368,6 +386,11 @@ pub fn before_svc(sp: *mut u32, exc: u32) {
     let op = crate::task::syscall_abi::operation(selector).expect("invalid production selector")
         as usize;
     assert!((1..=29).contains(&op));
+    #[cfg(feature = "p4-parse-remote")]
+    if matches!(op, 9..=12) {
+        crate::reference_p4::rpc(r, op, read(sp as usize + 4));
+    }
+    #[cfg(not(feature = "p4-parse-remote"))]
     if op == 9 || op == 12 {
         assert!(r == 0 || r == 3);
         assert_eq!(
@@ -444,8 +467,8 @@ pub fn observe_byte(byte: u8) {
         if text.starts_with("health:") {
             assert!(
                 field(text, "wd=", "true")
-                    && field(text, "live=", "5")
-                    && field(text, "hb=", "4")
+                    && field(text, "live=", LIVE)
+                    && field(text, "hb=", HEARTBEATS)
                     && field(text, "stale=", "0")
             );
             c.health |= field(text, "line_drop=", "1");
@@ -471,8 +494,8 @@ pub fn observe_byte(byte: u8) {
                 assert!(text.starts_with("STAT "));
                 for (key, value) in [
                     ("wd=", "true"),
-                    ("live=", "5"),
-                    ("hb=", "4"),
+                    ("live=", LIVE),
+                    ("hb=", HEARTBEATS),
                     ("stale=", "0"),
                     ("line_drop=", "1"),
                     ("cmd_drop=", "0"),
@@ -480,6 +503,9 @@ pub fn observe_byte(byte: u8) {
                     assert!(field(text, key, value));
                 }
                 c.stat_header = true;
+            } else if P4 && c.task_mask == members() | 1 {
+                assert_eq!(text, "P4STAT parse_ok=15 parse_timeout=0 parse_err=0 rx_ok=1 rx_unknown=0");
+                c.step += 1;
             } else {
                 let rest = text
                     .strip_prefix("TASK pid=")
@@ -495,7 +521,7 @@ pub fn observe_byte(byte: u8) {
                 assert_ne!((members() | 1) & bit, 0);
                 assert_eq!(c.task_mask & bit, 0);
                 c.task_mask |= bit;
-                if c.task_mask == members() | 1 {
+                if !P4 && c.task_mask == members() | 1 {
                     c.step += 1;
                 }
             }
@@ -563,7 +589,7 @@ pub fn on_tick(now: u32) {
     if ready && uart_io::app_stats().tx_pending == 0 {
         let (_, pending) = crate::task::protection::probe_wait_snapshot();
         let health = IDS[3].load(Ordering::Acquire) as usize;
-        if pending == 2
+        if pending == 2 + usize::from(P4)
             && matches!(
                 scheduler::task_diagnostics_cached(health).unwrap().state,
                 crate::task::tcb::TaskState::Sleeping
@@ -583,10 +609,10 @@ fn receipt(now: u32) {
     assert_eq!(FAST_IRQS.load(Ordering::Acquire), 1);
     assert_eq!(DEFERRED_IRQS.load(Ordering::Acquire), 1);
     hprintln!("REFERENCE_IRQ fast=1 deferred=1 svc_priority=16 basepri=16 pendsv_preserved=true ring=true valid=true");
-    assert_eq!(CREATED.load(Ordering::Acquire), 4);
+    assert_eq!(CREATED.load(Ordering::Acquire), N as u32);
     assert_ne!(read(0xE000_ED94) & 1, 0);
     let mut ids = [usize::MAX; 8];
-    assert_eq!(kernel::list_tasks(&mut ids), 5);
+    assert_eq!(kernel::list_tasks(&mut ids), N + 1);
     assert_eq!(uart_io::claimed_mask(), 1);
     let (led, pwm, percent, starts, feeds) = crate::health_io::app_stats();
     assert_eq!((led, pwm, percent, starts), (1, 1, 50, 1));
@@ -610,7 +636,10 @@ fn receipt(now: u32) {
         );
     }
     let reserved = crate::test_memory::F411_DOMAINS[0].arena;
-    for word in 0..reserved.size / 4 {
+    #[cfg(feature = "p4-parse-remote")]
+    crate::reference_p4::check_parser(&CALLS[4]);
+    let used = if P4 { 4096 } else { 0 };
+    for word in used / 4..reserved.size / 4 {
         assert_eq!(read(reserved.start + word * 4), PAINT);
     }
     for r in [0, 3] {
@@ -634,9 +663,9 @@ fn receipt(now: u32) {
         let c = CAPTURE.borrow(cs).borrow();
         (c.reliable, c.task_mask)
     });
-    assert_eq!(reliable, 23);
+    assert_eq!(reliable, if P4 { 25 } else { 23 });
     hprintln!(
-        "REFERENCE_RESULT selector={} steps=17 reliable={} task_mask={} members={} feeds={} ticks={} pending={} granted={} timed_out={} failed=0 prototype_permissions=0 sender_untouched=true valid=true",
+        "REFERENCE_RESULT selector={} steps=17 reliable={} task_mask={} members={} feeds={} ticks={} pending={} granted={} timed_out={} failed=0 prototype_permissions=0 {} valid=true",
         SELECTED.load(Ordering::Acquire),
         reliable,
         task_mask,
@@ -645,7 +674,8 @@ fn receipt(now: u32) {
         now,
         pending,
         w.granted,
-        w.timed_out
+        w.timed_out,
+        if P4 { "reserved_untouched_bytes=28672" } else { "sender_untouched=true" }
     );
     hprintln!(
         "REFERENCE_PENDING selector={} first_switch_tick={} requests_preserved=true valid=true",

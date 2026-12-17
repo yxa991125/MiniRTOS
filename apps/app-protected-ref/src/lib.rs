@@ -1,5 +1,20 @@
 #![no_std]
 
+#[cfg(all(feature = "p4-parse-local", feature = "p4-parse-remote"))]
+compile_error!("P4 local (including CPU-equivalent) and remote parsing are mutually exclusive");
+#[cfg(all(
+    feature = "p4-parse-cpu-equiv",
+    not(any(feature = "f411", feature = "f303"))
+))]
+compile_error!("P4 CPU control is calibrated only for F411 and F303");
+#[cfg(all(
+    feature = "p4-parse-remote",
+    not(any(feature = "route-a-ref-p4", feature = "p4-message-fixture"))
+))]
+compile_error!("P4 remote requires route-a-ref-p4 or p4-message-fixture storage");
+#[cfg(all(feature = "p4-message-fixture", not(feature = "p4-parse-remote")))]
+compile_error!("P4 message fixture is only for the remote comparison");
+
 use cortexos_bsp as bsp;
 use cortexos_bsp::platform;
 use cortexos_core::timer;

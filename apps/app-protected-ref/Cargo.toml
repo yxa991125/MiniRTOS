@@ -4,6 +4,14 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
+p4-parse-local = []
+p4-parse-cpu-equiv = ["p4-parse-local"]
+# The layout switch only takes effect inside the F303 board module.
+p4-parse-remote = ["cortexos-bsp/f303-p4-layout"]
+p4-parser-low-prio = ["p4-parse-remote"]
+p4-req-depth-1 = ["p4-parse-remote"]
+p4-message-fixture = ["cortexos-services/message-fixture"]
+p4-mpu-audit = []
 route-a-ref = ["cortexos-services/route-a-ref"]
 route-a-ref-p4 = ["cortexos-services/route-a-ref-p4"]
 trace-counters = ["cortexos-bsp/trace-counters"]
@@ -15,6 +23,7 @@ f407-168mhz = ["f407", "cortexos-bsp/f407-168mhz"]
 mpu = ["cortexos-bsp/mpu-reference"]
 
 [dependencies]
+cortexos-parse-service.workspace = true
 cortexos-command-parser.workspace = true
 cortexos-bsp.workspace = true
 cortexos-types.workspace = true

@@ -44,6 +44,44 @@ pub fn run() -> ! {
     })
 }
 
+// Called with the validated image plan, before publication starts the watchdog.
+#[cfg(feature = "p4-mpu-audit")]
+#[inline(never)]
+pub(crate) fn audit<const N: usize>(pids: &[usize; N], images: &[kernel::BootImage; N]) {
+    use core::fmt::{self, Write};
+    use kernel::TaskPrivilege;
+
+    struct BootUart;
+    impl Write for BootUart {
+        fn write_str(&mut self, text: &str) -> fmt::Result {
+            crate::bsp::uart::boot_write_bytes(text.as_bytes());
+            Ok(())
+        }
+    }
+
+    for (&pid, image) in pids.iter().zip(images) {
+        let domain = image.domain();
+        let arena = domain.arena;
+        let guard = domain.guard();
+        kernel::activate(TaskPrivilege::Protected(domain));
+        for rnr in 0..8u32 {
+            // Privileged boot owns the MPU selector until the scheduler starts.
+            let (ctrl, rbar, rasr) = unsafe {
+                let ctrl = (0xE000_ED94 as *const u32).read_volatile();
+                (0xE000_ED98 as *mut u32).write_volatile(rnr);
+                let rbar = (0xE000_ED9C as *const u32).read_volatile();
+                let rasr = (0xE000_EDA0 as *const u32).read_volatile();
+                (ctrl, rbar, rasr)
+            };
+            write!(BootUart,
+                "mpu_audit: pid={pid} arena={:#x}:{:#x} guard={:#x}:{:#x} ctrl={ctrl:#x} rnr={rnr} rbar={rbar:#x} rasr={rasr:#x}\r\n",
+                arena.start, arena.size, guard.start, guard.size,
+            ).expect("MPU audit UART");
+        }
+    }
+    kernel::activate(TaskPrivilege::Trusted);
+}
+
 #[inline(always)]
 pub fn launch((policy, topology): Startup, register: impl FnOnce()) -> ! {
     kernel::init_protection(topology).expect("hardware MPU required");

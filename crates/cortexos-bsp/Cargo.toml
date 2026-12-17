@@ -7,6 +7,7 @@ edition = "2024"
 trace-counters = ["cortexos-services/trace-counters"]
 default = []
 f303 = ["dep:stm32f3"]
+f303-p4-layout = []
 f411 = ["stm32f4xx-hal/stm32f411"]
 f407 = ["stm32f4xx-hal/stm32f407"]
 f407-168mhz = ["f407"]

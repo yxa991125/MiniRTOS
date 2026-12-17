@@ -84,6 +84,9 @@ class CheckTests(unittest.TestCase):
     # Exact G1 differences from the frozen G0 source watch, in watch order.
     changed_files = (
         BENCH, APP_PROTOCOL,
+        'apps/app-protected-ref/src/command_worker.rs',
+        'apps/app-protected-ref/src/reference_app_config.rs',
+        'apps/app-protected-ref/src/reference_boot.rs',
         'crates/cortexos-isolation/src/gate.rs',
         'crates/cortexos-services/src/channel.rs',
         'crates/cortexos-services/src/rpc_runtime.rs',

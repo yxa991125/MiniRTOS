@@ -19,7 +19,11 @@ pub mod protection {
         free(|cs| {
             assert!(!probe_services_installed());
             assert_eq!(WAITS.borrow(cs).borrow().pending_count(), 0);
-            assert!(COPIES.borrow(cs).borrow().iter().all(|row| row.iter().all(|&b| b == 0)));
+            let copies = COPIES.borrow(cs).borrow();
+            for pid in 0..crate::kernel::MAX_TASKS {
+                let row = copies.slice(pid, cortexos_types::config::MESSAGE_MAX_PAYLOAD).unwrap();
+                assert!(row.iter().all(|&b| b == 0));
+            }
             for slot in 0..MAX_SERVICE_OBJECTS {
                 assert!(channels::inspect(slot).is_err());
             }

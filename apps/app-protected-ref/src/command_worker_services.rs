@@ -49,6 +49,19 @@ impl Io for ServiceIo {
     fn output(&mut self, bytes: &[u8]) -> Result<(), ServiceError> {
         kernel::queue_send(self.output, 0, bytes, phase())
     }
+    #[cfg(feature = "p4-parse-remote")]
+    fn parse_rpc(
+        &mut self,
+        input: &[u8],
+        packet: &mut [u8; 24],
+    ) -> Result<(kernel::RequestId, kernel::Received), ServiceError> {
+        use crate::reference_app_config::{PARSE_REP, PARSE_REQ};
+        use cortexos_parse_service::OP_PARSE_COMMAND;
+
+        let id = kernel::rpc_submit(PARSE_REQ, OP_PARSE_COMMAND, input, phase())?;
+        let reply = kernel::rpc_wait_reply(PARSE_REP, id, packet, phase())?;
+        Ok((id, reply))
+    }
     fn rx(&mut self) -> Result<rx_stats::Snapshot, ServiceError> {
         self.heartbeat()?;
         let submitted = rx_stats::services::submit(self.rx_request, phase());

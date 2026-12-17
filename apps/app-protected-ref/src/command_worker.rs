@@ -1,12 +1,14 @@
 // Complete task-side command dispatch. No user formatting or callbacks enter SVC.
 #![forbid(unsafe_code)]
 use crate::{
-    app_protocol::{self, LedCommand, ParseError, ParsedCommand},
+    app_protocol::{LedCommand, ParseError, ParsedCommand},
     app_state::CommandPrivate,
     kernel::{HealthSnapshot, ServiceError, ServiceErrorCode as E, TaskInfo, UartSnapshot},
     output, rx_stats,
 };
 use core::fmt;
+#[cfg(any(feature = "p4-parse-local", feature = "p4-parse-remote"))]
+use cortexos_parse_service::{ParseService, ParseServiceError};
 #[cfg(feature = "mpu")]
 #[path = "command_worker_services.rs"]
 pub(crate) mod services;
@@ -21,6 +23,12 @@ pub(crate) trait Io {
         block: bool,
     ) -> Result<Option<usize>, ServiceError>;
     fn output(&mut self, bytes: &[u8]) -> Result<(), ServiceError>;
+    #[cfg(feature = "p4-parse-remote")]
+    fn parse_rpc(
+        &mut self,
+        input: &[u8],
+        packet: &mut [u8; 24],
+    ) -> Result<(crate::kernel::RequestId, crate::kernel::Received), ServiceError>;
     fn rx(&mut self) -> Result<rx_stats::Snapshot, ServiceError>;
     fn led(&mut self, cmd: LedCommand) -> Result<(), ServiceError>;
     fn pwm(&mut self, p: u8) -> Result<(), ServiceError>;
@@ -32,6 +40,43 @@ pub(crate) trait Io {
 }
 fn protocol() -> ServiceError {
     ServiceError::new(E::Protocol)
+}
+
+#[cfg(feature = "p4-parse-remote")]
+struct RemoteAdapter<'a, I>(&'a mut I);
+
+#[cfg(feature = "p4-parse-remote")]
+impl<I: Io> ParseService for RemoteAdapter<'_, I> {
+    fn parse<'a>(&mut self, original: &'a [u8]) -> cortexos_parse_service::ParseResult<'a> {
+        use ParseServiceError as Error;
+        let mut packet = [0; 24];
+        let (id, reply) = self
+            .0
+            .parse_rpc(original, &mut packet)
+            .map_err(|e| match e.code {
+                E::TimeoutNotSubmitted | E::OutcomeUnknown | E::TimedOut => Error::Timeout,
+                E::StaleRequest => Error::StaleReply,
+                _ => Error::Unavailable,
+            })?;
+        let bytes = reply.payload(&packet).ok_or(Error::BadReplyLen)?;
+        // RpcTable owns the session sequence across both services and clients.
+        cortexos_parse_service::decode_and_recover(original, id.raw(), reply.tag, bytes)
+    }
+}
+
+#[cfg(feature = "p4-parse-cpu-equiv")]
+#[inline(never)]
+fn cpu_equivalent() {
+    // Release Thumb-2: subs + bne.n. Model a 3-cycle hot ART loop on
+    // F411 and a 2-WS branch refill on F303. Verify again after compiler changes.
+    let iterations = if cfg!(feature = "f303") {
+        13_000 / 5
+    } else {
+        10_500 / 3
+    };
+    for _ in 0..iterations {
+        core::hint::black_box(());
+    }
 }
 #[inline(never)]
 fn commit(io: &mut impl Io, bytes: &[u8]) -> Result<(), ServiceError> {
@@ -64,6 +109,12 @@ fn stat_header(s: &mut CommandPrivate, io: &mut impl Io) -> Result<(), ServiceEr
         Err(e) if matches!(e.code, E::OutcomeUnknown | E::TimeoutNotSubmitted) => None,
         Err(e) => return Err(e),
     };
+    #[cfg(any(feature = "p4-parse-local", feature = "p4-parse-remote"))]
+    if rx.is_some() {
+        s.rx_rpc_ok = s.rx_rpc_ok.saturating_add(1);
+    } else {
+        s.rx_rpc_unknown = s.rx_rpc_unknown.saturating_add(1);
+    }
     let h = io.health()?;
     let u = io.uart()?;
     let q = io.queued()?;
@@ -115,7 +166,38 @@ pub(crate) fn reference_handle(
     {
         return emit(&mut s.output, io, format_args!("ERR unsupported"));
     }
-    match app_protocol::parse_command(text) {
+    #[cfg(not(any(feature = "p4-parse-local", feature = "p4-parse-remote")))]
+    let parsed = crate::app_protocol::parse_command(text);
+    #[cfg(feature = "p4-parse-local")]
+    let result = {
+        #[cfg(feature = "p4-parse-cpu-equiv")]
+        cpu_equivalent();
+        cortexos_parse_service::LocalDirectAdapter.parse(&s.line[..len])
+    };
+    #[cfg(feature = "p4-parse-remote")]
+    let result = {
+        io.heartbeat()?;
+        let result = RemoteAdapter(io).parse(&s.line[..len]);
+        io.heartbeat()?;
+        result
+    };
+    #[cfg(any(feature = "p4-parse-local", feature = "p4-parse-remote"))]
+    let parsed = match result {
+        Ok(parsed) => {
+            // Grammar rejections are successful service completions.
+            s.parse_ok = s.parse_ok.saturating_add(1);
+            parsed
+        }
+        Err(ParseServiceError::Timeout) => {
+            s.parse_timeout = s.parse_timeout.saturating_add(1);
+            return emit(&mut s.output, io, format_args!("ERR parse_timeout"));
+        }
+        Err(_) => {
+            s.parse_err = s.parse_err.saturating_add(1);
+            return emit(&mut s.output, io, format_args!("ERR parse_service"));
+        }
+    };
+    match parsed {
         Ok(
             cmd @ (ParsedCommand::Ping
             | ParsedCommand::Echo(_)
@@ -124,7 +206,17 @@ pub(crate) fn reference_handle(
         ) => basic(&mut s.output, io, cmd),
         Ok(ParsedCommand::Stat) => {
             stat_header(s, io)?;
-            tasks(s, io)
+            tasks(s, io)?;
+            #[cfg(any(feature = "p4-parse-local", feature = "p4-parse-remote"))]
+            emit(
+                &mut s.output,
+                io,
+                format_args!(
+                    "P4STAT parse_ok={} parse_timeout={} parse_err={} rx_ok={} rx_unknown={}",
+                    s.parse_ok, s.parse_timeout, s.parse_err, s.rx_rpc_ok, s.rx_rpc_unknown,
+                ),
+            )?;
+            Ok(())
         }
         Err(ParseError::Empty) => Ok(()),
         Err(ParseError::Unknown) => emit(&mut s.output, io, format_args!("ERR unknown")),

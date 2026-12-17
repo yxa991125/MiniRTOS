@@ -10,6 +10,8 @@ pub fn build(role: u32) {
     ) {
         (true, false, false) => (1, "f411-nucleo.x", "f411-protected.x"),
         (false, true, false) => (2, "f407vet6-c63a.x", "f407-protected.x"),
+        (false, false, true) if role == PROTECTED_REFERENCE && enabled("CARGO_FEATURE_P4_PARSE_REMOTE") =>
+            (3, "f303-discovery.x", "f303-protected-p4.x"),
         (false, false, true) => (3, "f303-discovery.x", "f303-protected.x"),
         _ => panic!("select exactly one of f411, f407 or f303"),
     };

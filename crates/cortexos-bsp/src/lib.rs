@@ -34,6 +34,10 @@ mod f303_memory;
 #[cfg(not(feature = "f303"))]
 mod f4_memory;
 #[cfg(not(feature = "f303"))]
+pub use f4_memory::REFERENCE_DOMAINS_P4;
+#[cfg(all(feature = "f303", feature = "f303-p4-layout"))]
+pub use f303_memory::REFERENCE_DOMAINS_P4;
+#[cfg(not(feature = "f303"))]
 pub use current::PROTECTED_DOMAINS;
 pub use current::{BENCH_DOMAINS, BENCH_TIMER_REGION, PROTECTED_TOPOLOGY, REFERENCE_DOMAINS};
 #[cfg(feature = "mpu")]

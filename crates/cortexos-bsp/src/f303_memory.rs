@@ -1,7 +1,7 @@
 //! F303VC: 40 KiB main SRAM, with the exception stack in separate CCM.
 use cortexos_types::domain::{Domain, MemoryTopology, Region};
 
-pub const PROTECTED_TOPOLOGY: MemoryTopology = MemoryTopology {
+const DEFAULT_TOPOLOGY: MemoryTopology = MemoryTopology {
     flash: Region {
         start: 0x0800_0000,
         size: 256 * 1024,
@@ -21,6 +21,21 @@ pub const PROTECTED_TOPOLOGY: MemoryTopology = MemoryTopology {
     extra_ro_device: None,
 };
 
+#[cfg(not(feature = "f303-p4-layout"))]
+pub const PROTECTED_TOPOLOGY: MemoryTopology = DEFAULT_TOPOLOGY;
+#[cfg(feature = "f303-p4-layout")]
+pub const PROTECTED_TOPOLOGY: MemoryTopology = MemoryTopology {
+    kernel_ram: Region {
+        start: 0x2000_0000,
+        size: 20 * 1024,
+    },
+    user_ram: Region {
+        start: 0x2000_5000,
+        size: 20 * 1024,
+    },
+    ..DEFAULT_TOPOLOGY
+};
+
 pub const BENCH_TIMER_REGION: Region = Region {
     start: 0x4000_0000,
     size: 1024,
@@ -28,8 +43,7 @@ pub const BENCH_TIMER_REGION: Region = Region {
 
 // The two roles are separate images. Each partitions all of USER, with the
 // high half of each arena dedicated to the task stack (including its guard).
-const fn partition<const N: usize>() -> [Domain; N] {
-    let user = PROTECTED_TOPOLOGY.user_ram;
+const fn partition<const N: usize>(user: Region) -> [Domain; N] {
     let size = user.size / N;
     assert!(user.contains(user.start, size));
     let mut domains = [Domain::from_arena(user.start, size, size / 2).unwrap(); N];
@@ -46,9 +60,11 @@ const fn partition<const N: usize>() -> [Domain; N] {
 }
 
 /// Command, RX, TX, health.
-pub const REFERENCE_DOMAINS: [Domain; 4] = partition();
+pub const REFERENCE_DOMAINS: [Domain; 4] = partition(DEFAULT_TOPOLOGY.user_ram);
+#[cfg(feature = "f303-p4-layout")]
+pub const REFERENCE_DOMAINS_P4: [Domain; 5] = partition(PROTECTED_TOPOLOGY.user_ram);
 /// Driver, peer.
-pub const BENCH_DOMAINS: [Domain; 2] = partition();
+pub const BENCH_DOMAINS: [Domain; 2] = partition(DEFAULT_TOPOLOGY.user_ram);
 
 const _: () = {
     assert!(PROTECTED_TOPOLOGY.valid());

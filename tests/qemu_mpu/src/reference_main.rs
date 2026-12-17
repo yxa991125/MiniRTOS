@@ -3,6 +3,9 @@
 #![allow(dead_code, unused_imports)]
 #[cfg(any(not(feature = "mpu-reference"), feature = "mpu-probe"))]
 compile_error!("reference CPU fixture requires its dedicated binary without prototype dispatch");
+#[cfg(all(feature = "p4-parse-remote", any(feature = "reference-pressure", feature = "reference-preflight",
+    feature = "reference-authorization", feature = "reference-isolation", feature = "reference-rpc-late")))]
+compile_error!("P4 requires the five-worker fixture, not a four-worker fault injection");
 #[cfg(all(feature="reference-rpc-late", any(feature="reference-pressure", feature="reference-preflight", feature="reference-authorization", feature="reference-isolation")))]
 compile_error!("reference-rpc-late requires its exclusive four-worker fixture");
 
@@ -39,6 +42,8 @@ mod reference_app_config;
 mod reference_boot;
 mod reference_case;
 mod reference_fixture;
+#[cfg(feature = "p4-parse-remote")]
+mod reference_p4;
 #[cfg(feature="reference-rpc-late")]
 mod reference_rpc_late_case;
 #[cfg(feature="reference-rpc-late")]
@@ -78,6 +83,15 @@ mod platform {
     pub(crate) use crate::{diagnostics_backend as diagnostics, uart_io as uart};
 }
 mod bsp {
+    // Only the boot console is redirected; the audit still reads the CPU's MPU.
+    #[cfg(feature = "p4-mpu-audit")]
+    pub mod uart {
+        pub fn boot_write_bytes(bytes: &[u8]) {
+            cortex_m_semihosting::hprint!("{}", core::str::from_utf8(bytes).unwrap());
+        }
+    }
+    #[cfg(feature = "p4-parse-remote")]
+    pub use crate::board_memory::REFERENCE_DOMAINS_P4;
     pub mod current {
         pub use crate::reference_fixture::BoardContext;
         use crate::test_memory::{Domain, F411_DOMAINS as D};
@@ -85,6 +99,9 @@ mod bsp {
         pub const BENCH_DOMAINS: [Domain; 2] = [D[1], D[2]];
     }
 }
+#[cfg(feature = "p4-parse-remote")]
+#[path = "../../../crates/cortexos-bsp/src/f4_memory.rs"]
+mod board_memory;
 mod uart_fixture {
     pub fn on_tick(now: u32) {
         crate::reference_fixture::on_tick(now);

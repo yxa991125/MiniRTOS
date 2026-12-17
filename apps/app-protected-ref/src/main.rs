@@ -3,7 +3,10 @@
 
 const _: () = assert!(!cortexos_core::FIXTURES_ENABLED, "kernel fixtures forbidden in firmware");
 const _: () = assert!(!cortexos_isolation::FIXTURES_ENABLED, "isolation fixtures forbidden in firmware");
+#[cfg(not(feature = "p4-message-fixture"))]
 const _: () = assert!(!cortexos_services::FIXTURES_ENABLED, "service fixtures forbidden in firmware");
+#[cfg(feature = "p4-message-fixture")]
+const _: () = assert!(!cortexos_services::NON_MESSAGE_FIXTURES_ENABLED, "only P4 message storage allowed");
 
 const _: () = assert!(!cortexos_bsp::MPU_BENCH, "reference image must not map benchmark peripherals");
 

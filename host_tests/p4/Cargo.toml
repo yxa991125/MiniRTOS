@@ -1,0 +1,33 @@
+# Isolate Route A from the mandatory message-fixture feature of host_tests.
+[workspace]
+
+[package]
+name = "cortexos-p4-tests"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = ["p4-parse-remote"]
+p4-parse-remote = ["route-a-ref-p4", "f303-p4-layout"]
+p4-parse-local = []
+p4-req-depth-1 = ["p4-parse-remote"]
+p4-parser-low-prio = ["p4-parse-remote"]
+route-a-ref-p4 = ["cortexos-types/route-a-ref-p4"]
+f303-p4-layout = []
+
+[dev-dependencies]
+cortexos-command-parser = { path = "../../crates/cortexos-command-parser" }
+cortexos-parse-service = { path = "../../crates/cortexos-parse-service" }
+cortexos-types = { path = "../../crates/cortexos-types" }
+
+[[test]]
+name = "command_worker"
+path = "../tests/command_worker.rs"
+
+[[test]]
+name = "manifest"
+path = "manifest.rs"
+required-features = ["p4-parse-remote"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("mpu", "p4-parse-cpu-equiv", "route-a-ref", "route-a-bench-h", "route-a-bench-l"))'] }

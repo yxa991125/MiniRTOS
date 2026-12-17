@@ -40,7 +40,7 @@ panic-halt = "1.0.0"
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = [
     'cfg(context_native_irq)', 'cfg(cortexos_uart_fixture)',
-    'cfg(feature, values("mpu", "bench", "mpu-bench"))',
+    'cfg(feature, values("mpu", "bench", "mpu-bench", "p4-mpu-audit"))',
 ] }
 
 [profile.dev]

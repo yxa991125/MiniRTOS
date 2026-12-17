@@ -19,4 +19,4 @@ cortexos-core = { path = "../crates/cortexos-core", features = ["mpu"] }
 cortexos-types = { path = "../crates/cortexos-types", features = ["aux-uart-fixture", "rpc-identity-fixture", "message-fixture"] }
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(cortexos_uart_fixture)', 'cfg(cortexos_rpc_identity_fixture)', 'cfg(feature, values("mpu", "mpu-bench", "qemu-fixture"))'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(cortexos_uart_fixture)', 'cfg(cortexos_rpc_identity_fixture)', 'cfg(feature, values("mpu", "mpu-bench", "qemu-fixture", "f303", "f303-p4-layout", "p4-parse-local", "p4-parse-remote", "p4-parse-cpu-equiv", "p4-req-depth-1", "p4-parser-low-prio", "p4-mpu-audit"))'] }

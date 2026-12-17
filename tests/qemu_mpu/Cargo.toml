@@ -22,6 +22,10 @@ reference-isolation = ["mpu-reference"]
 reference-preflight = ["mpu-reference"]
 reference-authorization = ["mpu-reference"]
 reference-rpc-late = ["mpu-reference"]
+p4-parse-remote = ["mpu-reference", "dep:cortexos-parse-service"]
+p4-parser-low-prio = ["p4-parse-remote"]
+p4-req-depth-1 = ["p4-parse-remote"]
+p4-mpu-audit = ["mpu-reference"]
 snapshot-context = ["mpu"]
 data-context = ["mpu"]
 data-errors = ["data-context"]
@@ -55,6 +59,7 @@ test = false
 bench = false
 
 [dependencies]
+cortexos-parse-service = { path = "../../crates/cortexos-parse-service", optional = true }
 cortexos-command-parser = { path = "../../crates/cortexos-command-parser" }
 cortexos-isolation = { path = "../../crates/cortexos-isolation" }
 cortexos-services = { path = "../../crates/cortexos-services", features = ["uart-fixture", "aux-uart-fixture", "rpc-identity-fixture", "boundary-fault-fixture", "message-fixture"] }
@@ -69,4 +74,4 @@ cortex-m-semihosting = "0.5"
 cc = "=1.2.49"
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("bench", "mpu-bench"))'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("bench", "mpu-bench", "f303", "p4-parse-local", "p4-parse-cpu-equiv"))'] }

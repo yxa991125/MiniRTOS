@@ -120,7 +120,7 @@ pub fn set_controls_ready(led: bool, pwm: bool) {
         state.pwm_ready = pwm;
     });
 }
-#[cfg(any(cortexos_case = "boot-rollback", cortexos_case = "protected-startup", feature="reference-preflight"))]
+#[cfg(any(cortexos_case = "boot-rollback", cortexos_case = "protected-startup", feature="reference-preflight", feature="p4-parse-remote"))]
 pub fn watchdog_start_attempts() -> u32 {
     free(|cs| STATE.borrow(cs).borrow().start_attempts)
 }
